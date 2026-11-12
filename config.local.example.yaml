@@ -1,7 +1,7 @@
 # Copy to config.local.yaml (gitignored) and edit. Only keys you set override configs/default.yaml.
 paths:
-  labels_csv: C:/data/brset/label_brset.csv    # confirmed name (PhysioNet file listing)
-  image_dir: C:/data/brset/fundus_photos       # confirmed: fundus_photos/img#####.jpg
+  labels_csv: C:/data/brset/brazilian-ophthalmological-1.0.2/label_brset.csv   # physionet CLI saves into <output>/<slug>-<version>/
+  image_dir: C:/data/brset/brazilian-ophthalmological-1.0.2/fundus_photos   # fundus_photos/img#####.jpg
   image_ext: .jpg
   cache_dir: C:/data/brset_cache               # optional; speeds up epochs after the first
 
