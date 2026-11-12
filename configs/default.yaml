@@ -51,6 +51,6 @@ eval:
 
 # Merged over everything above when --smoke is passed.
 smoke:
-  subset_patients: 200
+  subset_patients: 1000   # enough test positives/negatives (>= min_cell) to pass the export gate
   train: {epochs: 1, image_size: 128, seeds: [0, 1], batch_size: 8, num_workers: 0}
   eval: {n_bootstrap: 50, gradcam_n: 2}

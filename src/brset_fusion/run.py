@@ -128,9 +128,17 @@ def _notes(cfg) -> list[str]:
 
 
 def stage_eval(cfg):
-    run, rep = _dirs(cfg)
+    run, e, seeds = Path(cfg["paths"]["run_dir"]), cfg["eval"], cfg["train"]["seeds"]
     preds = pd.read_csv(run / "predictions.csv", dtype={"image_id": str, "patient_id": str, "camera": str})
-    e, seeds = cfg["eval"], cfg["train"]["seeds"]
+    # Disclosure gate: overall test sensitivity/specificity reveal the class sizes, so a small test class
+    # would be recoverable from the published metrics. Refuse the whole export, before writing anything.
+    yt = preds.loc[preds["split"] == "test", "y"]
+    for name, k in (("positives", int(yt.sum())), ("negatives", int(len(yt) - yt.sum()))):
+        if k < e["min_cell"]:
+            raise SystemExit(f"Disclosure gate: the test split has fewer than {e['min_cell']} {name}, so overall "
+                             "test metrics would reveal a small cell. No aggregate reports were written. "
+                             "Use more patients (for --smoke, raise subset_patients).")
+    run, rep = _dirs(cfg)
     header = {"cohort": cfg["cohort"], "target": f"DR_ICDR >= {cfg['target_threshold']}", "smoke": cfg["smoke_run"],
               "seeds": seeds, "n_bootstrap": e["n_bootstrap"], "ece_bins": e["ece_bins"], "min_cell": e["min_cell"],
               "counts": json.loads((run / "counts.json").read_text()), "features": MetaFeatures.names,

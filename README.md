@@ -37,7 +37,7 @@ The ImageNet EfficientNet-B0 weights (20 MB) download once on the first real run
    python -m brset_fusion.run --config config.local.yaml --stage schema
    ```
    If it fails, the message names the column and the unmapped values. Columns beyond the documented 33 are an error and are listed by name only; their contents are never read. Fix the encodings in the `schema:` block of `config.local.yaml` (see `configs/default.yaml`) and run it again. If you're unsure, send back `reports/diabetes_icdr2/schema_report.json`.
-4. Run a smoke test: 200 patients, 1 epoch, 128 px, about 5-10 minutes. It writes to `*_smoke` folders (gitignored) and is not a result.
+4. Run a smoke test: 1,000 patients, 1 epoch, 128 px, about 10-20 minutes. It writes to `*_smoke` folders (gitignored) and is not a result.
    ```sh
    python -m brset_fusion.run --config config.local.yaml --smoke
    ```

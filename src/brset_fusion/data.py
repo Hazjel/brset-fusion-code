@@ -94,7 +94,11 @@ def schema_report(df: pd.DataFrame, cfg) -> tuple[dict, list[str]]:
             errors.append(f"{col} has values not in schema.{col} {keys}: {_show(seen - known, k)}; "
                           f"edit schema.{col} in your config")
 
-    for col in sc["numeric"]:
+    undocumented = [c for c in sc["numeric"] if c not in COLUMNS]
+    if undocumented:  # checked by name before any value is read
+        errors.append(f"schema.numeric names columns outside the 33 documented BRSET columns: {undocumented}; "
+                      "remove them from schema.numeric")
+    for col in [c for c in sc["numeric"] if c in COLUMNS]:
         vals = _norm(df[col])[~_missing(df[col], cfg)]
         bad = set(vals[pd.to_numeric(vals, errors="coerce").isna()])
         if bad:

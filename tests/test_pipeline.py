@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -110,7 +111,7 @@ def test_subgroup_suppression():
 
 
 def test_smoke_end_to_end(tmp_path):
-    labels = make_labels(80, seed=3)
+    labels = make_labels(240, seed=3)  # test split must pass the >= 10 per class export gate
     labels.to_csv(tmp_path / "labels.csv", index=False)
     write_images(labels, tmp_path / "img", size=64)
     reports = tmp_path / "reports"
@@ -265,3 +266,50 @@ def test_bootstrap_resamples_patients_not_images():
     k = 5  # every patient has k identical images: patient-level resampling gives the same CI
     many = paired_bootstrap_delta(np.repeat(y, k), np.repeat(a, k), np.repeat(b, k), np.repeat(np.arange(40), k), n_boot=200)
     assert many == pytest.approx(one)
+
+# ---- fix round 2 ----
+
+def test_export_refused_when_test_class_margin_small(tmp_path):
+    import brset_fusion.run as run
+    cfg = load_config(_write_cfg(tmp_path))
+    cfg["train"]["seeds"], cfg["eval"]["n_bootstrap"] = [0], 20
+    rng = np.random.default_rng(0)
+    y = np.r_[np.tile([0, 1], 20), np.tile([0, 1], 20), [0] * 3 + [1] * 47]  # test: 50 images, 47 positives
+    preds = pd.DataFrame({"split": ["val_a"] * 40 + ["val_b"] * 40 + ["test"] * 50, "y": y,
+                          "image_id": [f"i{i}" for i in range(130)], "patient_id": [f"p{i}" for i in range(130)],
+                          "camera": "c", "age": 60.0, "female": 1.0})
+    for c in ["meta_lr", "image_s0", "late_s0", "inter_s0"]:
+        preds[c] = np.clip(y * 0.4 + rng.random(130) * 0.6, 0, 1)
+    rd, rep = Path(cfg["paths"]["run_dir"]), Path(cfg["paths"]["reports_dir"])
+    rd.mkdir(parents=True)
+    preds.to_csv(rd / "predictions.csv", index=False)
+    (rd / "counts.json").write_text("{}")
+    with pytest.raises(SystemExit, match="fewer than 10 negatives"):
+        run.stage_eval(cfg)
+    assert not rep.exists() or not any(rep.iterdir())  # nothing partial written
+
+
+@pytest.mark.parametrize("allow", [False, True])
+def test_schema_numeric_list_cannot_name_undocumented_columns(tmp_path, capsys, allow):
+    import brset_fusion.run as run
+    df = make_labels(10)
+    df["visit_date"] = "PRIVATE_SYNTH_DATE_2026_11_13"
+    df.to_csv(tmp_path / "labels.csv", index=False)
+    cfg = load_config(_write_cfg(tmp_path, labels_csv=tmp_path / "labels.csv"))
+    cfg["schema"]["numeric"] = [*cfg["schema"]["numeric"], "visit_date"]
+    cfg["schema"]["allow_extra_columns"] = allow
+    with pytest.raises(SystemExit) as exc:
+        run.stage_schema(cfg)
+    assert "schema.numeric" in str(exc.value) and "visit_date" in str(exc.value)
+    out = capsys.readouterr()
+    texts = [out.out, out.err, str(exc.value)] + [f.read_text(encoding="utf-8") for f in
+                                                  (tmp_path / "runs").rglob("*.json")] +         [f.read_text(encoding="utf-8") for f in (tmp_path / "reports").rglob("*.json")]
+    assert not any("private_synth" in t.lower() for t in texts)
+
+
+def test_split_preflight_when_too_few_minority_patients(cfg):
+    df = prepare(make_labels(400, seed=1), cfg)
+    pos = df.loc[df["y"] == 1, "patient_id"].unique()[3:]
+    df = df[~df["patient_id"].isin(pos)]  # only 3 positive patients left
+    with pytest.raises(SystemExit, match="too few"):
+        split_patients(df, seed=42)
