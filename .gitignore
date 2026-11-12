@@ -5,7 +5,10 @@ data/
 *.jpg
 *.jpeg
 *.png
-!reports/figures/*.png
+!reports/*/roc.png
+!reports/*/calibration.png
+!reports/*/subgroups.png
+reports/*_smoke/
 config.local.yaml
 checkpoints/
 runs/

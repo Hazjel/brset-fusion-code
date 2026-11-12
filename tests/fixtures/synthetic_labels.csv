@@ -1,0 +1,80 @@
+image_id,patient_id,camera,patient_age,comorbidities,diabetes_time,insulin_use,patient_sex,exam_eye,diabetes,nationality,optic_disc,vessels,macula,DR_SDRG,DR_ICDR,focus,illumination,image_field,artifacts,diabetic_retinopathy,macular_edema,scar,nevus,amd,vascular_occlusion,hypertensive_retinopathy,drusens,hemorrhage,retinal_detachment,myopic_fundus,increased_cup_disc,other
+img00001,P1000,Canon CR,55,,8,yes,2,1,yes,Brazil,1,1,1,2,2,1,1,1,1,1,0,1,0,1,0,0,0,0,0,0,1,0
+img00002,P1000,Canon CR,55,"SAH, diabetes",8,yes,2,2,yes,Brazil,1,1,1,2,2,1,1,1,2,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00003,P1000,Canon CR,55,diabetes1,8,yes,2,1,yes,Brazil,1,1,1,3,3,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00004,P1001,NIKON NF5050,,,,,1,1,no,Brazil,1,1,1,0,0,1,1,2,1,0,0,1,0,0,0,0,0,0,0,0,0,0
+img00005,P1001,NIKON NF5050,25,,,,1,2,no,Brazil,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00006,P1002,Canon CR,54,diabetes1,24,no,1,1,yes,Brazil,1,1,2,0,0,1,1,1,1,0,0,1,0,0,0,1,0,0,0,0,0,0
+img00007,P1002,Canon CR,54,,24,no,1,2,yes,Brazil,1,1,1,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0
+img00008,P1003,NIKON NF5050,33,"SAH, diabetes",,no,2,1,yes,Brazil,1,1,1,2,2,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00009,P1003,NIKON NF5050,33,,,no,2,2,yes,Brazil,1,1,1,2,2,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00010,P1004,NIKON NF5050,55,diabetes1,9,no,1,1,yes,Brazil,1,1,1,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,1,0,0
+img00011,P1004,NIKON NF5050,55,diabetes1,9,no,1,2,yes,Brazil,1,1,1,0,0,1,1,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0
+img00012,P1005,Canon CR,77,diabetes1,,,1,1,no,Brazil,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00013,P1005,Canon CR,77,"SAH, diabetes",,,1,2,no,Brazil,1,1,1,1,1,1,1,1,1,1,0,1,0,0,0,0,0,0,0,0,0,0
+img00014,P1006,Canon CR,36,,,,2,1,no,Brazil,1,1,1,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0
+img00015,P1006,Canon CR,36,"SAH, diabetes",,,2,2,no,Brazil,2,1,1,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0
+img00016,P1007,Canon CR,57,dislipidemia,,,2,1,no,Brazil,1,1,1,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0
+img00017,P1007,Canon CR,57,diabetes1,,,2,2,no,Brazil,1,1,1,1,1,1,1,1,2,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00018,P1008,Canon CR,32,diabetes1,,,2,1,no,Brazil,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00019,P1008,Canon CR,32,"SAH, diabetes",,,2,2,no,Brazil,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,1,0,0
+img00020,P1009,Canon CR,85,dislipidemia,6,no,2,1,yes,Brazil,1,1,1,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0
+img00021,P1009,Canon CR,85,"SAH, diabetes",6,no,2,2,yes,Brazil,1,1,1,0,0,2,1,1,2,0,0,0,0,0,0,0,0,0,0,0,0,0
+img00022,P1010,Canon CR,53,,24,no,1,1,yes,Brazil,1,1,1,2,2,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00023,P1011,Canon CR,88,diabetes1,20,yes,2,1,yes,Brazil,1,1,1,3,3,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00024,P1011,Canon CR,88,diabetes1,20,yes,2,2,yes,Brazil,1,1,1,3,3,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00025,P1012,NIKON NF5050,51,"SAH, diabetes",10,yes,2,1,yes,Brazil,1,1,1,2,2,1,1,1,1,1,0,1,0,0,0,0,0,0,0,0,0,0
+img00026,P1012,NIKON NF5050,51,dislipidemia,10,yes,2,2,yes,Brazil,1,1,1,2,2,1,1,1,1,1,0,0,1,0,0,0,0,0,0,0,0,0
+img00027,P1013,Canon CR,84,"SAH, diabetes",8,yes,2,1,yes,Brazil,1,2,1,2,2,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00028,P1013,Canon CR,84,dislipidemia,,yes,2,2,yes,Brazil,1,1,1,3,3,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00029,P1013,Canon CR,84,,8,yes,2,1,yes,Brazil,1,1,1,2,2,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0
+img00030,P1014,Canon CR,63,,,,1,1,no,Brazil,1,1,1,0,0,1,1,1,1,0,0,1,0,0,0,0,0,0,0,0,0,0
+img00031,P1014,Canon CR,63,,,,1,2,no,Brazil,1,1,1,0,0,1,1,1,1,0,0,1,0,0,0,0,0,0,0,1,0,0
+img00032,P1015,Canon CR,20,diabetes1,18,no,1,1,yes,Brazil,1,1,1,2,2,1,1,1,1,1,0,0,0,0,0,0,0,0,1,0,0,0
+img00033,P1016,Canon CR,56,"SAH, diabetes",26,,2,1,yes,Brazil,1,1,1,2,2,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00034,P1016,Canon CR,56,diabetes1,26,no,2,2,yes,Brazil,1,2,1,2,2,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00035,P1016,Canon CR,56,"SAH, diabetes",26,no,2,1,yes,Brazil,1,1,1,2,2,1,1,1,1,1,0,0,0,0,0,0,0,0,0,1,0,0
+img00036,P1017,Canon CR,,"SAH, diabetes",6,no,2,1,yes,Brazil,1,2,1,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0
+img00037,P1017,Canon CR,78,dislipidemia,6,no,2,2,yes,Brazil,1,1,1,0,0,1,1,1,1,0,0,0,1,0,0,1,0,0,0,0,0,0
+img00038,P1018,Canon CR,29,,0,,2,1,yes,Brazil,1,1,1,0,0,1,1,1,1,0,0,0,1,0,0,0,0,0,0,0,0,0
+img00039,P1019,NIKON NF5050,27,dislipidemia,13,yes,2,1,yes,Brazil,1,1,1,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0
+img00040,P1019,NIKON NF5050,27,dislipidemia,13,yes,2,2,yes,Brazil,1,1,1,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0
+img00041,P1020,Canon CR,38,diabetes1,24,no,1,1,yes,Brazil,2,1,1,2,2,1,1,1,1,1,0,0,0,0,0,0,0,1,0,0,0,0
+img00042,P1021,Canon CR,20,dislipidemia,,yes,2,1,yes,Brazil,1,1,1,2,2,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00043,P1021,Canon CR,20,,27,yes,2,2,yes,Brazil,1,1,1,2,2,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0
+img00044,P1021,Canon CR,20,,,yes,2,1,yes,Brazil,1,1,1,2,2,1,1,1,1,1,0,0,0,0,1,0,0,0,0,0,0,0
+img00045,P1022,Canon CR,57,dislipidemia,4,no,2,1,yes,Brazil,1,2,1,1,1,1,1,1,1,1,0,0,0,0,1,0,0,1,0,0,0,0
+img00046,P1023,Canon CR,71,diabetes1,,,2,1,no,Brazil,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0
+img00047,P1023,Canon CR,71,diabetes1,,,2,2,no,Brazil,1,1,1,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,1
+img00048,P1023,Canon CR,71,"SAH, diabetes",,,2,1,no,Brazil,1,1,1,0,0,1,1,1,1,0,0,0,0,0,0,0,0,1,1,0,0,1
+img00049,P1024,NIKON NF5050,49,dislipidemia,5,,2,1,yes,Brazil,1,1,1,1,1,1,1,1,1,1,0,1,0,0,0,0,0,0,0,0,0,0
+img00050,P1024,NIKON NF5050,49,dislipidemia,,yes,2,2,yes,Brazil,1,1,1,1,1,1,1,1,1,1,0,0,0,0,1,0,0,0,0,0,0,0
+img00051,P1025,Canon CR,89,,,,2,1,no,Brazil,1,1,1,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0
+img00052,P1025,Canon CR,89,"SAH, diabetes",,,2,2,no,Brazil,2,1,1,0,0,1,1,2,1,0,0,0,1,0,0,1,0,0,0,0,0,0
+img00053,P1026,Canon CR,77,"SAH, diabetes",4,yes,2,1,yes,Brazil,1,1,1,2,2,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0
+img00054,P1026,Canon CR,77,diabetes1,,yes,2,2,yes,Brazil,1,1,1,3,3,1,2,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00055,P1027,Canon CR,20,,26,no,2,1,yes,Brazil,1,1,1,3,3,1,1,1,1,1,0,0,0,0,0,0,0,1,0,0,0,0
+img00056,P1028,NIKON NF5050,32,diabetes1,29,yes,2,1,yes,Brazil,1,1,1,3,3,1,1,1,1,1,0,0,0,0,1,0,0,0,0,0,0,1
+img00057,P1028,NIKON NF5050,32,"SAH, diabetes",29,yes,2,2,yes,Brazil,1,1,1,3,3,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00058,P1029,Canon CR,40,"SAH, diabetes",5,no,1,1,yes,Brazil,1,1,1,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,1,0,0,0
+img00059,P1029,Canon CR,40,dislipidemia,5,no,1,2,yes,Brazil,1,1,1,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0
+img00060,P1030,Canon CR,52,diabetes1,0,no,2,1,yes,Brazil,1,1,1,0,0,1,1,1,1,0,1,0,0,0,0,0,0,0,0,0,0,1
+img00061,P1030,Canon CR,52,"SAH, diabetes",0,no,2,2,yes,Brazil,1,1,1,0,0,2,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0
+img00062,P1031,Canon CR,58,,28,no,2,1,yes,Brazil,1,1,1,2,2,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00063,P1032,Canon CR,88,diabetes1,3,yes,1,1,yes,Brazil,1,1,1,0,0,1,2,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0
+img00064,P1032,Canon CR,88,"SAH, diabetes",,yes,1,2,yes,Brazil,1,1,1,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0
+img00065,P1032,Canon CR,88,"SAH, diabetes",3,yes,1,1,yes,Brazil,2,1,2,0,0,1,1,1,2,0,0,0,1,0,0,0,0,1,0,1,0,0
+img00066,P1033,Canon CR,56,diabetes1,5,yes,1,1,yes,Brazil,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00067,P1033,Canon CR,56,diabetes1,5,yes,1,2,yes,Brazil,1,1,1,0,0,1,1,1,1,0,0,0,0,0,0,0,1,0,0,0,0,0
+img00068,P1034,Canon CR,,"SAH, diabetes",,,1,1,no,Brazil,1,1,1,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0
+img00069,P1034,Canon CR,47,"SAH, diabetes",,,1,2,no,Brazil,1,1,1,0,0,1,1,1,1,0,0,1,0,0,0,0,0,0,0,0,0,0
+img00070,P1035,Canon CR,36,dislipidemia,4,no,1,1,yes,Brazil,1,1,1,0,0,2,2,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0
+img00071,P1035,Canon CR,,dislipidemia,4,no,1,2,yes,Brazil,1,1,1,1,1,1,2,1,1,1,0,0,1,0,0,0,0,0,0,0,0,0
+img00072,P1036,Canon CR,36,,9,no,1,1,yes,Brazil,1,1,2,2,2,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00073,P1036,Canon CR,36,,9,,1,2,yes,Brazil,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,1
+img00074,P1037,Canon CR,53,diabetes1,9,yes,2,1,yes,Brazil,1,1,1,3,3,1,2,2,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00075,P1037,Canon CR,53,"SAH, diabetes",9,yes,2,2,yes,Brazil,1,1,1,3,3,1,1,1,1,1,0,0,0,0,0,0,0,0,1,0,0,0
+img00076,P1038,Canon CR,85,diabetes1,,,1,1,no,Brazil,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0
+img00077,P1038,Canon CR,85,diabetes1,,,1,2,no,Brazil,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0
+img00078,P1039,Canon CR,28,dislipidemia,20,no,1,1,yes,Brazil,1,1,1,0,0,1,1,2,1,0,0,0,0,1,0,0,0,0,0,0,0,0
+img00079,P1039,Canon CR,28,,20,no,1,2,yes,Brazil,1,1,1,0,0,1,1,2,1,0,0,0,0,0,0,0,1,0,0,0,0,0

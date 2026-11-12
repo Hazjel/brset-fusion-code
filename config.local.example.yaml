@@ -1,0 +1,15 @@
+# Copy to config.local.yaml (gitignored) and edit. Only keys you set override configs/default.yaml.
+paths:
+  labels_csv: C:/data/brset/label_brset.csv    # confirmed name (PhysioNet file listing)
+  image_dir: C:/data/brset/fundus_photos       # confirmed: fundus_photos/img#####.jpg
+  image_ext: .jpg
+  cache_dir: C:/data/brset_cache               # optional; speeds up epochs after the first
+
+# If `--stage schema` reports unmapped values, fix the encodings here, e.g.:
+# schema:
+#   diabetes:    {positive: ["yes", "1"], negative: ["no", "0"]}
+#   insulin_use: {positive: ["yes"], negative: ["no"]}
+
+# train:
+#   batch_size: 16    # lower to 8 if CUDA runs out of memory
+#   num_workers: 4
