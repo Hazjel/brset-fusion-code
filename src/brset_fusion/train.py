@@ -1,0 +1,83 @@
+import random
+
+import numpy as np
+import torch
+import torch.nn as nn
+from sklearn.metrics import roc_auc_score
+from torch.utils.data import DataLoader
+
+from .data import FundusDataset
+from .models import FusionModel, ImageModel
+
+
+def set_seed(seed: int):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+
+def device_of(cfg) -> torch.device:
+    d = cfg["train"]["device"]
+    return torch.device(("cuda" if torch.cuda.is_available() else "cpu") if d == "auto" else d)
+
+
+def build(kind: str, n_meta: int, pretrained: bool) -> nn.Module:
+    return ImageModel(pretrained) if kind == "image" else FusionModel(n_meta, pretrained)
+
+
+def _loader(df, X, cfg, train, device, seed):
+    t = cfg["train"]
+    ds = FundusDataset(df["image_id"], X, df["y"].to_numpy(), cfg, train)
+    return DataLoader(ds, batch_size=t["batch_size"], shuffle=train, num_workers=t["num_workers"],
+                      pin_memory=device.type == "cuda", persistent_workers=t["num_workers"] > 0,
+                      generator=torch.Generator().manual_seed(seed))
+
+
+@torch.no_grad()
+def predict(model, loader, device, amp) -> np.ndarray:
+    model.eval()
+    out = []
+    for img, meta, _ in loader:
+        with torch.autocast(device.type, dtype=torch.float16, enabled=amp):
+            out.append(model(img.to(device), meta.to(device)).float().cpu())
+    return torch.cat(out).numpy()
+
+
+def train_net(kind, df, X, cfg, seed, ckpt) -> dict:
+    """Train on split=='train', early-stop on val AUROC, return logits for val and test rows."""
+    t, device = cfg["train"], device_of(cfg)
+    amp = t["amp"] and device.type == "cuda"
+    set_seed(seed)
+    model = build(kind, X.shape[1], t["pretrained"]).to(device)
+    m = {s: (df["split"] == s).to_numpy() for s in ("train", "val", "test")}
+    dl = {s: _loader(df[m[s]], X[m[s]], cfg, s == "train", device, seed) for s in m}
+
+    y = df["y"].to_numpy()[m["train"]]
+    pos_weight = torch.tensor((y == 0).sum() / max((y == 1).sum(), 1), dtype=torch.float32, device=device)
+    loss_fn = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
+    opt = torch.optim.AdamW(model.parameters(), lr=t["lr"], weight_decay=t["weight_decay"])
+    scaler = torch.amp.GradScaler("cuda", enabled=amp)
+    y_val = df["y"].to_numpy()[m["val"]]
+    best, bad = -np.inf, 0
+    for epoch in range(t["epochs"]):
+        model.train()
+        for img, meta, yb in dl["train"]:
+            img, meta, yb = img.to(device), meta.to(device), yb.to(device)
+            with torch.autocast(device.type, dtype=torch.float16, enabled=amp):
+                loss = loss_fn(model(img, meta), yb)
+            opt.zero_grad(set_to_none=True)
+            scaler.scale(loss).backward()
+            scaler.step(opt)
+            scaler.update()
+        auc = roc_auc_score(y_val, predict(model, dl["val"], device, amp)) if len(set(y_val)) == 2 else np.nan
+        print(f"  [{kind} seed {seed}] epoch {epoch + 1}: val AUROC {auc:.4f}", flush=True)
+        score = -1.0 if np.isnan(auc) else auc
+        if score > best:
+            best, bad = score, 0
+            torch.save(model.state_dict(), ckpt)
+        else:
+            bad += 1
+            if bad >= t["patience"]:
+                break
+    model.load_state_dict(torch.load(ckpt, map_location=device, weights_only=True))
+    return {s: predict(model, dl[s], device, amp) for s in ("val", "test")}

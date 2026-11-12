@@ -5,7 +5,7 @@ data/
 *.jpg
 *.jpeg
 *.png
-!reports/figures/*.png
+!reports/**/*.png
 config.local.yaml
 checkpoints/
 runs/

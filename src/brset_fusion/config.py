@@ -1,0 +1,31 @@
+from pathlib import Path
+
+import yaml
+
+DEFAULT = Path(__file__).resolve().parents[2] / "configs" / "default.yaml"
+
+
+def _merge(base: dict, over: dict) -> dict:
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def load_config(path=None, smoke=False, cohort=None, threshold=None) -> dict:
+    cfg = yaml.safe_load(DEFAULT.read_text())
+    if path:
+        cfg = _merge(cfg, yaml.safe_load(Path(path).read_text()) or {})
+    if smoke:
+        cfg = _merge(cfg, cfg["smoke"])
+    if cohort:
+        cfg["cohort"] = cohort
+    if threshold is not None:
+        cfg["target_threshold"] = threshold
+    if cfg["cohort"] not in ("diabetes", "all"):
+        raise ValueError(f"cohort must be 'diabetes' or 'all', got {cfg['cohort']!r}")
+    cfg["smoke_run"] = bool(smoke)
+    tag = f"{cfg['cohort']}_icdr{cfg['target_threshold']}" + ("_smoke" if smoke else "")
+    for k in ("run_dir", "reports_dir"):
+        cfg["paths"][k] = cfg["paths"][k].format(tag=tag)
+    return cfg

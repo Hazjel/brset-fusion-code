@@ -1,0 +1,54 @@
+# Defaults. Override in config.local.yaml (untracked); see config.local.example.yaml.
+paths:
+  labels_csv: null        # BRSET label file (label_brset.csv / labels.csv)
+  image_dir: null         # folder holding <image_id><image_ext>
+  image_ext: .jpg
+  cache_dir: null         # optional pre-resize cache (e.g. C:/data/brset_cache); null = off
+  run_dir: runs/{tag}     # local only (gitignored): split, checkpoints, per-image predictions, Grad-CAM
+  reports_dir: reports/{tag}  # aggregate outputs only; {tag} = <cohort>_icdr<threshold>[_smoke]
+
+cohort: diabetes          # diabetes = primary screening cohort; all = sensitivity run
+target_threshold: 2       # referable DR = DR_ICDR >= 2; secondary run: 1
+subset_patients: null     # random patient subset (smoke runs); null = all
+
+split:
+  seed: 42
+  fractions: [0.70, 0.15, 0.15]
+
+# The one place to edit value encodings. Values are compared after strip + lower-case,
+# and "1.0" is treated as "1". Run `--stage schema` first: it fails and names the
+# unmapped values if any of this is wrong.
+schema:
+  missing_markers: ["", "na", "nan", "none", "null"]
+  diabetes:    {positive: ["yes"], negative: ["no"]}
+  insulin_use: {positive: ["yes"], negative: ["no"]}
+  patient_sex: {male: ["1"], female: ["2"]}
+  numeric: [patient_age, diabetes_time]
+  numeric_unparseable: fail   # fail | missing  (missing = treat unparseable text as missing)
+  low_cardinality_max: 20     # schema report lists distinct values only up to this many
+
+train:
+  seeds: [0, 1, 2]
+  image_size: 512
+  batch_size: 16
+  epochs: 20
+  patience: 4             # early stop on val AUROC
+  lr: 3.0e-4
+  weight_decay: 1.0e-4
+  num_workers: 4
+  pretrained: true        # ImageNet weights (downloaded once by torchvision)
+  amp: true               # used on CUDA only
+  device: auto            # auto | cpu | cuda
+
+eval:
+  n_bootstrap: 2000
+  bootstrap_seed: 0
+  ece_bins: 15
+  min_cell: 10            # subgroup cells with n < min_cell are suppressed
+  gradcam_n: 8            # written to run_dir only
+
+# Merged over everything above when --smoke is passed.
+smoke:
+  subset_patients: 200
+  train: {epochs: 1, image_size: 128, seeds: [0, 1], batch_size: 8, num_workers: 0}
+  eval: {n_bootstrap: 50, gradcam_n: 2}
