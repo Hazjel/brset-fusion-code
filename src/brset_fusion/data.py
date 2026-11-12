@@ -50,7 +50,7 @@ def schema_report(df: pd.DataFrame, cfg) -> tuple[dict, list[str]]:
     """Aggregate facts per column + list of broken assumptions. Never returns row-level data."""
     sc, k = cfg["schema"], cfg["schema"]["low_cardinality_max"]
     errors, cols = [], {}
-    for c in df.columns:
+    for c in [c for c in df.columns if c in COLUMNS]:  # allowlist: unexpected columns are never read
         v = _norm(df[c])
         miss = _missing(df[c], cfg)
         vals = v[~miss]
@@ -69,9 +69,12 @@ def schema_report(df: pd.DataFrame, cfg) -> tuple[dict, list[str]]:
     if absent:
         errors.append(f"missing columns: {absent}")
         return report, errors
-    extra = [c for c in df.columns if c not in COLUMNS]
+    extra = [str(c) for c in df.columns if c not in COLUMNS]
     if extra:
-        report["extra_columns"] = extra
+        report["extra_columns"] = {"count": len(extra), "names": extra}  # names only, never values
+        if not sc.get("allow_extra_columns", False):
+            errors.append(f"{len(extra)} unexpected column(s) {extra}: not in the 33 documented BRSET columns; "
+                          "remove them or set schema.allow_extra_columns: true (their contents are never read)")
 
     if df["image_id"].str.strip().duplicated().any():
         errors.append("image_id is not unique")

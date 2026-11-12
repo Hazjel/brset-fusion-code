@@ -10,7 +10,7 @@ BRSET is released under the PhysioNet Credentialed Health Data License 1.5.0.
 
 - The data lives outside this repo (`C:\data\brset\`). Only the credentialed owner downloads it and runs the pipeline on it.
 - Nothing row-level leaves the machine. The repo gets aggregate outputs only: `reports/<run>/metrics.json`, `results.md`, `roc.png`, `calibration.png`, `subgroups.png`, `schema_report.json`.
-- Subgroup cells with n < 10 are written as `suppressed`. A second cell is also hidden when needed so the first can't be recovered by subtraction from a total. Groups with fewer than 10 positives or negatives get counts only.
+- Subgroup and split cells with n < 10 are written as `suppressed`, and so are positive/negative counts under 10. A second (complementary) cell is also hidden when needed so the first can't be recovered by subtraction from a total. Any cell whose counts are hidden also has its metrics hidden.
 - The run directory (`runs/<run>/`, gitignored) holds the patient split, checkpoints, per-image predictions and Grad-CAM overlays. Keep it local. Do not send or commit it.
 - Never commit the label file, images, checkpoints or `config.local.yaml`. `.gitignore` blocks them.
 - Development and CI use synthetic data only (`tests/synth.py`).
@@ -31,13 +31,13 @@ The ImageNet EfficientNet-B0 weights (20 MB) download once on the first real run
 ## Owner run instructions
 
 1. Download BRSET v1.0.2 from PhysioNet to `C:\data\brset\`. Do not put it on D: or inside this repo.
-2. Copy `config.local.example.yaml` to `config.local.yaml`. Set `paths.labels_csv` and `paths.image_dir` to the real file and folder names. `cache_dir` is optional. It holds a resized copy of each image (about 1 GB at 512 px for all 16k images), which makes epochs after the first faster.
+2. Copy `config.local.example.yaml` to `config.local.yaml`. It already points at `C:/data/brset/label_brset.csv` and `C:/data/brset/fundus_photos/`. The run directory, cache and image folder may not sit inside, contain or equal the reports folder; the pipeline refuses to start if they do. `cache_dir` is optional. It holds a resized copy of each image (about 1 GB at 512 px for all 16k images), which makes epochs after the first faster.
 3. Check the schema. This prints aggregate facts only: dtype, missing count, distinct values of low-cardinality columns, and min/max.
    ```sh
    python -m brset_fusion.run --config config.local.yaml --stage schema
    ```
-   If it fails, the message names the column and the unmapped values. Fix the encodings in the `schema:` block of `config.local.yaml` (see `configs/default.yaml`) and run it again. If you're unsure, send back `reports/diabetes_icdr2/schema_report.json`.
-4. Run a smoke test: 200 patients, 1 epoch, 128 px, about 5-10 minutes. It writes to `*_smoke` folders and is not a result.
+   If it fails, the message names the column and the unmapped values. Columns beyond the documented 33 are an error and are listed by name only; their contents are never read. Fix the encodings in the `schema:` block of `config.local.yaml` (see `configs/default.yaml`) and run it again. If you're unsure, send back `reports/diabetes_icdr2/schema_report.json`.
+4. Run a smoke test: 200 patients, 1 epoch, 128 px, about 5-10 minutes. It writes to `*_smoke` folders (gitignored) and is not a result.
    ```sh
    python -m brset_fusion.run --config config.local.yaml --smoke
    ```
@@ -53,17 +53,17 @@ The ImageNet EfficientNet-B0 weights (20 MB) download once on the first real run
 ## What the pipeline does
 
 - Cohort: `diabetes` = yes (primary), or everyone (`--cohort all`). Target: `DR_ICDR >= 2` (secondary `>= 1`).
-- Split: by `patient_id`, 70/15/15, stratified on the patient-level target (positive if any image is positive), seed 42. Saved only to `runs/<run>/split.csv`.
+- Split: by `patient_id`, 70/15/15, stratified on the patient-level target (positive if any image is positive), seed 42. Validation is split again by patient into `val_a` (early stopping, checkpoint selection, late-fusion fit) and `val_b` (decision thresholds for all models). Saved only to `runs/<run>/split.csv`.
 - Metadata features: age, sex, diabetes_time, insulin_use, plus missing-value indicators. Median imputation and standardisation are fitted on the train split. `comorbidities`, `nationality` and the ids never reach any feature path.
 - Models:
   1. Metadata logistic regression.
   2. Image-only EfficientNet-B0 (ImageNet), 512 px, AMP, class-weighted BCE, early stopping on validation AUROC.
-  3. Late fusion: a logistic regression on [image logit, metadata], fitted on validation.
+  3. Late fusion: a logistic regression on [image logit, metadata], fitted on `val_a`.
   4. Intermediate fusion: image embedding ⊕ metadata MLP, trained end to end.
 
   Models 2 and 4 use seeds 0, 1 and 2.
 - Evaluation, done once on the test split:
-  - AUROC, AUPRC, and sensitivity/specificity at the validation Youden threshold.
+  - AUROC, AUPRC, and sensitivity/specificity at the Youden threshold chosen on `val_b`.
   - Brier score and ECE (15 bins).
   - ΔAUROC vs image-only, with a paired patient-level bootstrap (2,000 resamples).
   - Mean ± SD over seeds.

@@ -23,7 +23,7 @@ def results_md(res: dict) -> str:
     h = res["header"]
     lines = [f"# Results: cohort `{h['cohort']}`, target `{h['target']}`" + (" (SMOKE RUN: not a result)" if h["smoke"] else ""),
              "", f"Test set evaluated once. Seeds {h['seeds']}; mean ± SD over seeds. "
-             f"Threshold per model and seed = Youden on validation. ECE {h['ece_bins']} bins.", "",
+             f"Threshold per model and seed = Youden on val_b. ECE {h['ece_bins']} bins.", "",
              "| split | images | patients | positives |", "|---|---|---|---|"]
     lines += [f"| {s} | {c['images']} | {c['patients']} | {c['positives']} |" for s, c in h["counts"].items()]
     lines += ["", "| model | AUROC | AUPRC | sensitivity | specificity | Brier | ECE |", "|---|---|---|---|---|---|---|"]

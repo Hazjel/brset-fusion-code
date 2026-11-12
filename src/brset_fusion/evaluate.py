@@ -22,8 +22,10 @@ def ece(y, p, n_bins=15) -> float:
 
 
 def youden(y, p) -> float:
+    """Youden-optimal threshold for `p >= thr`. An all-negative optimum stays above max(p) (never capped at 1)."""
     fpr, tpr, thr = roc_curve(y, p)
-    return float(min(thr[np.argmax(tpr - fpr)], 1.0))
+    t = thr[np.argmax(tpr - fpr)]
+    return float(t) if np.isfinite(t) else float(np.nextafter(np.max(p), np.inf))
 
 
 def metrics(y, p, thr, n_bins=15) -> dict:
@@ -68,29 +70,36 @@ def suppress(counts: dict, min_cell: int, hidden=()) -> set:
     return hidden
 
 
+def suppress_margins(n: dict, pos: dict, min_cell: int) -> tuple[set, set]:
+    """Hidden totals and hidden class counts per cell. A cell's class counts (and any metric built on them)
+    are hidden when n, positives or negatives < min_cell, when its total is hidden, or as a complement,
+    so no small positive/negative cell can be recovered by subtraction from published totals."""
+    neg = {g: n[g] - pos[g] for g in n}
+    hide_n = suppress(n, min_cell)
+    hide_pos = hide_n | {g for g in n if min(n[g], pos[g], neg[g]) < min_cell}
+    while (new := suppress(pos, min_cell, hide_pos) | suppress(neg, min_cell, hide_pos)) != hide_pos:
+        hide_pos = new
+    return hide_n, hide_pos
+
+
 def subgroup_table(y, test, cols, thr, groups, min_cell) -> dict:
     y, groups = np.asarray(y), np.asarray(groups)
     names = sorted(set(groups), key=lambda g: (g == "missing", AGE_ORDER.get(g, 0), g))
     n = {g: int((groups == g).sum()) for g in names}
     pos = {g: int(y[groups == g].sum()) for g in names}
-    neg = {g: n[g] - pos[g] for g in names}
-    ok = {g: min(n[g], pos[g], neg[g]) >= min_cell for g in names}
-    hide_n = suppress(n, min_cell)
-    hide_pos = hide_n | {g for g in names if not ok[g]}
-    while (new := suppress(pos, min_cell, hide_pos) | suppress(neg, min_cell, hide_pos)) != hide_pos:
-        hide_pos = new
+    hide_n, hide_pos = suppress_margins(n, pos, min_cell)
     out = {}
     for g in names:
         m = groups == g
         cell = {"n": "suppressed" if g in hide_n else n[g], "n_pos": "suppressed" if g in hide_pos else pos[g]}
-        if ok[g]:
+        if g in hide_pos:  # includes complementary cells: their rates would let hidden counts be solved for
+            cell["models"] = "suppressed"
+        else:
             cell["models"] = {}
             for name, cs in cols.items():
                 per = [metrics(y[m], test[c].to_numpy()[m], thr[c]) for c in cs]
                 cell["models"][name] = {k: float(np.mean([r[k] for r in per])) for k in ("auroc", "sensitivity", "specificity")}
                 cell["models"][name]["auroc_sd"] = float(np.std([r["auroc"] for r in per], ddof=1)) if len(per) > 1 else None
-        else:
-            cell["models"] = "suppressed"
         out[str(g)] = cell
     return out
 
@@ -115,7 +124,7 @@ def _summary(per: list[dict], keys) -> tuple[dict, dict | None]:
 
 def evaluate(preds: pd.DataFrame, cfg) -> dict:
     e, seeds = cfg["eval"], cfg["train"]["seeds"]
-    val, test = preds[preds["split"] == "val"], preds[preds["split"] == "test"]
+    val, test = preds[preds["split"] == "val_b"], preds[preds["split"] == "test"]  # thresholds: val_b only
     yv, yt = val["y"].to_numpy(), test["y"].to_numpy()
     cols = model_columns(seeds)
     thr = {c: youden(yv, val[c]) for cs in cols.values() for c in cs}

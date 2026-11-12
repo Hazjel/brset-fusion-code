@@ -9,12 +9,13 @@ import torch
 
 from .config import load_config
 from .data import EXCLUDED, FundusDataset, MetaFeatures, prepare, read_labels, schema_report
-from .evaluate import evaluate, gradcam, model_columns
+from .evaluate import evaluate, gradcam, model_columns, suppress, suppress_margins
 from .models import logistic
 from .report import write_reports
 from .split import split_patients
 from .train import build, train_net
 
+SPLITS = ("train", "val_a", "val_b", "test")
 EVAL_COLS = ["image_id", "patient_id", "split", "y", "camera", "age", "female"]
 
 
@@ -54,10 +55,10 @@ def _cohort(cfg) -> pd.DataFrame:
 
 def stage_split(cfg):
     df = _cohort(cfg)
-    s = split_patients(df, cfg["split"]["seed"], cfg["split"]["fractions"])
+    s = split_patients(df, cfg["split"]["seed"], cfg["split"]["fractions"], cfg["split"]["val_b_fraction"])
     run, _ = _dirs(cfg)
     s.to_csv(run / "split.csv")  # patient ids: run dir only
-    for name in ("train", "val", "test"):
+    for name in SPLITS:
         d = df[df["patient_id"].map(s) == name]
         print(f"{name}: {len(d)} images, {d['patient_id'].nunique()} patients, prevalence {d['y'].mean():.3f}")
 
@@ -74,9 +75,14 @@ def _with_split(cfg) -> pd.DataFrame:
 
 
 def _counts(df, min_cell) -> dict:
-    hide = lambda n: int(n) if n >= min_cell else f"<{min_cell}"  # noqa: E731
-    return {s: {"images": hide(len(d)), "patients": hide(d["patient_id"].nunique()), "positives": hide(d["y"].sum())}
-            for s, d in df.groupby("split", sort=False)}
+    """Per-split images / patients / positives with the same small-cell rule as the subgroup tables."""
+    g = df.groupby("split", sort=False)
+    n, pos, pat = g.size().to_dict(), g["y"].sum().to_dict(), g["patient_id"].nunique().to_dict()
+    hide_n, hide_pos = suppress_margins(n, pos, min_cell)
+    hide_pat = suppress(pat, min_cell, hide_n)
+    show = lambda v, hidden: "suppressed" if hidden else int(v)  # noqa: E731
+    return {s: {"images": show(n[s], s in hide_n), "patients": show(pat[s], s in hide_pat),
+                "positives": show(pos[s], s in hide_pos)} for s in sorted(n, key=SPLITS.index)}
 
 
 def stage_train(cfg):
@@ -86,7 +92,8 @@ def stage_train(cfg):
     tr = (df["split"] == "train").to_numpy()
     X = MetaFeatures().fit(df[tr]).transform(df)  # imputer/scaler fitted on train only
     preds = df.loc[~tr, EVAL_COLS].reset_index(drop=True)
-    val = (preds["split"] == "val").to_numpy()
+    sp = preds["split"].to_numpy()
+    val_a = sp == "val_a"
     Xe, ye = X[~tr], preds["y"].to_numpy()
 
     preds["meta_lr"] = logistic().fit(X[tr], df["y"][tr]).predict_proba(Xe)[:, 1]
@@ -94,19 +101,21 @@ def stage_train(cfg):
         for kind, col in (("image", "image"), ("fusion", "inter")):
             out = train_net(kind, df, X, cfg, seed, run / "checkpoints" / f"{kind}_s{seed}.pt")
             logit = np.empty(len(preds))
-            logit[val], logit[~val] = out["val"], out["test"]
+            for s, v in out.items():
+                logit[sp == s] = v
             preds[f"{col}_s{seed}"] = _sigmoid(logit)
-            if kind == "image":  # late fusion: LR on [image logit, metadata], fitted on validation
+            if kind == "image":  # late fusion: LR on [image logit, metadata], fitted on val_a
                 Z = np.column_stack([logit, Xe])
-                preds[f"late_s{seed}"] = logistic().fit(Z[val], ye[val]).predict_proba(Z)[:, 1]
+                preds[f"late_s{seed}"] = logistic().fit(Z[val_a], ye[val_a]).predict_proba(Z)[:, 1]
     preds.to_csv(run / "predictions.csv", index=False)  # per-image: run dir only
     print(f"predictions written to {run / 'predictions.csv'}")
 
 
 def _notes(cfg) -> list[str]:
     notes = [
-        "Late fusion LR is fitted on validation-set image logits (out-of-sample for the image model); "
-        "its own validation threshold is therefore in-sample.",
+        "Validation is split by patient (stratified, seeded) into val_a and val_b. val_a: early stopping, "
+        "checkpoint selection and the late-fusion LR fit. val_b: the decision threshold (Youden) of every model, "
+        "so no threshold is chosen on data used to fit or select that model.",
         "Image and intermediate-fusion networks use class-weighted BCE, so their probabilities are shifted "
         "upward relative to prevalence; Brier/ECE reflect this.",
         "Camera is not a model input; it is used for subgroup analysis only.",

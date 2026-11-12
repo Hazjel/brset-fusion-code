@@ -104,7 +104,8 @@ def test_subgroup_suppression():
     assert out["tiny"] == {"n": "suppressed", "n_pos": "suppressed", "models": "suppressed"}
     assert out["mid"]["n"] == "suppressed"  # complementary: tiny n not recoverable from total - big
     assert out["mid"]["models"] == "suppressed" and out["mid"]["n_pos"] == "suppressed"  # only 5 positives
-    assert out["big"]["n"] == 100 and isinstance(out["big"]["models"]["m"]["auroc"], float)
+    # positives in tiny + mid = 7 < 10, so big's positive count (and its rates) are complementary-suppressed
+    assert out["big"]["n"] == 100 and out["big"]["n_pos"] == "suppressed" and out["big"]["models"] == "suppressed"
     assert suppress({"a": 50, "b": 60}, 10) == set()
 
 
@@ -136,3 +137,131 @@ def test_smoke_end_to_end(tmp_path):
         assert not any(i in text for i in ids), f"id leaked into {f}"
     run = tmp_path / "runs" / "diabetes_icdr2_smoke"
     assert (run / "predictions.csv").exists() and (run / "gradcam_LOCAL_ONLY" / "README.txt").exists()
+
+
+# ---- fix round 1 ----
+
+def _write_cfg(tmp_path, **paths):
+    conf = {"paths": {"run_dir": str(tmp_path / "runs" / "{tag}"), "reports_dir": str(tmp_path / "reports" / "{tag}"),
+                      **{k: str(v) for k, v in paths.items()}}}
+    (tmp_path / "c.yaml").write_text(yaml.safe_dump(conf))
+    return tmp_path / "c.yaml"
+
+
+@pytest.mark.parametrize("key, sub", [("run_dir", "reports/{tag}/private"), ("cache_dir", "reports/diabetes_icdr2/cache"),
+                                      ("run_dir", "reports/{tag}"), ("run_dir", "reports"), ("image_dir", "reports/x/..")])
+def test_local_paths_must_not_overlap_reports(tmp_path, key, sub):
+    with pytest.raises(SystemExit, match="must not overlap"):
+        load_config(_write_cfg(tmp_path, **{key: tmp_path / sub}))
+    load_config(_write_cfg(tmp_path, cache_dir=tmp_path / "cache"))  # separate dirs are fine
+
+
+def test_gitignore_allows_only_aggregate_figures():
+    import shutil
+    import subprocess
+    if not shutil.which("git"):
+        pytest.skip("git not available")
+
+    def ignored(path):
+        return subprocess.run(["git", "check-ignore", "-q", "--no-index", path]).returncode == 0
+    for f in ("roc.png", "calibration.png", "subgroups.png", "metrics.json", "results.md"):
+        assert not ignored(f"reports/diabetes_icdr2/{f}"), f
+    for f in ("reports/diabetes_icdr2/gradcam_LOCAL_ONLY/01_x.png", "reports/diabetes_icdr2/fundus.png",
+              "reports/diabetes_icdr2_smoke/metrics.json", "reports/all_icdr2_smoke/roc.png", "runs/x/split.csv"):
+        assert ignored(f), f
+
+
+def test_schema_rejects_extra_columns_without_values(cfg):
+    df = make_labels(10)
+    df["patient_name"] = "Jane Doe"
+    report, errors = schema_report(df, cfg)
+    assert any("patient_name" in e for e in errors)
+    assert report["extra_columns"] == {"count": 1, "names": ["patient_name"]}
+    assert "jane doe" not in json.dumps(report).lower()
+    cfg["schema"]["allow_extra_columns"] = True
+    report, errors = schema_report(df, cfg)
+    assert errors == [] and "jane doe" not in json.dumps(report).lower() and "patient_name" not in report["columns"]
+
+
+def test_complementary_cells_suppress_metrics():
+    rng = np.random.default_rng(0)
+    groups = np.array(["A"] * 100 + ["B"] * 40 + ["C"] * 5)
+    y = np.r_[np.tile([0, 1], 50), np.tile([0, 1], 20), [0, 1, 0, 1, 0]]
+    test = pd.DataFrame({"p": np.clip(y * 0.5 + rng.random(len(y)) * 0.5, 0, 1)})
+    out = subgroup_table(y, test, {"m": ["p"]}, {"p": 0.5}, groups, 10)
+    assert out["B"]["n"] == "suppressed" and out["B"]["models"] == "suppressed"
+    assert out["C"]["models"] == "suppressed"
+    assert out["A"]["n"] == 100 and isinstance(out["A"]["models"]["m"]["auroc"], float)
+
+
+def test_split_counts_hide_small_negative_margin():
+    from brset_fusion.run import _counts
+    rows = [("test", f"t{i}", int(i >= 3)) for i in range(50)] + [("train", f"r{i}", i % 2) for i in range(200)] + \
+        [("val_a", f"a{i}", i % 2) for i in range(40)] + [("val_b", f"b{i}", i % 2) for i in range(40)]
+    df = pd.DataFrame(rows, columns=["split", "patient_id", "y"])
+    c = _counts(df, 10)
+    assert c["test"]["positives"] == "suppressed"  # 47 positives of 50 -> 3 negatives
+    hidden = [s for s in c if c[s]["positives"] == "suppressed"]
+    assert len(hidden) >= 2  # complementary: total positives cannot reveal the test cell
+    assert c["train"]["images"] == 200
+
+
+def test_split_has_two_validation_halves(cfg):
+    df = prepare(make_labels(400, seed=1), cfg)
+    s = split_patients(df, seed=42)
+    assert set(s) == {"train", "val_a", "val_b", "test"} and s.index.is_unique
+    frac = s.value_counts(normalize=True)
+    assert abs(frac["val_a"] - 0.075) < 0.02 and abs(frac["val_b"] - 0.075) < 0.02
+
+
+def test_thresholds_chosen_on_val_b(cfg):
+    from brset_fusion.evaluate import evaluate, youden
+    rng = np.random.default_rng(0)
+    n = 60
+    preds = pd.DataFrame({"split": np.repeat(["val_a", "val_b", "test"], n), "y": np.tile([0, 1], 3 * n // 2),
+                          "patient_id": [f"p{i}" for i in range(3 * n)], "camera": "c", "age": 60.0, "female": 1.0})
+    for c in ["meta_lr", "image_s0", "late_s0", "inter_s0"]:
+        preds[c] = rng.random(3 * n)
+    cfg["train"]["seeds"], cfg["eval"]["n_bootstrap"] = [0], 20
+    res = evaluate(preds, cfg)
+    vb = preds[preds["split"] == "val_b"]
+    assert res["models"]["image_only"]["per_seed"][0]["threshold"] == youden(vb["y"], vb["image_s0"])
+
+
+def test_youden_keeps_all_negative_threshold():
+    from brset_fusion.evaluate import metrics, youden
+    y, p = np.array([0, 1]), np.array([1.0, 0.0])
+    thr = youden(y, p)
+    assert thr > 1.0 and np.isfinite(thr)
+    m = metrics(y, p, thr)
+    assert m["sensitivity"] == 0.0 and m["specificity"] == 1.0
+
+
+def test_stage_train_fits_features_on_train_only(tmp_path, monkeypatch):
+    import brset_fusion.run as run
+    labels = make_labels(120, seed=4)
+    labels.to_csv(tmp_path / "labels.csv", index=False)
+    cfg = load_config(_write_cfg(tmp_path, labels_csv=tmp_path / "labels.csv"))
+    run.stage_split(cfg)
+    seen = []
+
+    class Spy(run.MetaFeatures):
+        def fit(self, df):
+            seen.append(set(df["split"]))
+            return super().fit(df)
+    monkeypatch.setattr(run, "MetaFeatures", Spy)
+    monkeypatch.setattr(run, "train_net", lambda kind, df, X, cfg, seed, ckpt:
+                        {s: np.zeros((df["split"] == s).sum()) for s in set(df["split"]) - {"train"}})
+    cfg["train"]["seeds"] = [0]
+    run.stage_train(cfg)
+    assert seen == [{"train"}]
+
+
+def test_bootstrap_resamples_patients_not_images():
+    rng = np.random.default_rng(1)
+    y = rng.integers(0, 2, 40)
+    a, b = y * 0.3 + rng.random(40), rng.random(40)
+    one = paired_bootstrap_delta(y, a, b, np.arange(40), n_boot=200)
+    k = 5  # every patient has k identical images: patient-level resampling gives the same CI
+    many = paired_bootstrap_delta(np.repeat(y, k), np.repeat(a, k), np.repeat(b, k), np.repeat(np.arange(40), k), n_boot=200)
+    assert many == pytest.approx(one)

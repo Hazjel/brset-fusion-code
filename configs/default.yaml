@@ -13,7 +13,8 @@ subset_patients: null     # random patient subset (smoke runs); null = all
 
 split:
   seed: 42
-  fractions: [0.70, 0.15, 0.15]
+  fractions: [0.70, 0.15, 0.15]   # train / validation / test
+  val_b_fraction: 0.5             # validation -> val_a (early stop, late-fusion fit) / val_b (thresholds)
 
 # The one place to edit value encodings. Values are compared after strip + lower-case,
 # and "1.0" is treated as "1". Run `--stage schema` first: it fails and names the
@@ -26,13 +27,14 @@ schema:
   numeric: [patient_age, diabetes_time]
   numeric_unparseable: fail   # fail | missing  (missing = treat unparseable text as missing)
   low_cardinality_max: 20     # schema report lists distinct values only up to this many
+  allow_extra_columns: false  # columns beyond the documented 33 are an error; true = list names only
 
 train:
   seeds: [0, 1, 2]
   image_size: 512
   batch_size: 16
   epochs: 20
-  patience: 4             # early stop on val AUROC
+  patience: 4             # early stop on val_a AUROC
   lr: 3.0e-4
   weight_decay: 1.0e-4
   num_workers: 4

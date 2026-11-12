@@ -44,12 +44,12 @@ def predict(model, loader, device, amp) -> np.ndarray:
 
 
 def train_net(kind, df, X, cfg, seed, ckpt) -> dict:
-    """Train on split=='train', early-stop on val AUROC, return logits for val and test rows."""
+    """Train on split=='train', early-stop on val_a AUROC, return logits for val_a, val_b and test rows."""
     t, device = cfg["train"], device_of(cfg)
     amp = t["amp"] and device.type == "cuda"
     set_seed(seed)
     model = build(kind, X.shape[1], t["pretrained"]).to(device)
-    m = {s: (df["split"] == s).to_numpy() for s in ("train", "val", "test")}
+    m = {s: (df["split"] == s).to_numpy() for s in ("train", "val_a", "val_b", "test")}
     dl = {s: _loader(df[m[s]], X[m[s]], cfg, s == "train", device, seed) for s in m}
 
     y = df["y"].to_numpy()[m["train"]]
@@ -57,7 +57,7 @@ def train_net(kind, df, X, cfg, seed, ckpt) -> dict:
     loss_fn = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
     opt = torch.optim.AdamW(model.parameters(), lr=t["lr"], weight_decay=t["weight_decay"])
     scaler = torch.amp.GradScaler("cuda", enabled=amp)
-    y_val = df["y"].to_numpy()[m["val"]]
+    y_val = df["y"].to_numpy()[m["val_a"]]
     best, bad = -np.inf, 0
     for epoch in range(t["epochs"]):
         model.train()
@@ -69,8 +69,8 @@ def train_net(kind, df, X, cfg, seed, ckpt) -> dict:
             scaler.scale(loss).backward()
             scaler.step(opt)
             scaler.update()
-        auc = roc_auc_score(y_val, predict(model, dl["val"], device, amp)) if len(set(y_val)) == 2 else np.nan
-        print(f"  [{kind} seed {seed}] epoch {epoch + 1}: val AUROC {auc:.4f}", flush=True)
+        auc = roc_auc_score(y_val, predict(model, dl["val_a"], device, amp)) if len(set(y_val)) == 2 else np.nan
+        print(f"  [{kind} seed {seed}] epoch {epoch + 1}: val_a AUROC {auc:.4f}", flush=True)
         score = -1.0 if np.isnan(auc) else auc
         if score > best:
             best, bad = score, 0
@@ -80,4 +80,4 @@ def train_net(kind, df, X, cfg, seed, ckpt) -> dict:
             if bad >= t["patience"]:
                 break
     model.load_state_dict(torch.load(ckpt, map_location=device, weights_only=True))
-    return {s: predict(model, dl[s], device, amp) for s in ("val", "test")}
+    return {s: predict(model, dl[s], device, amp) for s in ("val_a", "val_b", "test")}

@@ -28,4 +28,17 @@ def load_config(path=None, smoke=False, cohort=None, threshold=None) -> dict:
     tag = f"{cfg['cohort']}_icdr{cfg['target_threshold']}" + ("_smoke" if smoke else "")
     for k in ("run_dir", "reports_dir"):
         cfg["paths"][k] = cfg["paths"][k].format(tag=tag)
+    _check_local_paths(cfg["paths"])
     return cfg
+
+
+def _check_local_paths(paths: dict):
+    """Local-only folders (split, predictions, Grad-CAM, image cache, images) must never sit in, contain,
+    or equal the reports folder that the owner sends back."""
+    rep = Path(paths["reports_dir"]).resolve()
+    for k in ("run_dir", "cache_dir", "image_dir"):
+        if paths.get(k):
+            p = Path(paths[k]).resolve()
+            if p == rep or rep in p.parents or p in rep.parents:
+                raise SystemExit(f"paths.{k} ({p}) must not overlap paths.reports_dir ({rep}): "
+                                 "local-only files would end up in the aggregate reports folder")
