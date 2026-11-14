@@ -8,7 +8,7 @@ import pandas as pd
 import torch
 
 from .config import load_config
-from .data import EXCLUDED, FundusDataset, MetaFeatures, prepare, read_labels, schema_report
+from .data import EXCLUDED, FundusDataset, MetaFeatures, prepare, read_labels, schema_report, unreadable_images
 from .evaluate import evaluate, gradcam, model_columns, suppress, suppress_margins
 from .models import logistic
 from .report import write_reports
@@ -31,8 +31,15 @@ def _sigmoid(x):
 
 
 def stage_schema(cfg):
-    report, errors = schema_report(read_labels(cfg["paths"]["labels_csv"], cfg), cfg)
-    for d in _dirs(cfg):
+    raw = read_labels(cfg["paths"]["labels_csv"], cfg)
+    report, errors = schema_report(raw, cfg)
+    run, rep = _dirs(cfg)
+    if "images" in report and not errors:  # full decode pass (minutes for 16k images); not a schema error
+        print(f"decoding {len(raw)} images to find unreadable files ...", flush=True)
+        bad = unreadable_images(raw["image_id"].str.strip(), cfg)
+        report["images"]["n_unreadable"] = len(bad)  # count only; the ids stay in run_dir
+        (run / "unreadable_images.txt").write_text("".join(f"{i}\n" for i in bad))
+    for d in (run, rep):
         (d / "schema_report.json").write_text(json.dumps({**report, "errors": errors}, indent=2))
     print(json.dumps(report, indent=2))
     if errors:
@@ -46,6 +53,11 @@ def _cohort(cfg) -> pd.DataFrame:
     if errors:
         raise SystemExit("Schema check failed; run --stage schema for details:\n  - " + "\n  - ".join(errors))
     df = prepare(raw, cfg)
+    unreadable = Path(cfg["paths"]["run_dir"]) / "unreadable_images.txt"  # written by --stage schema
+    if unreadable.exists():
+        n0 = len(df)
+        df = df[~df["image_id"].isin(unreadable.read_text().split())].reset_index(drop=True)
+        print(f"dropped {n0 - len(df)} unreadable image(s) listed in {unreadable}")
     n, pats = cfg.get("subset_patients"), np.sort(df["patient_id"].unique())
     if n and n < len(pats):
         keep = np.random.default_rng(cfg["split"]["seed"]).choice(pats, n, replace=False)

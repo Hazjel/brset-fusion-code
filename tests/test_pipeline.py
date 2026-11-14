@@ -138,6 +138,7 @@ def test_smoke_end_to_end(tmp_path):
         assert not any(i in text for i in ids), f"id leaked into {f}"
     run = tmp_path / "runs" / "diabetes_icdr2_smoke"
     assert (run / "predictions.csv").exists() and (run / "gradcam_LOCAL_ONLY" / "README.txt").exists()
+    assert json.loads((reports / "schema_report.json").read_text())["images"]["n_unreadable"] == 0
 
 
 # ---- fix round 1 ----
@@ -384,3 +385,61 @@ def test_schema_rename_must_be_a_mapping(tmp_path, cfg, rename):
     cfg["schema"]["rename"] = rename
     with pytest.raises(SystemExit, match="must be a mapping"):
         read_labels(tmp_path / "labels.csv", cfg)
+
+
+# ---- decimal comma + unreadable images ----
+
+def test_decimal_comma_numeric(cfg):
+    from brset_fusion.data import _norm
+    df = make_labels(10)
+    rows = df.index[:3]
+    df.loc[rows, "diabetes_time"], df.loc[rows, "diabetes"] = ["0,5", "10,00", "1,5"], "yes"
+    report, errors = schema_report(df, cfg)  # numeric_unparseable: fail
+    assert not any("diabetes_time" in e for e in errors) and "unparseable_numeric" not in report
+    assert report["columns"]["diabetes_time"]["dtype"] == "numeric" and report["columns"]["diabetes_time"]["min"] == 0.5
+    out = prepare(df, cfg).set_index("image_id")
+    assert out.loc[df.loc[rows, "image_id"], "diabetes_time"].tolist() == [0.5, 10.0, 1.5]
+
+    bad = df.index[3:5]
+    df.loc[bad, "diabetes_time"], df.loc[bad, "diabetes"] = ["1o", "não"], "yes"
+    _, errors = schema_report(df, cfg)
+    assert any("diabetes_time has non-numeric" in e and "'1o'" in e and "'não'" in e for e in errors)
+    cfg["schema"]["numeric_unparseable"] = "missing"
+    report, errors = schema_report(df, cfg)
+    assert errors == [] and report["unparseable_numeric"] == {"diabetes_time": 2}
+    assert prepare(df, cfg).set_index("image_id").loc[df.loc[bad, "image_id"], "diabetes_time"].isna().all()
+
+    # only a pure <digits>,<digits> value is converted; categorical values keep their commas and mappings
+    assert _norm(pd.Series(["SAH, diabetes", "1,2,3", "a,1", "1,", ",5", "1,5"])).tolist() == \
+        ["sah, diabetes", "1,2,3", "a,1", "1,", ",5", "1.5"]
+    df["camera"] = "Canon CR, v2"
+    assert set(prepare(df, cfg)["camera"]) == {"Canon CR, v2"}
+    assert prepare(df, cfg)["female"].notna().all() and prepare(df, cfg)["diabetes"].eq(1).all()
+
+
+def test_unreadable_images_counted_and_excluded(tmp_path, capsys):
+    import brset_fusion.run as run
+    labels = make_labels(120, seed=5)
+    labels.to_csv(tmp_path / "labels.csv", index=False)
+    write_images(labels, tmp_path / "img", size=32)
+    bad = labels.loc[labels["diabetes"] == "yes", "image_id"].iloc[0]  # in the cohort
+    f = tmp_path / "img" / f"{bad}.jpg"
+    f.write_bytes(f.read_bytes()[: f.stat().st_size // 2])  # truncated JPEG: opens, cannot be decoded
+    cfg = load_config(_write_cfg(tmp_path, labels_csv=tmp_path / "labels.csv", image_dir=tmp_path / "img"))
+    run.stage_schema(cfg)  # unreadable is not a schema error
+    assert bad not in capsys.readouterr().out
+    rd = tmp_path / "runs" / "diabetes_icdr2"
+    for d in (rd, tmp_path / "reports" / "diabetes_icdr2"):
+        text = (d / "schema_report.json").read_text(encoding="utf-8")
+        assert json.loads(text)["images"]["n_unreadable"] == 1 and bad not in text
+    assert (rd / "unreadable_images.txt").read_text().split() == [bad]
+
+    df = run._cohort(cfg)
+    assert bad not in set(df["image_id"]) and "dropped 1 unreadable" in capsys.readouterr().out
+    run.stage_split(cfg)
+    assert bad not in set(run._with_split(cfg)["image_id"])  # same exclusion in split/train/eval
+    capsys.readouterr()
+    (rd / "unreadable_images.txt").unlink()
+    full = run._cohort(cfg)
+    assert bad in set(full["image_id"]) and len(full) == len(df) + 1
+    assert "dropped" not in capsys.readouterr().out

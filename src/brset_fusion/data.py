@@ -45,7 +45,10 @@ def read_labels(path, cfg) -> pd.DataFrame:
 
 
 def _norm(s: pd.Series) -> pd.Series:
-    return s.astype(str).str.strip().str.lower().str.replace(r"^(-?\d+)\.0+$", r"\1", regex=True)
+    """strip + lower-case; a pure decimal-comma number (`0,5`) becomes `0.5`; `10.00` / `10,00` become `10`."""
+    return (s.astype(str).str.strip().str.lower()
+            .str.replace(r"^(-?\d+),(\d+)$", r"\1.\2", regex=True)
+            .str.replace(r"^(-?\d+)\.0+$", r"\1", regex=True))
 
 
 def _lower(values) -> set:
@@ -132,6 +135,20 @@ def schema_report(df: pd.DataFrame, cfg) -> tuple[dict, list[str]]:
         if n_missing:
             errors.append(f"{n_missing} image files not found under paths.image_dir with paths.image_ext")
     return report, errors
+
+
+def unreadable_images(image_ids, cfg) -> list[str]:
+    """image_ids whose file exists but cannot be fully decoded (truncated/corrupt). Missing files are reported
+    by schema_report instead. Ids are identifiers: keep them in run_dir, send only the count."""
+    p, bad = cfg["paths"], []
+    for i in image_ids:
+        f = Path(p["image_dir"]) / f"{i}{p['image_ext']}"
+        if f.exists():
+            try:
+                Image.open(f).load()
+            except Exception:  # OSError, UnidentifiedImageError, SyntaxError... depending on the damage
+                bad.append(i)
+    return bad
 
 
 def _binary(s: pd.Series, mapping: dict, one: str, zero: str) -> pd.Series:
