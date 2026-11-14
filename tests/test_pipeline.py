@@ -332,7 +332,6 @@ def test_schema_lists_extra_columns_when_columns_are_missing(cfg):
     extra = [*V102_RENAMED.values(), "quality"]
     for c in extra:
         df[c] = f"PRIVATE_{c.upper()}"  # distinctive values: must never show up in the report
-    cfg["schema"]["rename"] = {}
     report, errors = schema_report(df, cfg)
     missing = [e for e in errors if "missing columns" in e]
     assert len(missing) == 1 and all(c in missing[0] for c in V102_RENAMED)
@@ -370,5 +369,18 @@ def test_schema_rename_rejects_bad_targets(tmp_path, cfg):
     df["insulin"] = "yes"
     df.to_csv(tmp_path / "labels.csv", index=False)
     cfg["schema"]["rename"] = {"insulin": "insulin_use"}  # target already in the frame: no silent duplicate
-    with pytest.raises(SystemExit, match="insulin_use"):
+    with pytest.raises(SystemExit, match="insulin_use.*schema.rename: null"):
+        read_labels(tmp_path / "labels.csv", cfg)
+    df["insulin2"] = "no"
+    df.drop(columns="insulin_use").to_csv(tmp_path / "labels.csv", index=False)
+    cfg["schema"]["rename"] = {"insulin": "insulin_use", "insulin2": "insulin_use"}  # two headers, one target
+    with pytest.raises(SystemExit, match="duplicate.*insulin_use"):
+        read_labels(tmp_path / "labels.csv", cfg)
+
+
+@pytest.mark.parametrize("rename", [["insulin", "insulin_use"], "insulin: insulin_use"])
+def test_schema_rename_must_be_a_mapping(tmp_path, cfg, rename):
+    make_labels(5).to_csv(tmp_path / "labels.csv", index=False)
+    cfg["schema"]["rename"] = rename
+    with pytest.raises(SystemExit, match="must be a mapping"):
         read_labels(tmp_path / "labels.csv", cfg)

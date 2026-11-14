@@ -29,14 +29,18 @@ def read_labels(path, cfg) -> pd.DataFrame:
     """Raw labels with schema.rename applied, so every later step sees documented column names only."""
     df = pd.read_csv(path, dtype=str, keep_default_na=False)
     rename = cfg["schema"].get("rename") or {}
+    if not isinstance(rename, dict):
+        raise SystemExit("schema.rename must be a mapping {header: documented name}")
     bad = [v for v in rename.values() if v not in COLUMNS]
     if bad:  # checked by name before any value is read; renaming cannot bypass the allowlist
         raise SystemExit(f"schema.rename targets outside the 33 documented BRSET columns: {bad}")
     rename = {k: v for k, v in rename.items() if k in df.columns}  # absent sources are ignored
     dup = [v for v in rename.values() if v in df.columns or list(rename.values()).count(v) > 1]
     if dup:
-        raise SystemExit(f"schema.rename would create duplicate column(s) {dup}: the target already exists "
-                         "in the label file; remove the rename or the extra column")
+        raise SystemExit(f"schema.rename would create duplicate column(s) {dup}: the target already exists in the "
+                         "label file, or two headers map to the same target. Remove the rename or the extra column; "
+                         "config.local.yaml merges over the defaults, so set schema.rename: null to disable the "
+                         "default renames (schema.rename: {} keeps them)")
     return df.rename(columns=rename)
 
 
