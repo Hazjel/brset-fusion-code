@@ -58,6 +58,9 @@ def _cohort(cfg) -> pd.DataFrame:
         n0 = len(df)
         df = df[~df["image_id"].isin(unreadable.read_text().split())].reset_index(drop=True)
         print(f"dropped {n0 - len(df)} unreadable image(s) listed in {unreadable}")
+    elif cfg["paths"].get("image_dir"):  # the list is per run_dir: a different cohort/threshold/smoke has its own
+        print(f"note: {unreadable} not found, so no unreadable-image check applies to this run; run --stage schema "
+              "with the same --cohort/--target-threshold/--smoke flags first to exclude undecodable images")
     n, pats = cfg.get("subset_patients"), np.sort(df["patient_id"].unique())
     if n and n < len(pats):
         keep = np.random.default_rng(cfg["split"]["seed"]).choice(pats, n, replace=False)

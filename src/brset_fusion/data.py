@@ -145,7 +145,8 @@ def unreadable_images(image_ids, cfg) -> list[str]:
         f = Path(p["image_dir"]) / f"{i}{p['image_ext']}"
         if f.exists():
             try:
-                Image.open(f).load()
+                with Image.open(f) as im:
+                    im.load()
             except Exception:  # OSError, UnidentifiedImageError, SyntaxError... depending on the damage
                 bad.append(i)
     return bad

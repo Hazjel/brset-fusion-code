@@ -410,11 +410,10 @@ def test_decimal_comma_numeric(cfg):
     assert prepare(df, cfg).set_index("image_id").loc[df.loc[bad, "image_id"], "diabetes_time"].isna().all()
 
     # only a pure <digits>,<digits> value is converted; categorical values keep their commas and mappings
-    assert _norm(pd.Series(["SAH, diabetes", "1,2,3", "a,1", "1,", ",5", "1,5"])).tolist() == \
-        ["sah, diabetes", "1,2,3", "a,1", "1,", ",5", "1.5"]
-    df["camera"] = "Canon CR, v2"
-    assert set(prepare(df, cfg)["camera"]) == {"Canon CR, v2"}
-    assert prepare(df, cfg)["female"].notna().all() and prepare(df, cfg)["diabetes"].eq(1).all()
+    assert _norm(pd.Series(["SAH, diabetes", "1,2,3", "a,1", "1,", ",5", "+0,5", "Canon CR, v2", "1,5"])).tolist() == \
+        ["sah, diabetes", "1,2,3", "a,1", "1,", ",5", "+0,5", "canon cr, v2", "1.5"]
+    out = prepare(df, cfg)
+    assert out["female"].notna().all() and out["diabetes"].eq(1).all()
 
 
 def test_unreadable_images_counted_and_excluded(tmp_path, capsys):
@@ -426,6 +425,9 @@ def test_unreadable_images_counted_and_excluded(tmp_path, capsys):
     f = tmp_path / "img" / f"{bad}.jpg"
     f.write_bytes(f.read_bytes()[: f.stat().st_size // 2])  # truncated JPEG: opens, cannot be decoded
     cfg = load_config(_write_cfg(tmp_path, labels_csv=tmp_path / "labels.csv", image_dir=tmp_path / "img"))
+    run._cohort(cfg)  # before --stage schema: a hint, no ids, nothing excluded
+    out = capsys.readouterr().out
+    assert "unreadable_images.txt not found" in out and "--stage schema" in out and bad not in out
     run.stage_schema(cfg)  # unreadable is not a schema error
     assert bad not in capsys.readouterr().out
     rd = tmp_path / "runs" / "diabetes_icdr2"
@@ -435,11 +437,16 @@ def test_unreadable_images_counted_and_excluded(tmp_path, capsys):
     assert (rd / "unreadable_images.txt").read_text().split() == [bad]
 
     df = run._cohort(cfg)
-    assert bad not in set(df["image_id"]) and "dropped 1 unreadable" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert bad not in set(df["image_id"]) and "dropped 1 unreadable" in out and "not found" not in out
     run.stage_split(cfg)
     assert bad not in set(run._with_split(cfg)["image_id"])  # same exclusion in split/train/eval
     capsys.readouterr()
     (rd / "unreadable_images.txt").unlink()
     full = run._cohort(cfg)
     assert bad in set(full["image_id"]) and len(full) == len(df) + 1
-    assert "dropped" not in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "dropped" not in out and "not found" in out
+    cfg["paths"]["image_dir"] = None
+    run._cohort(cfg)
+    assert "not found" not in capsys.readouterr().out  # no image_dir: no decode check, no hint
