@@ -2,7 +2,31 @@
 
 Does clinical metadata improve referable diabetic retinopathy detection from fundus photos? Experiments on BRSET v1.0.2.
 
-Status: phase 1 (pipeline + synthetic tests). No results yet.
+Status: full runs done on BRSET v1.0.2 (three runs below). Aggregate outputs only, in `reports/`.
+
+## Results
+
+Test AUROC, mean ± SD over training seeds 0–2 (patient split seed 42, test set evaluated once). Full tables, calibration and subgroups: `reports/<run>/results.md`.
+
+| Run | Test set | Metadata LR | Image only | Late fusion | Intermediate fusion |
+|---|---|---|---|---|---|
+| [`diabetes_icdr2`](reports/diabetes_icdr2/results.md) (primary: diabetes, ICDR ≥ 2) | 202 patients, 94 positive images | 0.706 | 0.968 ± 0.003 | 0.946 ± 0.009 | 0.972 ± 0.009 |
+| [`diabetes_icdr1`](reports/diabetes_icdr1/results.md) (diabetes, any DR) | 202 patients, 105 positive images | 0.740 | 0.950 ± 0.013 | 0.945 ± 0.010 | 0.962 ± 0.006 |
+| [`all_icdr2`](reports/all_icdr2/results.md) (all patients, ICDR ≥ 2) | 1279 patients, 137 positive images | 0.774 | 0.975 ± 0.003 | 0.979 ± 0.003 | 0.977 ± 0.003 |
+
+What the numbers support:
+- The fundus photo carries almost all of the signal. Metadata alone is 0.20–0.26 AUROC below image only in every run.
+- Fusion does not give a convincing AUROC gain over image only. Mean ΔAUROC (paired patient-level bootstrap) ranges from −0.022 to +0.012, and wherever a fusion model is ahead on average, at least one seed's 95% CI includes 0. The only gain consistent across seeds is late fusion on the full cohort (+0.004), which is clinically negligible.
+- Late fusion is worse than image only on the diabetes cohort (−0.022, all three CIs below 0). Its logistic regression is fitted on `val_a`, which has 101 patients there (639 on the full cohort).
+
+Open points (hypotheses, not tested):
+- On the full cohort late fusion is much better calibrated than image only (ECE 0.008 vs 0.050). This is probably mostly recalibration of the class-weighted image network by the logistic regression, not a metadata effect; an LR on the image logit alone would test it.
+- On the full cohort, metadata AUROC is likely inflated by missingness: non-diabetic patients have no `diabetes_time` / `insulin_use`, so the missing indicators encode diabetes status.
+- Subgroups have no confidence intervals. Lower AUROC for Nikon images (0.956 vs 0.982 Canon) and patients without a recorded age (0.955) on the full cohort, and for patients under 50 in the any-DR run (0.855), are observations, not evidence of bias.
+
+Limitations: one dataset, no external validation; small test set on the diabetes cohort; `val_a` is small enough that validation AUROC moves by several points between epochs, so early stopping is noisy.
+
+Data notes for v1.0.2: three headers differ from the documented names and are mapped in `configs/default.yaml`; the extra `quality` column is listed by name only; decimal-comma values in `diabetes_time` are parsed, and 3 non-numeric values are treated as missing.
 
 ## Data rules
 
