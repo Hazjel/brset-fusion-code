@@ -31,7 +31,7 @@ def _sigmoid(x):
 
 
 def stage_schema(cfg):
-    report, errors = schema_report(read_labels(cfg["paths"]["labels_csv"]), cfg)
+    report, errors = schema_report(read_labels(cfg["paths"]["labels_csv"], cfg), cfg)
     for d in _dirs(cfg):
         (d / "schema_report.json").write_text(json.dumps({**report, "errors": errors}, indent=2))
     print(json.dumps(report, indent=2))
@@ -41,7 +41,7 @@ def stage_schema(cfg):
 
 
 def _cohort(cfg) -> pd.DataFrame:
-    raw = read_labels(cfg["paths"]["labels_csv"])
+    raw = read_labels(cfg["paths"]["labels_csv"], cfg)
     _, errors = schema_report(raw, cfg)
     if errors:
         raise SystemExit("Schema check failed; run --stage schema for details:\n  - " + "\n  - ".join(errors))

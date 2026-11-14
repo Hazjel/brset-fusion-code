@@ -28,6 +28,8 @@ schema:
   numeric_unparseable: fail   # fail | missing  (missing = treat unparseable text as missing)
   low_cardinality_max: 20     # schema report lists distinct values only up to this many
   allow_extra_columns: false  # columns beyond the documented 33 are an error; true = list names only
+  # Label-file header -> documented name, applied before the schema check (v1.0.2 headers that differ).
+  rename: {diabetes_time_y: diabetes_time, insulin: insulin_use, drusen: drusens}
 
 train:
   seeds: [0, 1, 2]

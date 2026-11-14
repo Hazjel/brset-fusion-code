@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 from brset_fusion.config import load_config
-from brset_fusion.data import COLUMNS, EXCLUDED, MetaFeatures, prepare, schema_report
+from brset_fusion.data import COLUMNS, EXCLUDED, MetaFeatures, prepare, read_labels, schema_report
 from brset_fusion.evaluate import ece, paired_bootstrap_delta, subgroup_table, suppress
 from brset_fusion.run import main
 from brset_fusion.split import split_patients
@@ -313,3 +313,62 @@ def test_split_preflight_when_too_few_minority_patients(cfg):
     df = df[~df["patient_id"].isin(pos)]  # only 3 positive patients left
     with pytest.raises(SystemExit, match="too few"):
         split_patients(df, seed=42)
+
+
+# ---- schema.rename ----
+
+V102_RENAMED = {"diabetes_time": "diabetes_time_y", "insulin_use": "insulin", "drusens": "drusen"}
+
+
+def _v102_labels(n=60, seed=0):
+    """Synthetic labels shaped like the real v1.0.2 header: three renamed columns plus `quality`."""
+    df = make_labels(n, seed=seed).rename(columns=V102_RENAMED)
+    df["quality"] = "SYNTH_QUALITY_VALUE"
+    return df
+
+
+def test_schema_lists_extra_columns_when_columns_are_missing(cfg):
+    df = _v102_labels()
+    extra = [*V102_RENAMED.values(), "quality"]
+    for c in extra:
+        df[c] = f"PRIVATE_{c.upper()}"  # distinctive values: must never show up in the report
+    cfg["schema"]["rename"] = {}
+    report, errors = schema_report(df, cfg)
+    missing = [e for e in errors if "missing columns" in e]
+    assert len(missing) == 1 and all(c in missing[0] for c in V102_RENAMED)
+    assert report["extra_columns"] == {"count": 4, "names": extra}
+    assert not set(extra) & set(report["columns"])
+    assert "private_" not in json.dumps(report).lower()
+
+
+def test_schema_rename_maps_v102_header(tmp_path):
+    import brset_fusion.run as run
+    df = _v102_labels()
+    df.to_csv(tmp_path / "labels.csv", index=False)
+    cfg = load_config(_write_cfg(tmp_path, labels_csv=tmp_path / "labels.csv"))
+    cfg["schema"]["allow_extra_columns"] = True  # default rename; only `quality` stays extra
+    raw = read_labels(tmp_path / "labels.csv", cfg)
+    assert [c for c in raw.columns if c in COLUMNS] == COLUMNS
+    report, errors = schema_report(raw, cfg)
+    assert errors == [] and report["extra_columns"] == {"count": 1, "names": ["quality"]}
+    assert "synth_quality" not in json.dumps(report).lower()
+    out = run._cohort(cfg)  # training path goes through the same reader
+    src = df.set_index("image_id").loc[out["image_id"]]
+    np.testing.assert_array_equal(out["diabetes_time"].notna().to_numpy(), (src["diabetes_time_y"] != "").to_numpy())
+    np.testing.assert_array_equal(out["insulin"].notna().to_numpy(), (src["insulin"] != "").to_numpy())
+    assert out["diabetes_time"].notna().any() and out["insulin"].notna().any()
+
+
+def test_schema_rename_rejects_bad_targets(tmp_path, cfg):
+    assert schema_report(read_labels(FIXTURE, cfg), cfg)[1] == []  # default rename: absent sources are ignored
+    df = make_labels(10)
+    df.to_csv(tmp_path / "labels.csv", index=False)
+    assert list(read_labels(tmp_path / "labels.csv", cfg).columns) == COLUMNS
+    cfg["schema"]["rename"] = {"insulin": "patient_name"}
+    with pytest.raises(SystemExit, match="patient_name"):
+        read_labels(tmp_path / "labels.csv", cfg)
+    df["insulin"] = "yes"
+    df.to_csv(tmp_path / "labels.csv", index=False)
+    cfg["schema"]["rename"] = {"insulin": "insulin_use"}  # target already in the frame: no silent duplicate
+    with pytest.raises(SystemExit, match="insulin_use"):
+        read_labels(tmp_path / "labels.csv", cfg)
