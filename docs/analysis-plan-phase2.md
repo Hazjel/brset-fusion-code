@@ -1,6 +1,6 @@
 # Phase-2 protocol and statistical analysis plan (SAP)
 
-Version 0.2 (draft), 2026-11-15. Status: **awaiting PI approval**. Nothing in phase 2 runs on real data until the PI approves this file (section 10). v0.2 addresses review round 1 (Reviewer ML and the Citation & Reporting Checker); it is a pre-freeze version change, not a deviation.
+Version 0.3 (draft), 2026-11-15. Status: **awaiting PI approval**. Nothing in phase 2 runs on real data until the PI has approved this file and then signed off its final operative pre-run version (section 10). v0.2 and v0.3 address review rounds 1 and 2 (Reviewer ML and the Citation & Reporting Checker); they are pre-freeze version changes, not deviations.
 
 Purpose: fix every phase-2 analysis choice before any phase-2 result exists, so that the claims of a TMLR submission rest on pre-specified evidence. TMLR asks for claims supported by accurate, convincing evidence and for some audience interest; novelty is not required ([TMLR acceptance criteria](https://jmlr.org/tmlr/acceptance-criteria.html)).
 
@@ -12,7 +12,7 @@ Phase-1 figures below come from `reports/{diabetes_icdr2,diabetes_icdr1,all_icdr
 
 **Question.** In BRSET v1.0.2, does adding four routinely recorded clinical fields (age, sex, diabetes duration, insulin use) to a fundus-photo model raise detection of referable diabetic retinopathy (ICDR ≥ 2) over the same image model alone, and can a gain of a stated size be excluded?
 
-**Why it is worth a paper.** Phase 1 found that the image carries almost all the signal (metadata LR 0.20–0.26 AUROC below image only in every run) and no convincing fusion gain (mean ΔAUROC −0.022 to +0.012). Four preprints fuse BRSET images with metadata: InSight ([arXiv 2507.12669](https://arxiv.org/abs/2507.12669)), Chanda et al. ([arXiv 2611.09309](https://arxiv.org/abs/2611.09309)), DF-DM ([arXiv 2404.12278](https://arxiv.org/abs/2404.12278); BRSET is named in its full text, not its abstract) and Samanta et al. ([arXiv 2512.19663](https://arxiv.org/abs/2512.19663)). A keyword search of their full texts by the Citation Checker found: Chanda et al. and Samanta et al. split by patient; DF-DM and InSight do not state patient-level splitting; none mentions an equivalence or non-inferiority margin, and no confidence intervals were found. Chanda et al. report a near-null overall fusion gain on BRSET while using comorbidities, which this plan excludes; InSight and Samanta et al. use diabetes status as an input [verify on full read: the four papers have been keyword-searched, not read in full; for Samanta et al., whether label-derived text is used at test time is still open]. A pre-specified, controlled answer with stated uncertainty is the audience-interest case, whatever the result.
+**Why it is worth a paper.** Phase 1 found that the image carries almost all the signal (metadata LR 0.20–0.26 AUROC below image only in every run) and no convincing fusion gain (mean ΔAUROC −0.022 to +0.012). Four preprints fuse BRSET images with metadata: InSight ([arXiv 2507.12669](https://arxiv.org/abs/2507.12669)), Chanda et al. ([arXiv 2611.09309](https://arxiv.org/abs/2611.09309)), DF-DM ([arXiv 2404.12278](https://arxiv.org/abs/2404.12278); BRSET is named in its full text, not its abstract) and Samanta et al. ([arXiv 2512.19663](https://arxiv.org/abs/2512.19663)). A keyword search of their full texts by the Citation Checker found: Chanda et al. and Samanta et al. split by patient; DF-DM and InSight do not state patient-level splitting; none mentions an equivalence or non-inferiority margin, and no confidence intervals were found. Chanda et al. report a near-null overall fusion gain on BRSET while using comorbidities, which this plan excludes; InSight and Samanta et al. use diabetes status as an input. Samanta et al.'s ablation reports 94.86% ICDR accuracy without the image (text + structured data), consistent with their label-derived text being an input at test time [verify on full read: the four papers have been keyword-searched, not read in full, and Samanta et al. do not state the test-time use explicitly]. A pre-specified, controlled answer with stated uncertainty is the audience-interest case, whatever the result.
 
 **Primary claim (falsifiable).** On the primary cohort (diabetes = yes, target ICDR ≥ 2), with EfficientNet-B0, an image-level AUROC gain of δ or more over image only is excluded for each of the three fusion designs: late fusion, intermediate concatenation fusion and FiLM fusion (section 5). δ is a PI decision (D1); the claim says nothing about gains smaller than δ.
 
@@ -24,7 +24,7 @@ Phase-1 figures below come from `reports/{diabetes_icdr2,diabetes_icdr1,all_icdr
 | Variable | Reference-standard label `DR_ICDR ≥ 2` per image (secondary: `≥ 1`). |
 | Comparison | Fusion design *d* vs image only: same backbone, recipe, partition and training seed. |
 | Summary measure | Δ*d* = AUROC(*d*) − AUROC(image only), absolute AUROC scale, image-level, patients as clusters, computed on raw model scores. |
-| Two targets of inference | (a) conditional: the mean Δ of the 5R fitted models on new patients from the same population; (b) unconditional: the expected Δ of the training procedure over training sets of this size. The primary claim needs both (section 7, D16). |
+| Target of inference | The expected Δ of the training procedure over training sets of this size (unconditional). The decision rule also requires a second, patient-resampling interval with the fits held fixed (section 7); requiring both can only make the rule stricter. Its conditional reading (the mean Δ of the 5R fitted models) is reported as secondary interpretation, not as a claimed target (D16). |
 | Missing predictors | Handled inside the procedure (median imputation + missing indicators fitted on the training part); never a reason to drop images. |
 
 Secondary estimands use the same structure per cohort, backbone, target and metric (section 2).
@@ -44,8 +44,9 @@ The arithmetic is pairwise ranking error, not a clinical effect estimate. Feasib
 **Primary hypothesis H1 (one-sided bound on benefit).** For each fusion design *d* ∈ {late, concat, FiLM}, EfficientNet-B0, diabetes cohort, ICDR ≥ 2:
 
 - H0*d*: Δ*d* ≥ +δ. H1*d*: Δ*d* < +δ.
-- **Decision rule (D16):** H1*d* is supported when the upper limit of **both** 95% intervals of section 7 is below +δ: (a) the conditional paired patient bootstrap and (b) the corrected repeated-CV t-interval. Each is a one-sided test at α = 0.025.
-- **Primary claim** only if H1*d* holds for all three designs. This is an intersection-union test: each component at level α gives a global test at level α, so no adjustment is needed ([Berger RL, Technometrics 1982;24(4):295–300](https://doi.org/10.1080/00401706.1982.10487790) [verify: full text not reached; the property is confirmed by secondary sources]). The level holds only if the component intervals have their stated coverage, hence the simulation requirement in section 7.
+- **Decision rule (D16):** H1*d* is supported when the upper limit of **both** nominal 95% intervals of section 7 is below +δ: (a) the paired patient bootstrap with fits held fixed and (b) the corrected repeated-CV t-interval. The target false-exclusion rate of this joint rule is 0.025 (one-sided). That rate is not guaranteed by theory; it is supported only by the pre-specified simulation gate S1 (section 7), which bounds it in fixed scenarios. Without a passed S1, no confirmatory phase-2 analysis runs (section 10).
+- **Primary claim** only if H1*d* holds for all three designs. This is an intersection-union test: each component at level α gives a global test at level α, so no adjustment is needed ([Berger RL, Technometrics 1982;24(4):295–300](https://doi.org/10.1080/00401706.1982.10487790) [verify: full text not reached (publisher, JSTOR and DTIC refuse automated access); the property is confirmed by secondary sources; someone with library access can clear this]). The global level is only as good as each component's, which S1 checks.
+- **Only H1 carries a confirmatory error claim.** Every other interval, state, attribute and Holm-adjusted statement in this plan is based on nominal, approximate 95% intervals whose error rates are not certified, and is worded as such in the paper.
 
 **Three states per contrast.** Every fusion-vs-image contrast (H1, H2a, H2b, H3) gets exactly one of:
 
@@ -68,9 +69,9 @@ Two further attributes are reported for every contrast, separately from the stat
 | H2b | H1 contrasts for ICDR ≥ 1, diabetes cohort | three states |
 | H3 | Frozen foundation-model probe (RETFound, D5): late and concat fusion vs RETFound image only, primary cohort. This is a different representation and training regime, not necessarily a stronger baseline; it is reported as such whatever its AUROC. | three states |
 | H4 | Equivalence within ±δ for each H1 design | "within ±δ" / "not established" |
-| H5 | Calibration (full cohort): ΔBrier = Brier(late fusion, recalibrated) − Brier(C1 image-logit LR, recalibrated); negative favours late fusion. Also reported: the same contrast with uncalibrated predictions, and ΔECE. | "late fusion calibrates better than recalibrated image only" if the upper limit < 0 under both methods; otherwise "inconclusive". No bounded state, because no Brier margin is justified (D18). Estimation only: no claim about why. |
+| H5 | Probability accuracy (full cohort): ΔBrier = Brier(late fusion, recalibrated) − Brier(C1 image-logit LR, recalibrated); negative favours late fusion. Also reported: the same contrast with uncalibrated predictions, ΔECE, calibration-in-the-large, calibration slope and calibration plots. | "late fusion has a lower Brier score than the image-logit LR after recalibration" if the upper limit < 0 under both methods; otherwise "inconclusive". Brier also rewards discrimination, so calibration itself is described only from ECE, calibration-in-the-large, slope and plots. No bounded state, because no Brier margin is justified (D18). Estimation only: no claim about why. |
 | H6 | Incremental contribution of the whole duration/insulin feature groups (values + missing indicators) on the full cohort: AUROC(M0) − AUROC(M1), metadata LR and late fusion (section 6, C4) | "contribution shown" if the lower limit > 0 under both methods; otherwise "inconclusive". The aggregate cross-table shows association with diabetes status only, not a mechanism. Optional indicator-specific contrasts: D12. |
-| H7 | Shuffled-metadata negative control: concat fusion trained and tested with shuffled metadata (C2a) − image only | "difference shown" (an interval excludes 0 under both methods), "within ±δ", or "inconclusive" |
+| H7 | Shuffled-metadata negative control: concat fusion trained and tested with shuffled metadata (C2a) − image only | two independent attributes, both always reported. *Direction:* "higher" or "lower than image only" when both intervals exclude 0 on the same side; otherwise "direction not established". *Equivalence:* "within ±δ" when both limits of both intervals lie inside (−δ, +δ); otherwise "equivalence not established". A narrow interval can carry both, e.g. "lower, and within ±δ". |
 | H8 | Concat fusion (real metadata) − concat fusion (shuffled metadata) | estimation only, intervals reported |
 
 ## 3. Data
@@ -93,7 +94,7 @@ Two further attributes are reported for every contrast, separately from the stat
 
 **Predictors.** `patient_age`, `patient_sex`, `diabetes_time`, `insulin_use`, each with a missing indicator; median imputation and standardisation fitted on the training part of each fit only. Metadata sets M0–M4 are defined in section 6 (C4).
 
-**Within-patient metadata.** Metadata are stored per image. Where a permutation needs one tuple per patient (section 6), the tuple of the patient's first image in `image_id` order is used for all their images. Before the first run, the schema stage reports (aggregate only) how many patients have images that disagree on any of the four fields.
+**Within-patient metadata (D9).** Metadata are stored per image, but permutations (section 6) need one tuple per patient: the tuple of the patient's first image in `image_id` order. To keep every permutation contrast on the same baseline, the rule is fixed now from data structure alone, not from performance. Before the first run, the schema stage reports (aggregate only) how many patients have images that disagree on any of the four fields. If the count is 0, canonicalisation changes nothing, and that is recorded. If it is above 0, **every** phase-2 arm, real and shuffled, uses the canonical tuple for all of a patient's images, so real-vs-shuffled contrasts differ only in the patient-metadata association. The count and the resulting rule go into the final operative version (section 10).
 
 **Reference standard.** Per the project page and the PLOS paper, every image was labelled by a single retinal specialist ophthalmologist under criteria set by the dataset authors (ICDR and SDRG scales); no grader-agreement statistics are published. Phase 2 does not regrade. This is a limitation (section 11).
 
@@ -118,7 +119,7 @@ Missingness for context (all 16,266 rows, `schema_report.json`): `patient_age` 5
 | Missing fields | a field absent or unparseable for an image is set to missing (indicator = 1), as in BRSET |
 | Exclusions | none by quality (`final_quality` unread), consistent with D11; images that cannot be decoded are excluded and counted |
 | Image handling | the same resize/crop as BRSET (512 px for B0; RETFound preprocessing for H3); centring differences are a stated limitation, no centring subgroup |
-| Participant overlap | the two datasets use separate ID spaces, so overlap cannot be checked from IDs; the PI records what the two project pages say about sites and collection periods; overlap is stated as not excluded unless the documentation rules it out |
+| Participant overlap | the two datasets use separate ID spaces, so overlap cannot be checked from IDs. Per the public project pages, BRSET comes from three São Paulo centres, 2010–2020, and mBRSET from the Itabuna Diabetes Campaign, Bahia, November 2022: different states and non-overlapping periods. Overlap is therefore unlikely but not excluded, and is stated so. |
 | Estimand | for each of the 25 `diabetes_icdr2` fits, AUROC and Δ on all mBRSET images, using that fit's BRSET-fitted recalibration and threshold (nothing refitted on mBRSET); point estimate = mean over fits |
 | Inference | paired patient-level bootstrap over mBRSET patients (B = 2,000, seed 0), conditional on the 25 fits; the SD of the 25 per-fit Δ is reported alongside. The corrected t-interval is not used, because the test set is shared by all fits. Estimation only: no confirmatory claim. |
 | Other outputs | calibration-in-the-large and slope; sensitivity and specificity at the BRSET threshold |
@@ -166,7 +167,7 @@ More repeats barely narrow interval (b): its variance has a floor of (n_test/n_t
 | Training: `diabetes_icdr1` | 25 fits × 3 (image only, concat, FiLM) | 10–21 | 19–40 |
 | Training: `all_icdr2` | 5 fits × 5 (the four above + concat on M1) | 21–44 | 39–84 |
 | RETFound embedding extraction | 1 pass over 16,266 images (assumption: ≥ 2.5 images/s) | ≤ 2 | ≤ 2 |
-| Permutation inference (C2b, C3) | FiLM only: 30 test passes per fit (10 + 4 groups × 5) over the last two stages and head, assumed to cost a full forward pass; concat and RETFound permute from cached embeddings (negligible) | 10–21 | 10–21 |
+| Permutation inference (C2b, C3) | FiLM only: 30 test passes per fit (10 + 4 groups × 5) over `features[7]`, `features[8]` and the head, assumed to cost a full forward pass; concat and RETFound permute from cached embeddings (negligible) | 10–21 | 10–21 |
 | Crossed seed block (D17, optional) | 30 networks | 4–8 | 8–16 |
 | **Total, without mBRSET** | | **≈ 59–123** | **≈ 102–215** |
 | mBRSET (D7, optional) | 75 B0 networks × 5,164 images, plus RETFound extraction (≈ 0.6 h) | 4–7 | 4–7 |
@@ -188,9 +189,9 @@ All B0 arms share data, partitions, training seed per fit, preprocessing, augmen
 | 7 | RETFound late fusion | new | LR on [logit of #6, metadata], val_a |
 | 8 | RETFound concat probe | new | LR on [frozen embedding ⊕ metadata features], train |
 
-**FiLM (#5), frozen specification.** FiLM conditioning ([Perez et al., AAAI 2018](https://doi.org/10.1609/aaai.v32i1.11671)) on the output of torchvision `efficientnet_b0` `features[6]` (C channels, C read from the model), before the last two stages (`features[7]`, `features[8]`). Metadata MLP: Linear(8, 32) → ReLU → Linear(32, 32) → ReLU, the same as concat fusion, then Linear(32, 2C) giving (Δγ, β); the feature map becomes (1 + Δγ) ⊙ F + β per channel. That last Linear layer is initialised to zero, so training starts from the image-only network. Head: Dropout(0.2) → Linear(1280, 1), the same as image only. FiLM is not applied to the pooled vector, because an affine change before global average pooling equals an affine change after it, which would make it another late fusion. Alternatives are in D4.
+**FiLM (#5), frozen specification.** FiLM conditioning ([Perez et al., AAAI 2018](https://doi.org/10.1609/aaai.v32i1.11671)) on the output of torchvision `efficientnet_b0` `features[6]` (C = 192 channels), before the last MBConv stage (`features[7]`) and the final 1×1 convolution (`features[8]`, 320 → 1280). Metadata MLP: Linear(8, 32) → ReLU → Linear(32, 32) → ReLU, the same as concat fusion, then Linear(32, 2C) giving (Δγ, β); the feature map becomes (1 + Δγ) ⊙ F + β per channel. That last Linear layer is initialised to zero, so training starts from the image-only network. Head: Dropout(0.2) → Linear(1280, 1), the same as image only. FiLM is not applied to the pooled vector, because an affine change before global average pooling equals an affine change after it, which would make it another late fusion. Alternatives are in D4.
 
-**RETFound (#6–8), frozen specification.** Weights: `RETFound_mae_natureCFP` from the RETFound repository ([Zhou et al., Nature 2023;622:156–163](https://doi.org/10.1038/s41586-023-06555-x); [code](https://github.com/rmaphoh/RETFound_MAE)). Its colour-fundus pretraining set (904,170 images: MEH-MIDAS and Kaggle EyePACS, per the Nature Methods) contains no BRSET or mBRSET images. ViT-large encoder (24 blocks, 1,024-dimensional embedding). Preprocessing and embedding extraction follow the repository's code at 224 px; the exact transform and pooling are recorded in D5 when the artifact is downloaded, before the first run. Embeddings are extracted once per image without augmentation. Probe settings: standardisation fitted on train, then the phase-1 LR (L2, sklearn defaults); late fusion uses the phase-1 late-fusion LR on val_a. The repository code is CC BY-NC 4.0 (non-commercial research use) [verify: the gated HuggingFace weight terms are not shown publicly; the PI checks them at access]. No FiLM arm: the frozen backbone has no trainable intermediate stage.
+**RETFound (#6–8), frozen specification.** Weights: `RETFound_mae_natureCFP` from the RETFound repository ([Zhou et al., Nature 2023;622:156–163](https://doi.org/10.1038/s41586-023-06555-x); [code](https://github.com/rmaphoh/RETFound), renamed from `RETFound_MAE`). Its colour-fundus pretraining set (904,170 images: MEH-MIDAS and Kaggle EyePACS, per the Nature Methods) contains no BRSET or mBRSET images. ViT-large encoder (24 blocks, 1,024-dimensional embedding). Preprocessing and embedding extraction follow the repository's code at 224 px; the exact transform and pooling are recorded in D5 when the artifact is downloaded, before the first run. Embeddings are extracted once per image without augmentation. Probe settings: standardisation fitted on train, then the phase-1 LR (L2, sklearn defaults); late fusion uses the phase-1 late-fusion LR on val_a. The repository code is CC BY-NC 4.0 (non-commercial research use) [verify: the HuggingFace weight pages are gated and show no licence publicly; the PI checks the terms at access]. No FiLM arm: the frozen backbone has no trainable intermediate stage.
 
 **Other backbone options** (D5):
 
@@ -198,7 +199,7 @@ All B0 arms share data, partitions, training seed per fit, preprocessing, augmen
 |---|---|---|---|
 | RETFound MAE (natureCFP), frozen probe (**recommended**) | one embedding pass, then CPU | retina-specific; cheap enough for all 25 fits; pretraining corpus documented and BRSET-free | 224 px frozen features vs 512 px fine-tuned; no FiLM arm |
 | RETFound, fine-tuned | very high (ViT-L, about 300M parameters) | strongest image arm | memory and compute risk; more tuning pressure |
-| Retina-pretrained DINOv2 weights from the RETFound repository (`RETFound_dinov2_meh`, `RETFound_dinov2_shanghai`), frozen | similar to RETFound frozen | newer pretraining method | [verify: pretraining corpus not checked for BRSET/mBRSET] |
+| Retina-pretrained DINOv2 weights from the RETFound repository (`RETFound_dinov2_meh`, `RETFound_dinov2_shanghai`), frozen | similar to RETFound frozen | newer pretraining method | pretrained on 904K Moorfields (UK) or Shanghai Diabetes Prevention Program (China) fundus images, so no BRSET or mBRSET ([arXiv 2509.03421](https://arxiv.org/abs/2509.03421); [Research Square rs-6080254](https://www.researchsquare.com/article/rs-6080254/v1)); matching the `_meh` / `_shanghai` names to those cohorts relies on the names and the repository README |
 | General DINOv2 ([Oquab et al.](https://arxiv.org/abs/2304.07193)), frozen | similar | general-purpose foundation model | not retina-specific |
 | Larger ImageNet CNN fine-tuned (EfficientNet-B3, or ConvNeXt-T, [Liu et al., CVPR 2022](https://arxiv.org/abs/2201.03545)) | roughly 2–4× B0 (estimate) | same recipe as phase 1 | not domain-specific; doubles the main cost |
 
@@ -212,7 +213,7 @@ Permutations always move a whole patient: the patient's metadata tuple (all feat
 
 | ID | Control | Question | How | Cohorts |
 |---|---|---|---|---|
-| C1 | Image-logit LR | Is late fusion's calibration a metadata effect or a second-stage LR effect? (H5) | LR on [image logit] alone, fitted on val_a with the slope constrained positive (C5 procedure, unpenalised); its AUROC then equals #2's. If the slope hits its lower bound, this is reported. | all |
+| C1 | Image-logit LR | Is late fusion's lower Brier score / ECE a metadata effect or a second-stage LR effect? (H5) | LR on [image logit] alone, fitted on val_a with the slope constrained positive (C5 procedure, unpenalised); its AUROC then equals #2's. If the slope hits its lower bound, this is reported. | all |
 | C2a | Shuffled-metadata negative control, trained | Does the concat architecture differ from image only when its metadata carries no patient information? (H7, H8) | concat fusion trained and evaluated with one patient-level permutation per part (seed 1000 + training seed), fixed across epochs. Results are conditional on that one shuffle; this is a negative control, not a clean isolation of architecture. | `diabetes_icdr2`, `all_icdr2` (D9) |
 | C2b | Test-time permutation | How much does each trained fusion model use metadata? | 10 permutations of test patients (seeds 0–9), mean ΔAUROC vs unpermuted | all fusion arms, all runs |
 | C3 | Per-feature ablation | Which feature group carries the metadata signal? | LR models (#1, #3, #7, #8): refit without each group (age, sex, diabetes_time, insulin, each with its indicator). Networks (#4, #5): test-time permutation of one group, 5 permutations per group (seeds 0–4) | all |
@@ -229,15 +230,15 @@ Permutations always move a whole patient: the patient's metadata tuple (all feat
 | M3 (optional) | M1 + the `diabetes_time` and `insulin_use` missing indicators, no values | indicators alone vs M1 (D12) |
 | M4 (optional) | M2 + the same two indicators | indicators beyond explicit diabetes status: M4 vs M2 (D12) |
 
-H6 (M0 vs M1) measures the whole feature groups, so a drop cannot be attributed to the indicators alone. M3 and M4 contain no imputed values, so imputation cannot leak missingness there. In M0, a median-imputed value can still reveal missingness; that residual limitation is stated.
+H6 (M0 vs M1) measures the whole feature groups, so a drop cannot be attributed to the indicators alone. M3 and M4 contain no imputed duration/insulin values (age is still imputed, as in every set), so imputation cannot leak duration/insulin missingness there. In M0, a median-imputed value can still reveal missingness; that residual limitation is stated.
 
 **C5: recalibration, frozen specification (D6).**
 
 - *Raw score* s: the network logit (before the sigmoid); for LR models, the fitted log-odds (decision function).
 - *Primary: logistic recalibration*, p = σ(a + b·s) with b > 0. It is fitted on val_b by unpenalised maximum likelihood (image-level binary cross-entropy) with L-BFGS-B, b bounded to [1e-3, 1e3], a unbounded, starting at a = 0, b = 1.
-- *Also reported: temperature scaling*, p = σ(s / T) with T in [1e-3, 1e3]; same objective and optimizer, start T = 1. It is a one-parameter variant of Platt scaling ([Guo et al., ICML 2017](https://proceedings.mlr.press/v70/guo17a.html)); logistic recalibration follows Platt (Platt JC, in *Advances in Large Margin Classifiers*, MIT Press [verify: checked through secondary records only; the year is given as 1999 or 2000]). Temperature alone cannot remove the constant logit shift that class-weighted BCE introduces, which is why logistic recalibration is primary.
-- *Deterministic fallback:* if val_b has one class, the optimizer does not converge, or b ends at its lower bound, refit the intercept a alone with b = 1; if that fails, use the identity (a = 0, b = 1). The same applies to T (fallback T = 1). Fallback counts are reported per model.
-- *Which predictions are used where (frozen):* discrimination (AUROC, AUPRC, every Δ) uses raw scores. Calibration metrics, sensitivity, specificity and thresholds use recalibrated predictions. Uncalibrated Brier and ECE are reported for transparency. Because b > 0 and T > 0, recalibration never changes AUROC or the ordering of threshold choices.
+- *Also reported: temperature scaling*, p = σ(s / T) with T in [1e-3, 1e3]; same objective and optimizer, start T = 1. It is a one-parameter variant of Platt scaling ([Guo et al., ICML 2017](https://proceedings.mlr.press/v70/guo17a.html)); logistic recalibration follows Platt (Platt JC, 2000, in Smola A, Bartlett P, Schölkopf B, Schuurmans D (eds), *Advances in Large Margin Classifiers*, MIT Press; citation and method confirmed by Lin, Lin & Weng, [Machine Learning 2007;68:267–276](https://doi.org/10.1007/s10994-007-5018-6)). Temperature alone cannot remove the constant logit shift that class-weighted BCE introduces, which is why logistic recalibration is primary.
+- *Deterministic fallback:* if val_b has one class, use the identity (a = 0, b = 1; T = 1) directly. Otherwise, if the optimizer does not converge or b ends at its lower bound, refit the intercept a alone with b = 1 (finite, because both classes are present); if that fails, use the identity. The same applies to T (fallback T = 1). Fallback counts are reported per model.
+- *Which predictions are used where (frozen):* every AUROC and AUPRC contrast uses raw scores. Thresholds are chosen and applied on the logit scale (raw logit s; with b > 0 this gives the same decisions as the recalibrated logit a + b·s), never on rounded probabilities: Youden on val_b over the distinct val_b logits, predicted positive if s ≥ t, and among tied maximisers the highest t (the phase-1 rule). Probabilities σ(a + b·s) are used only for Brier, ECE, calibration-in-the-large, slope and plots. Uncalibrated Brier and ECE are reported for transparency.
 - *Late fusion* keeps the phase-1 multi-input LR (standardised, L2, sklearn defaults) on val_a; monotonicity does not apply to it, and its log-odds are then recalibrated on val_b like every other model.
 
 ## 7. Metrics, confidence intervals and multiplicity
@@ -248,23 +249,62 @@ H6 (M0 vs M1) measures the whole feature groups, so a drop cannot be attributed 
 
 **Point estimate.** For fit (r, k): Δ*rk* = AUROC(*d*) − AUROC(image only) on test fold (r, k). Δ̂ = the mean of the J = 5R values.
 
-**Inference: two pre-specified intervals; the primary claim needs both (D16).**
+**Inference: two pre-specified nominal 95% intervals; the H1 decision needs both (D16).**
 
-(a) *Conditional paired patient bootstrap.* Target: the mean Δ of these J fitted models on new patients from the same population, conditional on the fits. B = 2,000 patient-level resamples (seed 0), drawn once from the whole cohort and applied to every fold of every repeat, so arms and repeats stay paired; a patient drawn m times enters their test fold m times in each repeat. Recompute Δ̂ per resample; the interval is the 2.5th and 97.5th percentiles. A resample where any test fold lacks one class is skipped; the count is reported, and if more than 1% are skipped, the interval is flagged. Limit: models are not refitted, so it says nothing about retraining variability.
+(a) *Paired patient bootstrap, fits held fixed.* B = 2,000 patient-level resamples (seed 0), drawn once from the whole cohort and applied to every fold of every repeat, so arms and repeats stay paired; a patient drawn m times enters their test fold m times in each repeat. Recompute Δ̂ per resample; the interval is the 2.5th and 97.5th percentiles. A resample where any test fold lacks one class is skipped; the count is reported, and if more than 1% are skipped, the interval is flagged. Reading: it approximates the variability of the mean Δ of these J fitted models (a conditional reading). It is not an independent evaluation sample for any one fit, because patients held out for one fit train the others, and models are not refitted, so it says nothing about retraining variability. Its coverage is not claimed. Bootstrap p-values (below) are nominal percentile inversions.
 
-(b) *Corrected repeated-CV t-interval.* Target: the expected Δ of the training procedure over training sets of this size. With S² the sample variance of the J values Δ*rk*: SE = √((1/J + n_test/n_train) · S²), with n_test/n_train = 0.20/0.60 = 1/3 (network training share; using the 80% non-test share would give 0.25 and a narrower interval, so 1/3 is the more conservative choice). Interval: Δ̂ ± t(0.975, J − 1) · SE (df 24 for the diabetes runs, 4 for the full cohort). This is the Nadeau–Bengio correction for random resampled splits ([Nadeau & Bengio, Machine Learning 2003;52:239–281](https://doi.org/10.1023/A:1024068626366)) in the form usually applied to repeated k-fold CV (Bouckaert & Frank, PAKDD 2004, LNCS 3056 [verify: primary text not checked; attribution from secondary sources]). Limit: it is an approximation, and no universal unbiased estimator of the variance of k-fold CV exists ([Bengio & Grandvalet, JMLR 2004;5:1089–1105](https://www.jmlr.org/papers/v5/grandvalet04a.html)). Its coverage is not established for clustered images, AUROC, or this multi-stage procedure.
+(b) *Corrected repeated-CV t-interval.* Target: the expected Δ of the training procedure over training sets of this size. With S² the sample variance of the J values Δ*rk*: SE = √((1/J + n_test/n_train) · S²), with n_test/n_train = 0.20/0.60 = 1/3 (network training share; using the 80% non-test share would give 0.25 and a narrower interval, so 1/3 is the more conservative choice). Interval: Δ̂ ± t(0.975, J − 1) · SE (df 24 for the diabetes runs, 4 for the full cohort). This is the "corrected repeated k-fold cv test" of Bouckaert & Frank (PAKDD 2004, LNCS 3056, pp. 3–12, [doi:10.1007/978-3-540-24775-3_3](https://doi.org/10.1007/978-3-540-24775-3_3), §3.3), which adapts the Nadeau–Bengio correction for random resampled splits ([Nadeau & Bengio, Machine Learning 2003;52:239–281](https://doi.org/10.1023/A:1024068626366)) to repeated k-fold CV. Limit: it is an approximation, and no universal unbiased estimator of the variance of k-fold CV exists ([Bengio & Grandvalet, JMLR 2004;5:1089–1105](https://www.jmlr.org/papers/v5/grandvalet04a.html)). Its coverage is not established for clustered images, AUROC, or this multi-stage procedure.
 
-Neither interval's coverage can be justified from a primary source for this design. The primary claim therefore requires both, and a coverage simulation must pass before the first phase-2 run.
+Neither interval's coverage can be justified from a primary source for this design. The H1 decision therefore requires both, and its false-exclusion rate must be bounded by simulation gate S1 before any confirmatory phase-2 analysis. All other uses of the two intervals are nominal (section 2).
 
-**Pre-run code task S1: synthetic coverage simulation** (described here; implemented separately, synthetic data only, CPU):
+**Pre-run gate S1: synthetic simulation of the H1 decision rule** (frozen here; implemented separately as a pre-run code task, synthetic data only, CPU). S1 is simulation evidence for the scenarios below, not a universal coverage guarantee.
 
-- *Data generator.* Synthetic cohorts the size of the diabetes cohort (1,346 patients) and of a 5-fold full-cohort design. Each patient has 1–2 images with a patient-level latent disease score, so labels and image signals correlate within a patient. Prevalence matches phase 1. The image "score" is a noisy function of the latent score. The four metadata fields have phase-1-like missingness and a tunable association with the label.
-- *Procedure.* The full plan logic with cheap learners: 5 × 5 (and 1 × 5) patient-level stratified CV; train/val_a/val_b/test roles; LR "image-only" and "fusion" arms; late-fusion stacking on val_a; C5 recalibration on val_b; intervals (a) and (b).
-- *Truth.* The metadata effect is tuned so the procedure's true Δ equals δ (null boundary) or 0. The truth is computed on an independent synthetic population of 200,000 patients, averaged over at least 200 independent training draws (unconditional), and per fit (conditional).
-- *Runs.* 1,000 replications per scenario (δ ∈ {0.01, 0.02} × true Δ ∈ {0, δ} × the two designs).
-- *Pass criterion.* At the boundary (true Δ = δ), the joint rule (both upper limits < δ) wrongly supports H1 in at most 3.5% of replications (2.5% plus about 2 Monte Carlo SEs). Interval (b)'s coverage of the unconditional truth at true Δ = 0 is reported.
-- *If it fails.* Before the first run, the rule is replaced by interval (b) at the level whose simulated error is at most 2.5%, as a new pre-freeze version, or the plan is escalated to the PI.
-- *Limit.* LR learners vary less across fits than networks do, so passing S1 is necessary, not sufficient.
+*Generator (all values frozen).*
+
+| Item | Design D (diabetes run) | Design F (full-cohort run) |
+|---|---|---|
+| Patients; CV | 1,346; 5 × 5 | 8,524; 1 × 5 |
+| Images per patient | 2 with probability 0.91, else 1 | same |
+| Latent disease | patient u ~ N(0, 1); image z = √ρ·u + √(1 − ρ)·e, e ~ N(0, 1); base ρ = 0.5 | same |
+| Label | y = 1[z > c], c set for image prevalence 0.23 (phase 1: 585 / 2,579) | prevalence 0.057 (phase 1: 925 / 16,266) |
+| Image feature | x = z + σ·N(0, 1), σ tuned so image-only population AUROC = 0.97 | same |
+| Metadata (per patient) | m1 ~ N(0, 1) and m2 ~ Bernoulli(0.5), no signal; m3 = κ·u + √(1 − κ²)·N(0, 1); m4 = 1[κ·u + √(1 − κ²)·N(0, 1) > 0]; κ tuned to the target Δ | same |
+| Missingness, base (MCAR) | m1 33%, m3 26%, m4 34% | m1 33%, m3 88%, m4 89% |
+| Learners | image only: LR on x; fusion (gated arm, concat-like): LR on [x, m1–m4 median-imputed and standardised on train, + 4 missing indicators]; late-like (reported, not gated): LR on [image-only logit, metadata] on val_a. All LR: L2, C = 1, lbfgs, max_iter 1,000. Recalibration is omitted: it is monotone, so it cannot change AUROC. | same |
+| Partitions and intervals | as sections 4 and 7: train/val_a/val_b/test 60/10/10/20 by patient, intervals (a) and (b) with B = 2,000 | same |
+
+*Stress settings.* Strong patient correlation: ρ = 0.9. Disease-dependent missingness: m3 and m4 missing with probability logistic(β0 − 1.5·u), β0 set to keep the base marginal rates (healthier patients miss more, as non-diabetic patients do on the full cohort). Training instability: in each fit, Gaussian noise N(0, τ²) is added to the fusion arm's standardised metadata coefficients (seeded by the fit), τ tuned so the SD of per-fit population Δ across fits is 0.019, the largest phase-1 seed SD of Δ quoted in section 4.
+
+*Scenarios.* δ is the D1 value. Indices 1–8 use design D and 9–16 the same settings with design F.
+
+| Index (D / F) | True Δ | Settings | Role |
+|---|---|---|---|
+| 1 / 9 | δ (boundary) | base | gated |
+| 2 / 10 | δ | ρ = 0.9 | gated |
+| 3 / 11 | δ | disease-dependent missingness | gated |
+| 4 / 12 | δ | training instability | gated |
+| 5 / 13 | δ | all three stresses | gated |
+| 6 / 14 | δ + 0.01 (interior of H0) | base | gated |
+| 7 / 15 | δ + 0.01 | all three stresses | gated |
+| 8 / 16 | 0 | base | descriptive |
+
+No least-favourable-boundary argument is claimed; the interior scenarios check directly that errors do not grow inside H0.
+
+*Truth, tuning and seeds (three separate streams).*
+
+- *Tuning stream* (seeds 10,000–10,999): σ, κ and τ are tuned by bisection.
+- *Truth stream* (seeds 20,000 onward; evaluation population of 200,000 patients, seed 29,999): the unconditional truth is the mean population Δ over independent training draws of one fit, in blocks of 400 draws, up to 2,000. Its Monte Carlo SE is reported and must be ≤ 0.0005. The estimate must lie in [δ − 0.001, δ] for boundary scenarios (at or just below the boundary, so the false-exclusion estimate errs conservative), [δ + 0.009, δ + 0.011] for interior ones and [−0.001, 0.001] for index 8/16. Otherwise the scenario is retuned on the tuning stream; if the tolerance cannot be met within 2,000 draws, S1 is inconclusive.
+- *Validation stream:* replication i (1–1,000) of scenario s uses seed 100,000·s + i for data, partitions, training, perturbation and bootstrap. The conditional truth of a replication (the mean population Δ of its J fits on the 200,000-patient population) is computed for reporting.
+
+*Gate.* For each gated scenario, x = the number of the 1,000 replications in which the joint rule wrongly supports H1 (both upper limits < δ for the gated arm). The one-sided 95% exact binomial (Clopper–Pearson) upper confidence bound on the false-exclusion probability, i.e. the 0.95 quantile of Beta(x + 1, 1,000 − x), must be ≤ 0.025. This holds for x ≤ 16 (16 / 1,000 gives a bound of 0.0242). **S1 passes only if all 14 gated scenarios pass.** The replication count is fixed; it is not extended after seeing results.
+
+*Reported, not gated.* For each interval separately: upper-tail error and two-sided coverage against its own reading ((a) against the conditional truth, (b) against the unconditional truth); the lower-tail rate of a false "gain of δ or more shown" at the boundary; the false "higher" direction rate at index 8/16; the late-like arm's rates; interval widths; skipped bootstrap resamples.
+
+*Cost.* About 480 million fold-level bootstrap contrast evaluations (8 × 1,000 × 2,000 × 25 for D plus 8 × 1,000 × 2,000 × 5 for F) plus the truth streams. A 10-replication benchmark is run first, and the measured CPU-hours are recorded in the final operative version (section 10). Replications run in parallel.
+
+*Limit.* LR learners with a pre-specified perturbation are not fundus networks. Passing S1 supports the rule in these scenarios only; the paper says so.
+
+*If S1 fails or is inconclusive:* no confirmatory phase-2 analysis starts. The PI is told; the SAP is revised, reviewed and re-approved (section 10). No fallback level, interval or estimand is chosen automatically, and none is ever chosen from real results.
 
 The same two intervals are computed for every secondary metric and for differences in Brier and ECE.
 
@@ -272,8 +312,8 @@ The same two intervals are computed for every secondary metric and for differenc
 
 | Family | Handling |
 |---|---|
-| H1 global claim (3 designs) | intersection-union test, each design at one-sided α = 0.025 under both methods; no adjustment |
-| Superiority family F, enumerated now: the 11 fusion-vs-image contrasts in H1 (late, concat, FiLM; `diabetes_icdr2`), H2a (same 3; `all_icdr2`), H2b (same 3; `diabetes_icdr1`) and H3 (RETFound late, concat) | Holm ([Holm, Scand J Stat 1979;6(2):65–70](https://bibbase.org/network/publication/holm-asimplesequentiallyrejectivemultipletestprocedure-1979)) across all 11, whatever their results, separately for three one-sided nulls at α = 0.025: Δ ≤ 0 ("higher" direction), Δ ≥ 0 ("lower" direction), Δ ≤ δ ("gain of δ or more shown"). Per-contrast p = the larger of the two methods' p-values: bootstrap p = (1 + #{replicates on the null side of θ0}) / (B + 1); t p from (Δ̂ − θ0)/SE with J − 1 df. |
+| H1 global claim (3 designs) | intersection-union test, each design at one-sided α = 0.025 under both methods (rate bounded by S1); no adjustment |
+| Superiority family F, enumerated now: the 11 fusion-vs-image contrasts in H1 (late, concat, FiLM; `diabetes_icdr2`), H2a (same 3; `all_icdr2`), H2b (same 3; `diabetes_icdr1`) and H3 (RETFound late, concat) | Holm ([Holm, Scand J Stat 1979;6(2):65–70](https://bibbase.org/network/publication/holm-asimplesequentiallyrejectivemultipletestprocedure-1979)) across all 11, whatever their results, separately for three one-sided nulls at α = 0.025: Δ ≤ 0 ("higher" direction), Δ ≥ 0 ("lower" direction), Δ ≤ δ ("gain of δ or more shown"). Per-contrast p = the larger of the two methods' p-values: bootstrap p = (1 + #{replicates on the null side of θ0}) / (B + 1); t p from (Δ̂ − θ0)/SE with J − 1 df. These are three families of 11 tests, each targeting 0.025, not one 33-test family. Because the p-values are nominal (not checked by S1), Holm-surviving statements are worded as nominal. |
 | H4–H8, all secondary metrics, controls | both intervals reported unadjusted, labelled secondary, number of comparisons stated; no confirmatory claims |
 | Subgroups (section 8) | descriptive only, no tests |
 
@@ -298,11 +338,11 @@ Variables: sex; age band (< 50, 50–64, ≥ 65); age missing (its own band, as 
 | All H1 designs "gain of δ or more excluded" | The primary claim is made with the wording of D1, limited to these designs, the four fields, this recipe and BRSET v1.0.2. |
 | H3 "inconclusive" | Reported as inconclusive for the frozen probe; not a counterexample. |
 | H3 "gain of δ or more shown" | Reported as a gain under the frozen-probe regime; the H1 claim is then explicitly limited to EfficientNet-B0. |
-| H7 "difference shown" | The concat fusion's behaviour differs from image only even with shuffled metadata (for this shuffle); H1 concat results are then also read against H8. |
-| H7 "inconclusive" | Reported as inconclusive; no architectural conclusion is drawn. |
+| H7 direction "higher" or "lower" | The concat fusion differs from image only even with shuffled metadata (for this shuffle); H1 concat results are then also read against H8. If equivalence "within ±δ" also holds, both facts are reported. |
+| H7 direction "not established" (with or without "within ±δ") | Reported as such; no architectural conclusion is drawn. |
 | C2b permutation Δ near 0 for a fusion model | Its result is described as "this model makes little use of the metadata", not as "the metadata carries no extra signal". |
-| H5 "late fusion calibrates better than recalibrated image only" | Reported as a calibration difference after recalibration, without claiming a cause. |
-| H5 "inconclusive" | Reported as inconclusive; the phase-1 observation is not called recalibration. |
+| H5 "late fusion has a lower Brier score than the image-logit LR after recalibration" | Reported with that wording, without claiming a cause; calibration itself is described from ECE, calibration-in-the-large, slope and plots. |
+| H5 "inconclusive" | Reported as inconclusive; the phase-1 observation is not attributed to recalibration. |
 | H6 "contribution shown" or "inconclusive" | Reported either way; the feature groups' contribution is not attributed to missingness unless the optional M3/M4 contrasts (D12) support it. |
 
 **Reporting rules.**
@@ -314,16 +354,19 @@ Variables: sex; age band (< 50, 50–64, ≥ 65); age missing (its own band, as 
 
 ## 10. Deviations policy
 
-- **Freeze.** This plan becomes binding when the PI approves it: the approval is recorded below with date and the commit hash of this file, and the commit is tagged `sap-phase2-v1`. A public, timestamped registration is recommended (D10; TRIPOD+AI 18c protocol, 18d registration).
-- **Pre-run requirements, after approval and before the first phase-2 run:** S1 passes (section 7); the D5 RETFound transform is recorded; the schema stage reproduces the section-3 counts and reports the within-patient metadata disagreement count; if D7 = yes, the mBRSET harmonisation is confirmed against the file. Changes these steps force are new pre-run versions, logged below.
-- **First phase-2 run** = the first execution of any phase-2 training or evaluation on real BRSET data. Before it, only `--stage schema` may run on real data, and phase-2 code is tested on synthetic data only. A real-data smoke run (1 epoch, 128 px) after the freeze is a pipeline check only; its metrics are not used for any decision, and any change after it is a deviation.
+- **Freeze, step 1 (design approval).** The PI approves this plan: the approval is recorded below with date and commit hash, and the commit is tagged `sap-phase2-v1`. A public, timestamped registration is recommended (D10; TRIPOD+AI 18c protocol, 18d registration).
+- **Pre-run tasks, after step 1:** run S1 (section 7) and record its results and measured CPU-hours; record the D5 RETFound transform, pooling and weight terms; run the schema stage, which must reproduce the section-3 counts, and record the within-patient metadata disagreement count and the resulting canonicalisation rule (section 3, D9); if D7 = yes, confirm the mBRSET harmonisation against the file; record the D3 epoch count *E* and the D13 scope.
+- **If S1 fails or is inconclusive, or a pre-run task forces a change to the design or claim:** no confirmatory phase-2 analysis starts. The PI is told; the SAP is revised, reviewed again and re-approved from step 1.
+- **Freeze, step 2 (final operative version).** The version that holds the S1 results and every pre-run record above is signed off by the PI below, tagged `sap-phase2-run` (an immutable tag that is never moved), and the registration of D10 is updated to that version. No phase-2 training or evaluation on real data starts before step 2.
+- **First phase-2 run** = the first execution of any phase-2 training or evaluation on real BRSET data. Before it, only `--stage schema` may run on real data, and phase-2 code is tested on synthetic data only. A real-data smoke run (1 epoch, 128 px) after step 2 is a pipeline check only; its metrics are not used for any decision, and any change after it is a deviation.
 - **Any change after the first phase-2 run** (design, metric, margin, model, cohort, exclusion, seed, number of fits, scope cut, or a code change that affects results) is appended to the log below with date, section, what changed, why, and which results had been seen. Deviations are listed in the paper. The approved text is not edited. This follows the Edinburgh CTU SAP SOP ([ECTU SOP ST_04 v7.0](https://edwebcontent.ed.ac.uk/sites/default/files/atoms/files/ectu_sop_st_04_statistical_analysis_plans_v7.0.pdf)): changes before lock get a new SAP version (§4.7.1); changes after lock "should be justified and fully documented" (§4.7.2).
 
 **Approval**
 
-| Role | Name | Date | Commit |
-|---|---|---|---|
-| PI | | | |
+| Step | Role | Name | Date | Commit | Tag |
+|---|---|---|---|---|---|
+| 1 Design approval | PI | | | | `sap-phase2-v1` |
+| 2 Final operative version (S1 passed, pre-run records complete) | PI | | | | `sap-phase2-run` |
 
 **Deviation and pre-run version log**
 
@@ -349,7 +392,7 @@ Guidelines: TRIPOD+AI ([Collins et al., BMJ 2024;385:e078378](https://pmc.ncbi.n
 | 9 Readings, null results | 25, 27c | 40, 41 |
 | 10 Deviations, registration | 18c, 18d | 42; 34 n/a (trial registration) |
 | 11 Limitations | 26 | 40 |
-| Paper only | 17 ethics (D15), 18f code, 19 patient and public involvement (none), 20a/21 flow and numbers, 22 model specification, 24 updating | 43 (software, model, data availability) |
+| Paper only | 1 title, 2 abstract, 17 ethics (D15), 18a funding, 18b conflicts of interest, 18f code, 19 patient and public involvement (none), 20a/21 flow and numbers, 20b/20c participant characteristics, 22 model specification, 23b heterogeneity results, 24 updating, 27a/27b | 1, 2, 6 (study goal), 32 (evaluation on internal data), 35 (numbers of patients and examinations), 43 (software, model, data availability), 44 (funding) |
 
 The DUA requires code associated with a publication to be released in an open repository ([DUA 1.5.0](https://physionet.org/about/licenses/physionet-credentialed-health-data-license-150/)).
 
@@ -358,7 +401,7 @@ The DUA requires code associated with a publication to be released in an open re
 - One dataset. Phase 2 re-uses the data that generated the phase-1 hypotheses; only mBRSET is other data, and its participant overlap with BRSET cannot be checked from IDs. External validation is best done by independent investigators ([Collins et al., BMJ 2024;384:e074819](https://pmc.ncbi.nlm.nih.gov/articles/PMC10772854/)).
 - Reference standard: a single retinal specialist per image, no published grader agreement.
 - The plan's author has seen the phase-1 results (ECTU §4.6.1; D14).
-- Interval coverage is approximate and checked only by simulation with simpler learners (section 7).
+- Only the H1 decision has a bounded error rate, and only in the simulated S1 scenarios with simpler learners; every other interval is nominal (sections 2 and 7).
 - Seed and partition variability are not separated in the main design (section 4).
 - Four metadata fields only; `comorbidities` is excluded by design. The claim is about these fields, not about clinical information in general.
 - Image-level analysis with patient clustering; eye- and patient-level decisions are not analysed.
@@ -382,13 +425,13 @@ Each item is a question with the Methodologist's recommendation. Every open choi
 | D6 | Recalibration? | **Constrained logistic recalibration (b > 0) on val_b as primary, temperature scaling also reported, with the section-6 fallback rules.** |
 | D7 | Include mBRSET? | **Yes, as descriptive external evaluation, if you obtain access before the first run**, with the section-3 lock and your check of the fields against the file; otherwise a stated limitation. |
 | D8 | Full scope for `diabetes_icdr1`? | **Yes, 25 fits with image only, concat and FiLM**; second in the cut order. |
-| D9 | Where to run the trained shuffled-metadata control (C2a)? | **`diabetes_icdr2` and `all_icdr2`**; test-time permutation (C2b) everywhere. |
+| D9 | Where to run the trained shuffled-metadata control (C2a), and how to canonicalise per-image metadata? | **C2a on `diabetes_icdr2` and `all_icdr2`; test-time permutation (C2b) everywhere. If any patient's images disagree on a field, every arm (real and shuffled) uses the first-image tuple** (section 3), decided from the aggregate disagreement count before the first run. |
 | D10 | How to timestamp the plan? | **Git tag `sap-phase2-v1` plus an OSF registration of this file under embargo** (allowed for up to 4 years; anonymised view-only links suit double-blind review; [OSF Help](https://help.osf.io/article/330-welcome-to-registrations)). The file holds no data. |
 | D11 | Exclude images by quality? | **No** (keeps phase-1 comparability; `quality` stays unread). |
 | D12 | Full-cohort metadata: set for H2a, and the optional indicator-only controls? | **M0 for H2a; add the optional M3 and M4 LR contrasts** (CPU only), so any attribution to missingness indicators rests on a contrast that isolates them. |
 | D13 | Compute budget and scope? | **Approve ≈ 59–123 GPU-h at *E* = 10 without mBRSET (estimate)**; record any cut, in the section-4 order, before the first run. |
 | D14 | Independent check of the plan? | **Reviewer ML and the Citation & Reporting Checker review each version before your approval**; the paper states that no statistician blind to phase 1 was available (ECTU §4.6.1). |
 | D15 | Ethics determination? | **Record your institution's decision for this secondary use before submission**, citing the dataset's own approval (UNIFESP CAAE 33842220.7.0000.5505). |
-| D16 | Inference method for the primary claim? | **Require both intervals of section 7 (conditional bootstrap and corrected repeated-CV t with n_test/n_train = 1/3), and pass simulation S1 before the first run.** Alternative: bootstrap refitting of the whole procedure (statistically cleaner, but hundreds of extra network fits, not feasible on one GPU). |
+| D16 | Inference for the primary claim, and its gate? | **The H1 decision requires both nominal intervals of section 7 (fixed-fit patient bootstrap and corrected repeated-CV t, n_test/n_train = 1/3). Its false-exclusion rate is certified only by gate S1: 14 frozen scenarios × 1,000 replications, one-sided 95% Clopper–Pearson bound ≤ 0.025 in every scenario. If S1 fails or is inconclusive, nothing confirmatory runs and the SAP is revised and re-approved.** All other intervals are nominal. Alternatives: (i) drop the confirmatory claim and report both intervals as nominal descriptive intervals ("the nominal 95% intervals exclude a gain of δ"), with no S1 needed for confirmation; (ii) bootstrap refitting of the whole procedure (cleaner, but hundreds of extra network fits, not feasible on one GPU). |
 | D17 | Crossed seed block? | **Yes** (30 networks, about 4–8 GPU-h, folds and seeds fixed in section 4); first to cut if compute is short. |
 | D18 | A Brier margin for H5? | **None: H5 stays estimation only** (no justified Brier margin exists). |
