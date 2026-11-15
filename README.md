@@ -43,18 +43,17 @@ BRSET is released under the PhysioNet Credentialed Health Data License 1.5.0.
 
 ## Simulation gate S1 (phase 2, synthetic only)
 
-Section 7 of the SAP freezes a simulation gate that must pass before any confirmatory phase-2 analysis. `src/brset_fusion/inference.py` holds the two H1 intervals (paired patient bootstrap with fits held fixed; corrected repeated-CV t-interval), the joint decision rule and the Clopper-Pearson bound; phase 2 calls the same code. `src/brset_fusion/sim_s1.py` holds the frozen generator, scenarios 1-16, the three seed streams and a CLI; replications run in parallel with the standard library and are seeded from the frozen streams, so results do not depend on worker order. No real data is involved.
+Section 7 of the SAP (v1.2) freezes a simulation gate that must pass before any confirmatory phase-2 analysis. `src/brset_fusion/inference.py` holds the two H1 intervals (paired patient bootstrap with fits held fixed; corrected repeated-CV t-interval), the joint decision rule and the Clopper-Pearson bound; phase 2 calls the same code. `src/brset_fusion/sim_s1.py` holds the v1.2 generator (image-visible latent u, image-invisible latent v with unseen share lambda^2, kappa = 0.99, design F missingness driven by simulated diabetes status), scenarios 1-18, the fixed lambda/sigma/tau search on the tuning population (seed 19,999), the truth accounting on ten independent reference populations (seeds 39,000 + r) and a CLI. Replications run in parallel with the standard library and are seeded from the frozen streams, so results do not depend on worker order. No real data is involved. In a fresh checkout run `pip install -e .` first (or prefix the commands with `PYTHONPATH=src`).
 
 ```sh
-python -m brset_fusion.sim_s1 feasibility            # reachable fusion gain under the frozen generator -> sim/s1/feasibility.json
-python -m brset_fusion.sim_s1 tune                   # sigma, kappa, tau, beta0 per scenario -> sim/s1/params.json
-python -m brset_fusion.sim_s1 truth                  # unconditional truth with Monte Carlo SE -> sim/s1/truth.json
-python -m brset_fusion.sim_s1 benchmark              # 10 replications of scenarios 1 and 9 -> sim/s1/benchmark.json
-python -m brset_fusion.sim_s1 benchmark --timing-only   # same, with kappa fixed at 0.999: cost only, not an S1 result
+python -m brset_fusion.sim_s1 tune                   # fixed search: lambda2_max, lambda, sigma, tau per scenario (M1-M3) -> sim/s1/params.json
+python -m brset_fusion.sim_s1 truth                  # truth on 10 reference populations, criteria, M4 -> sim/s1/truth.json
+python -m brset_fusion.sim_s1 truth --attempt 1 --scenarios <s>   # the one permitted retune (fresh populations and seeds)
+python -m brset_fusion.sim_s1 benchmark              # 10 replications of scenarios 1 and 10 -> sim/s1/benchmark.json
 python -m brset_fusion.sim_s1 run --reps 1000        # the full gate (S1b, after the PI approves the CPU budget) -> sim/s1/run/
 ```
 
-Status (2026-11-15): `sim/s1/feasibility.json` shows that the frozen generator cannot reach the scenario truths (oracle ceiling of the fusion gain 0.003-0.021, LR arm at kappa = 0.999 at most 0.012, against a boundary of 0.02), so S1 is inconclusive under the frozen generator and the SAP goes back for revision (section 10). `params.json` and `truth.json` are therefore not produced; `benchmark.json` is timing only. `sim/s1/` holds aggregates of synthetic runs only.
+`sim/s1/` holds aggregates of synthetic runs only: `params.json` (the whole tau grid with the selected candidate and the retune order), `truth.json` (T-hat, combined SE and its two components, criteria, clearance, pass / inconclusive with reasons, M4), `timing.json` (CPU time of the tuning and truth runs) and `benchmark.json`. `feasibility.json` is the 2026-11-15 record of the v1.0 generator's reachable gain that led to the v1.1 revision; the code that produced it is in the git history (commit aac8055).
 
 ## Setup
 
