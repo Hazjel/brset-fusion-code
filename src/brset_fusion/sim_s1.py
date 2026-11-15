@@ -330,15 +330,41 @@ def truth_deltas(sc: Scenario, p: Params, pop: Population, attempt: int, r: int,
 # --- progress store (resume) -----------------------------------------------------------------------------------
 
 class Store:
-    """Append-only JSON-lines record of completed units, keyed by string. `path=None` keeps it in memory."""
+    """Append-only JSON-lines record of completed units, keyed by string. `path=None` keeps it in memory.
+    An interrupted final append (a truncated or unterminated last line) is dropped and the file cut back to its last
+    complete record; a damaged record anywhere else is an error, never hidden."""
 
     def __init__(self, path: Path | None):
         self.path, self.data = path, {}
         if path is not None and path.exists():
-            for line in path.read_text().splitlines():
-                if line.strip():
+            self.data, keep = self._read(path)
+            if keep is not None:
+                with path.open("r+b") as f:
+                    f.truncate(keep)
+
+    @staticmethod
+    def _read(path: Path):
+        """(records, byte length to keep after an interrupted final append; None when the file is intact)."""
+        raw = path.read_bytes()
+        terminated = raw.endswith(b"\n")
+        lines = raw.split(b"\n")
+        if terminated:
+            lines.pop()
+        data, offset = {}, 0
+        for i, line in enumerate(lines):
+            last = i == len(lines) - 1
+            if line.strip():
+                try:
+                    if last and not terminated:
+                        raise ValueError("no trailing newline")
                     rec = json.loads(line)
-                    self.data[rec["key"]] = rec["value"]
+                    data[rec["key"]] = rec["value"]
+                except (ValueError, KeyError, TypeError) as err:
+                    if last:
+                        return data, offset  # interrupted final append: keep every record before it
+                    raise ValueError(f"{path}: damaged record on line {i + 1}: {err}") from None
+            offset += len(line) + 1
+        return data, None
 
     def get(self, key):
         return self.data.get(key)
@@ -516,7 +542,7 @@ def confirm_scenario(sc: Scenario, a: dict, base: Base, store: Store, many, bloc
     full budget, or an exhausted candidate list make the scenario inconclusive."""
     d = DESIGNS[sc.design]
     out = {"scenario": sc.index, "design": sc.design, "candidates": [], "counters": {"not_placeable": 0, "truth_failures": 0}}
-    attempt, final = 0, None
+    attempt, final, n_truth = 0, None, 0
     for k, tau in enumerate(a["candidates"]):
         cand = a["grid"][str(tau)]
         rec = {"k": k, "tau": tau, "stage_a": {x: cand[x] for x in ("lambda2", "sigma", "mean", "sd")}}
@@ -532,6 +558,7 @@ def confirm_scenario(sc: Scenario, a: dict, base: Base, store: Store, many, bloc
             continue
         p = Params(rec["stage_b"]["lambda2"], rec["stage_b"]["sigma"], tau, a["beta0"])
         rec["truth"] = t = estimate_truth(sc, p, attempt, store, blocks)
+        n_truth += 1
         f = t["arms"]["fusion"]
         log(f"scenario {sc.index}: candidate {k} tau {tau} placed (n_B {rec['stage_b']['n_b']}, {rec['stage_b']['steps']} steps); "
             f"truth attempt {attempt}: T={f['T_hat']:.5f} SE={f['combined_se']:.5f} n={f['n_draws_total']} criteria={t['criteria']}")
@@ -558,7 +585,7 @@ def confirm_scenario(sc: Scenario, a: dict, base: Base, store: Store, many, bloc
     if final is None:
         final = ("inconclusive", ["no admissible candidate" if not a["candidates"] else "no further candidate after a truth failure"], None)
     status, reasons, active = final
-    out["final"] = {"status": status, "reasons": reasons, "truth_attempts": attempt + (1 if active else 0),
+    out["final"] = {"status": status, "reasons": reasons, "truth_attempts": n_truth,
                     "active_candidate": None if active is None else active[0], "active_attempt": None if active is None else active[1],
                     "active": None if active is None else asdict(active[2])}
     if sc.instability == "m3" and active is not None:
@@ -674,22 +701,29 @@ def summarise(sc: Scenario, reps: list[dict], truth: dict | None, confirmed: boo
 
 
 def gate_overall(summaries: dict[int, dict | None], truth: dict) -> dict:
-    """Overall S1 result over all gated scenarios: inconclusive if any gated scenario lacks confirmed truth, else fail
-    if any confirmed gated scenario with 1,000 replications has a bound above 0.025, else incomplete if any gated
-    scenario lacks its 1,000 replications, else pass."""
+    """Overall S1 result. Every one of the 18 scenarios (the two descriptive ones included) needs confirmed truth,
+    otherwise S1 is inconclusive (SAP M1). The exclusion count / Clopper-Pearson requirement applies to the 16 gated
+    scenarios only: fail if any confirmed gated scenario with 1,000 replications has a bound above 0.025, else
+    incomplete if any gated scenario lacks its 1,000 replications, else pass."""
+    confirmed = {s: active_params(truth.get(str(s), {})) is not None for s in SCENARIOS}
     per = {}
     for s in GATED:
-        confirmed = active_params(truth.get(str(s), {})) is not None
         sm = summaries.get(s)
-        if not confirmed:
+        if not confirmed[s]:
             per[s] = "inconclusive"
         elif sm is None or sm["n_replications"] != N_REPLICATIONS:
             per[s] = "incomplete"
         else:
             per[s] = "pass" if sm["arms"]["fusion"]["clopper_pearson_upper"] <= 0.025 else "fail"
     states = set(per.values())
-    status = "inconclusive" if "inconclusive" in states else "fail" if "fail" in states else "incomplete" if "incomplete" in states else "pass"
-    return {"status": status, "gated_scenarios": {str(s): per[s] for s in GATED}, "n_gated": len(GATED), "replications_required": N_REPLICATIONS}
+    if not all(confirmed.values()):
+        status = "inconclusive"
+    else:
+        status = "fail" if "fail" in states else "incomplete" if "incomplete" in states else "pass"
+    return {"status": status, "gated_scenarios": {str(s): per[s] for s in GATED},
+            "truth_confirmed": {str(s): confirmed[s] for s in SCENARIOS},
+            "scenarios_without_confirmed_truth": [s for s in SCENARIOS if not confirmed[s]],
+            "n_gated": len(GATED), "replications_required": N_REPLICATIONS}
 
 
 def truth_by_arm(entry: dict) -> dict | None:
@@ -763,8 +797,15 @@ def _pool(workers):
 
 
 def _dump(path: Path, obj):
+    """Atomic write: the file is either its previous content or the complete new content, never a partial one."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(obj, indent=1, sort_keys=True) + "\n")
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.write_text(json.dumps(obj, indent=1, sort_keys=True) + "\n")
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
 
 
 def _load(path: Path) -> dict:
@@ -811,18 +852,11 @@ def cmd_truth(args):
             sc, a = SCENARIOS[index], params[str(index)]
             cpu = {"cpu_s": 0.0}
 
-            def collect(results):
-                vals = []
-                for v, t in results:
-                    cpu["cpu_s"] += t["cpu_s"]
-                    vals.append(v)
-                return vals
+            def many(p, specs):  # yields each chunk as it completes, in spec order, so stage_b stores it at once
+                return _stream(ex.map(_chunk_job, [index] * len(specs), [asdict(p)] * len(specs), *zip(*specs)), cpu)
 
-            def many(p, specs):
-                return collect(ex.map(_chunk_job, [index] * len(specs), [asdict(p)] * len(specs), *zip(*specs)))
-
-            def blocks(p, attempt, specs):
-                return collect(ex.map(_block_job, [index] * len(specs), [asdict(p)] * len(specs), [attempt] * len(specs), *zip(*specs)))
+            def blocks(p, attempt, specs):  # one truth block (all populations) is one stored unit
+                return list(_stream(ex.map(_block_job, [index] * len(specs), [asdict(p)] * len(specs), [attempt] * len(specs), *zip(*specs)), cpu))
             t0 = time.perf_counter()
             entry = confirm_scenario(sc, a, base, Store(progress / f"truth_{index:02d}.jsonl"), many, blocks, print)
             act = active_params(entry)
@@ -835,6 +869,13 @@ def cmd_truth(args):
             _record_timing(args.out, "truth_stage_b_and_confirmation", index, {"wall_s": time.perf_counter() - t0, "worker_cpu_s": cpu["cpu_s"]})
             print(f"scenario {index}: {entry['final']}", flush=True)
             _dump(args.out / "truth.json", out)
+
+
+def _stream(results, cpu: dict):
+    """Yield each (value, timing) result's value as the executor delivers it (submission order), adding up CPU time."""
+    for v, t in results:
+        cpu["cpu_s"] += t["cpu_s"]
+        yield v
 
 
 def _run(ex, truth, index, reps, store: Store | None = None, rep_fn=None) -> list[dict]:

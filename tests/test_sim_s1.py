@@ -1,5 +1,6 @@
 """Simulation gate S1 (SAP v1.3): generator, partitions, learners, two-stage search, confirmation loop, truth
 accounting, gate, resume and worker-order independence. Synthetic only."""
+import json
 import multiprocessing
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import asdict
@@ -10,7 +11,7 @@ from scipy.special import expit
 
 from brset_fusion import sim_s1
 from brset_fusion.inference import auroc
-from brset_fusion.sim_s1 import (DELTA, DESIGNS, GATED, MISSING_SLOPE, N_REPLICATIONS, POP_PATIENTS, SCENARIOS,
+from brset_fusion.sim_s1 import (DELTA, DESIGNS, GATED, _stream, _dump, _load, stage_b, MISSING_SLOPE, N_REPLICATIONS, POP_PATIENTS, SCENARIOS,
                                  STAGE_B_CAP, T_BOUND, TUNING_POP_SEED, VALIDATION_SEED, Params, Scenario, Store,
                                  _rep_job, _run, active_params, beta0_for, candidate_order, combine, confirm_scenario,
                                  draw_base, estimate_truth, fit_arms, gate_overall, lambda2_max, latents,
@@ -365,6 +366,14 @@ def test_gate_at_1000_replications_and_overall():
     assert gate_overall(runs, bad9)["status"] == "inconclusive" and gate_overall(runs, bad9)["gated_scenarios"]["9"] == "inconclusive"
     assert gate_overall({**runs, 7: summarise(SCENARIOS[7], _fake_reps(1000, 17), truth, True)}, bad9)["status"] == "inconclusive"
     assert gate_overall(runs, {k: v for k, v in good.items() if k != "9"})["status"] == "inconclusive"  # missing truth
+    # N1: the descriptive scenarios 8 and 17 need confirmed truth too, although they carry no exclusion gate
+    for s in ("8", "17"):
+        missing = gate_overall(runs, {k: v for k, v in good.items() if k != s})
+        inconclusive = gate_overall(runs, {**good, s: {"final": {"status": "inconclusive", "active": None}}})
+        assert missing["status"] == inconclusive["status"] == "inconclusive"
+        assert missing["scenarios_without_confirmed_truth"] == [int(s)] and not inconclusive["truth_confirmed"][s]
+        assert all(v == "pass" for v in inconclusive["gated_scenarios"].values())  # the 16 gated results are untouched
+    assert gate_overall(runs, good)["scenarios_without_confirmed_truth"] == [] and len(gate_overall(runs, good)["truth_confirmed"]) == 18
     assert active_params({}) is None and active_params({"final": {"status": "pass", "active": None}}) is None
 
 
@@ -428,3 +437,138 @@ def test_replicate_is_deterministic_and_summarised(tuning_base):
     assert "timing" not in a
     s = summarise(sc, [a, b], {"fusion": 0.0187, "late": 0.016}, confirmed=True)
     assert s["n_replications"] == 2 and s["arms"]["fusion"]["exclusion_count"] in (0, 2) and not s["scenario_pass"]
+
+
+# --- round-2 findings: persistence, streaming, counters, reference attempt ------------------------------------------
+
+def test_store_recovers_truncated_final_record_only(tmp_path):
+    good = Store(tmp_path / "ok.jsonl")
+    good.put("A|0.0|0.05", [1.0, 2.0])
+    good.put("A|0.0|0.025", [3.0, 4.0])
+    raw = (tmp_path / "ok.jsonl").read_bytes()
+    # interrupted final append: a truncated last record is dropped, the complete ones are kept and the file cut back
+    cut = tmp_path / "cut.jsonl"
+    cut.write_bytes(raw + b'{"key": "A|0.0|0.0375", "value": [5.0, 6')
+    st = Store(cut)
+    assert st.data == good.data and cut.read_bytes() == raw
+    st.put("A|0.0|0.0375", [5.0, 6.0])  # appending after recovery yields a clean file
+    assert Store(cut).data == {**good.data, "A|0.0|0.0375": [5.0, 6.0]}
+    # a complete last record without its newline is treated the same way (recomputed, never corrupted)
+    nonl = tmp_path / "nonl.jsonl"
+    nonl.write_bytes(raw.rstrip(b"\n"))
+    assert Store(nonl).data == {"A|0.0|0.05": [1.0, 2.0]} and nonl.read_bytes() == raw.splitlines(keepends=True)[0]
+    # interior corruption is an error, not silently skipped
+    bad = tmp_path / "bad.jsonl"
+    lines = raw.splitlines(keepends=True)
+    bad.write_bytes(lines[0][:-10] + b"\n" + lines[1])
+    with pytest.raises(ValueError, match="damaged record on line 1"):
+        Store(bad)
+    assert Store(tmp_path / "absent.jsonl").data == {}
+
+
+def test_dump_is_atomic_under_interrupted_write(tmp_path, monkeypatch):
+    path = tmp_path / "truth.json"
+    _dump(path, {"a": 1})
+    before = path.read_bytes()
+
+    def boom(src, dst):
+        raise OSError("interrupted")
+    monkeypatch.setattr(sim_s1.os, "replace", boom)
+    with pytest.raises(OSError):
+        _dump(path, {"a": 2, "big": list(range(1000))})
+    assert path.read_bytes() == before and _load(path) == {"a": 1} and not path.with_name("truth.json.tmp").exists()
+    monkeypatch.undo()
+    _dump(path, {"a": 2})
+    assert _load(path) == {"a": 2} and not list(tmp_path.glob("*.tmp"))
+
+
+def test_stage_b_streams_chunks_to_store_through_production_path(monkeypatch, tmp_path):
+    """Interrupt after two completed 400-draw chunks on the production collection path; resume computes the rest."""
+    monkeypatch.setattr(sim_s1, "tune_sigma", lambda base, sc, l2, tol=0.001: 0.1)
+    sc, calls = SCENARIOS[4], []
+    cand = {"tau": 0.4, "lambda2": 0.05, "sigma": 0.1, "mean": 0.0187, "sd": 0.0045}  # n_B = 900 -> 3 chunks
+    assert stage_b_draws(cand["sd"]) == 900
+
+    def chunk(seed0, n, l2):
+        calls.append(seed0)
+        if len(calls) == 3 and interrupt[0]:
+            interrupt[0] = False
+            raise _Interrupted
+        return ([0.374 * l2 + 0.001 * (1 if i % 2 else -1) for i in range(n)], {"cpu_s": 0.0})
+
+    def many(p, specs):  # the same generator pattern as cmd_truth: ex.map over chunks, streamed by _stream
+        with ThreadPoolExecutor(1) as ex:
+            yield from _stream(ex.map(lambda spec: chunk(spec[0], spec[1], p.lambda2), specs), {"cpu_s": 0.0})
+    interrupt = [True]
+    store = Store(tmp_path / "b.jsonl")
+    with pytest.raises(_Interrupted):
+        stage_b(sc, None, cand, 0, 0.1, None, store, many)
+    assert sorted(store.data) == ["B|0|0.05|0", "B|0|0.05|1"]  # the two completed chunks of the first step are on disk
+    n_before = len(calls)
+    out = stage_b(sc, None, cand, 0, 0.1, None, Store(tmp_path / "b.jsonl"), many)
+    assert out["placeable"] and out["n_b"] == 900
+    assert calls[n_before] == sim_s1.STAGE_B_SEED + sim_s1.SCENARIO_STRIDE * 4 + 800  # resume starts at chunk 2 of step 1
+    uninterrupted = stage_b(sc, None, cand, 0, 0.1, None, Store(None), many)
+    assert out == uninterrupted and len(calls) == n_before + 3 * out["steps"] - 2 + 3 * uninterrupted["steps"]
+    # deterministic spec/result association: chunk c of lambda2 l2 is stored under its own key with its own seeds
+    assert set(k.split("|")[3] for k in Store(tmp_path / "b.jsonl").data if k.startswith("B|0|0.05|")) == {"0", "1", "2"}
+
+
+def test_truth_attempt_count_on_se_budget_exhaustion(monkeypatch):
+    sc = SCENARIOS[4]
+    out = _fake_confirm(sc, _fake_entry(lambda t: 0.0029), monkeypatch, pop_spread=0.001)
+    assert out["final"]["status"] == "inconclusive" and "cap" in out["final"]["reasons"][0]
+    assert out["final"]["truth_attempts"] == 1 and out["final"]["active"] is None  # one truth calculation was run
+    # the retune exhausts the budget: two calculations invoked, none active
+    state = {"n": 0}
+
+    def hook(p, attempt, specs):
+        state["n"] = attempt
+    spread = lambda: 0.001 if state["n"] == 1 else 1e-6  # noqa: E731
+    monkeypatch.setattr(sim_s1, "tune_sigma", lambda base, sc, l2, tol=0.001: 0.1)
+
+    def many(p, specs):
+        return [[0.374 * p.lambda2 + (0.001 if i % 2 else -0.001) for i in range(n)] for _, n in specs]
+
+    def blocks(p, attempt, specs):
+        hook(p, attempt, specs)
+        mean = 0.0179 if p.tau == 0.5 else 0.0187
+        return [[[mean + spread() * r, 0.015 + spread() * r] for _ in range(j0, j1)] for r, j0, j1 in specs]
+    out = confirm_scenario(sc, _fake_entry(lambda t: 0.0029), None, Store(None), many, blocks)
+    assert [c["outcome"] for c in out["candidates"]] == ["truth_fail", "se_cap_not_reached"]
+    assert out["final"]["truth_attempts"] == 2 and out["final"]["status"] == "inconclusive" and out["final"]["active"] is None
+    assert out["counters"] == {"not_placeable": 0, "truth_failures": 1}
+
+
+def test_rep_job_uses_confirming_reference_attempt(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(sim_s1, "_ref_pop", lambda sc, p, r, attempt: seen.setdefault("ref", (sc.index, r, attempt)) and None)
+    monkeypatch.setattr(sim_s1, "replicate", lambda sc, p, pop, seed: {"seed": seed, "arms": {}})
+    p = Params(0.2381, 0.4647, 0.5)
+    index, rep = _rep_job(18, asdict(p), 1, 1)  # scenario 18 was confirmed on its retune (attempt 1)
+    assert index == 18 and rep["seed"] == 1_800_001 and seen["ref"] == (18, 0, 1) and "timing" in rep
+    seen.clear()
+    _rep_job(4, asdict(p), 0, 3)
+    assert seen["ref"] == (4, 0, 0)
+
+
+def test_run_resume_does_not_recompute_completed_replications(tmp_path):
+    entry = {"final": {"status": "pass", "active": asdict(Params(0.05, 0.1)), "active_attempt": 0, "active_candidate": 0}}
+    truth = {"4": entry}
+    store = Store(tmp_path / "r.jsonl")
+    with ThreadPoolExecutor(2) as ex:
+        _run(ex, truth, 4, range(1, 3), store, rep_fn=_counting_probe)
+        _COUNTS.clear()
+        res = _run(ex, truth, 4, range(1, 4), Store(tmp_path / "r.jsonl"), rep_fn=_counting_probe)
+    assert sorted(_COUNTS) == [VALIDATION_SEED * 4 + 3]  # only the outstanding replication was evaluated
+    assert [r["seed"] for r in res] == [VALIDATION_SEED * 4 + i for i in (1, 2, 3)]
+    keys = [json.loads(line)["key"] for line in (tmp_path / "r.jsonl").read_text().splitlines()]
+    assert keys == ["R|1", "R|2", "R|3"]  # each completed unit is persisted exactly once
+
+
+_COUNTS = []
+
+
+def _counting_probe(sc, p, seed):
+    _COUNTS.append(seed)
+    return {"seed": seed, "params": asdict(p)}
