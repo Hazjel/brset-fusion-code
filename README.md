@@ -1,6 +1,6 @@
 # brset-fusion
 
-Does clinical metadata improve referable diabetic retinopathy detection from fundus photos? Experiments on BRSET v1.0.2.
+Does clinical metadata improve image-level classification of referable diabetic retinopathy from fundus photos? Experiments on BRSET v1.0.2.
 
 Status: full runs done on BRSET v1.0.2 (three runs below). Aggregate outputs only, in `reports/`.
 
