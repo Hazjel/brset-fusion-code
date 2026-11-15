@@ -1,6 +1,6 @@
 # Phase-2 protocol and statistical analysis plan (SAP)
 
-Version 1.2, 2026-11-15. Status: **awaiting PI re-approval of the design (step 1 again, tag `sap-phase2-v2`)**. v1.0 was approved (tag `sap-phase2-v1`), but its S1 generator proved infeasible before any validation replication ran, so S1 was revised in v1.1 and its truth accounting corrected in v1.2 after review (pre-run version changes, section 10 log). The final operative version (step 2) is pending. Nothing in phase 2 runs on real data until the PI has approved this file and then signed off its final operative pre-run version (section 10). v0.2 and v0.3 address review rounds 1 and 2 (Reviewer ML and the Citation & Reporting Checker); they are pre-freeze version changes, not deviations.
+Version 1.2, 2026-11-15. Status: **design re-approved by the PI (step 1 again, tag `sap-phase2-v2`); final operative version (step 2) pending**. v1.0 was approved (tag `sap-phase2-v1`), but its S1 generator proved infeasible before any validation replication ran, so S1 was revised in v1.1 and its truth accounting corrected in v1.2 after review (pre-run version changes, section 10 log). The final operative version (step 2) is pending. Nothing in phase 2 runs on real data until the PI has approved this file and then signed off its final operative pre-run version (section 10). v0.2 and v0.3 address review rounds 1 and 2 (Reviewer ML and the Citation & Reporting Checker); they are pre-freeze version changes, not deviations.
 
 Purpose: fix every phase-2 analysis choice before any phase-2 result exists, so that the claims of a TMLR submission rest on pre-specified evidence. TMLR asks for claims supported by accurate, convincing evidence and for some audience interest; novelty is not required ([TMLR acceptance criteria](https://jmlr.org/tmlr/acceptance-criteria.html)).
 
@@ -427,7 +427,7 @@ Variables: sex; age band (< 50, 50–64, ≥ 65); age missing (its own band, as 
 | Step | Role | Name | Date | Commit | Tag |
 |---|---|---|---|---|---|
 | 1 Design approval, v1.0 (superseded for S1 by v1.1) | PI | Jian Hazel Sitorus | 2026-11-15 | content reviewed at `352beac` | `sap-phase2-v1` |
-| 1 Design re-approval, v1.2 (S1 revised in v1.1, truth accounting corrected in v1.2) | PI | | | | `sap-phase2-v2` |
+| 1 Design re-approval, v1.2 (S1 revised in v1.1, truth accounting corrected in v1.2) | PI | Jian Hazel Sitorus | 2026-11-15 | content reviewed at `b93835e` | `sap-phase2-v2` |
 | 2 Final operative version (S1 passed, pre-run records complete) | PI | | | | `sap-phase2-run` |
 
 **Deviation and pre-run version log**
@@ -479,6 +479,8 @@ The DUA requires code associated with a publication to be released in an open re
 Each item is a question with the Methodologist's recommendation. Every open choice in this plan points here.
 
 **PI decisions, 2026-11-15 (design approval, step 1):** D1 δ = 0.02, with the excluded-bound wording only. D2–D18 as recommended below. D7: the PI applies for mBRSET access; mBRSET is included as descriptive external evaluation only if access is granted before the first phase-2 run, otherwise it is a stated limitation. D10: the OSF registration is done by the PI. D15: the PI records the institutional ethics decision before submission.
+
+**PI decisions, 2026-11-15 (design re-approval of v1.2, step 1, tag `sap-phase2-v2`):** D19 interior offset δ + 0.002 as recommended. D20 gated scenario 9 / 18 at image AUROC 0.93 as recommended. D1–D18 unchanged; D16 as reworded in v1.2.
 
 **v1.1 and v1.2 (pending re-approval):** D1–D18 stand as decided. D16's decision is unchanged; its wording is updated because the S1 revision forces it (v1.1: 16 gated scenarios instead of 14; v1.2: what S1 bounds is stated as a near-boundary exclusion frequency in synthetic surrogate settings). D19 and D20 are new and need the PI's decision; v1.2 tightens their wording only.
 
