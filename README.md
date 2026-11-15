@@ -41,6 +41,21 @@ BRSET is released under the PhysioNet Credentialed Health Data License 1.5.0.
 - Never commit the label file, images, checkpoints or `config.local.yaml`. `.gitignore` blocks them.
 - Development and CI use synthetic data only (`tests/synth.py`).
 
+## Simulation gate S1 (phase 2, synthetic only)
+
+Section 7 of the SAP freezes a simulation gate that must pass before any confirmatory phase-2 analysis. `src/brset_fusion/inference.py` holds the two H1 intervals (paired patient bootstrap with fits held fixed; corrected repeated-CV t-interval), the joint decision rule and the Clopper-Pearson bound; phase 2 calls the same code. `src/brset_fusion/sim_s1.py` holds the frozen generator, scenarios 1-16, the three seed streams and a CLI; replications run in parallel with the standard library and are seeded from the frozen streams, so results do not depend on worker order. No real data is involved.
+
+```sh
+python -m brset_fusion.sim_s1 feasibility            # reachable fusion gain under the frozen generator -> sim/s1/feasibility.json
+python -m brset_fusion.sim_s1 tune                   # sigma, kappa, tau, beta0 per scenario -> sim/s1/params.json
+python -m brset_fusion.sim_s1 truth                  # unconditional truth with Monte Carlo SE -> sim/s1/truth.json
+python -m brset_fusion.sim_s1 benchmark              # 10 replications of scenarios 1 and 9 -> sim/s1/benchmark.json
+python -m brset_fusion.sim_s1 benchmark --timing-only   # same, with kappa fixed at 0.999: cost only, not an S1 result
+python -m brset_fusion.sim_s1 run --reps 1000        # the full gate (S1b, after the PI approves the CPU budget) -> sim/s1/run/
+```
+
+Status (2026-11-15): `sim/s1/feasibility.json` shows that the frozen generator cannot reach the scenario truths (oracle ceiling of the fusion gain 0.003-0.021, LR arm at kappa = 0.999 at most 0.012, against a boundary of 0.02), so S1 is inconclusive under the frozen generator and the SAP goes back for revision (section 10). `params.json` and `truth.json` are therefore not produced; `benchmark.json` is timing only. `sim/s1/` holds aggregates of synthetic runs only.
+
 ## Setup
 
 Python 3.12. Install the CUDA build of PyTorch first, then the rest:

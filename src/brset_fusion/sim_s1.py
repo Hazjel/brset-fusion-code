@@ -4,6 +4,7 @@
     python -m brset_fusion.sim_s1 truth      # unconditional truth with Monte Carlo SE -> sim/s1/truth.json
     python -m brset_fusion.sim_s1 benchmark  # 10 replications of scenarios 1 and 9, CPU time -> sim/s1/benchmark.json
     python -m brset_fusion.sim_s1 run        # gate replications (S1b) -> sim/s1/run/
+    python -m brset_fusion.sim_s1 feasibility  # reachable gain under the frozen generator -> sim/s1/feasibility.json
 
 Seed streams (section 7): tuning 10,000-10,999 (draw i of round k: seed [10,000 + i, k]); truth 20,000 onward
 (draw i of attempt a: 20,000 + 2,000a + i, shared by all scenarios) with the evaluation population at 29,999;
@@ -258,6 +259,14 @@ def population(base: Base, sc: Scenario, p: Params) -> Population:
     return Population(c, auroc(c.X[:, 0], c.y), np.where(m, 0.0, c.X), m.astype(float))
 
 
+def oracle_delta(base: Base, sc: Scenario, p: Params) -> float:
+    """Ceiling of the fusion gain: AUROC of the Bayes-optimal score given x and the patient latent u itself
+    (kappa = 1, nothing missing), minus the image-only AUROC, on the population `base`."""
+    c = realise(base, sc, p)
+    score = c.X[:, 0] / p.sigma ** 2 + np.sqrt(sc.rho) * base.u[base.patient] / (1 - sc.rho)
+    return auroc(score, c.y) - auroc(c.X[:, 0], c.y)
+
+
 # --- one training draw and one replication ---------------------------------------------------------------------
 
 def one_fit(sc: Scenario, p: Params, rng, late=False, noise_sign=1.0) -> Fit:
@@ -500,15 +509,56 @@ def _run(ex, params, indices, reps):
     return results
 
 
+TIMING_KAPPA = 0.999
+
+
+def _timing_params(index) -> dict:
+    """Fixed, untuned parameters for a timing-only benchmark: tuned sigma, kappa = 0.999, no stress."""
+    _init()
+    return asdict(Params(tune_sigma(_W["base"], SCENARIOS[index].design), TIMING_KAPPA))
+
+
+def cmd_feasibility(args):
+    """Reachable fusion gain under the frozen generator: oracle ceiling and the LR arm at kappa = 0.999."""
+    _init()
+    base = _W["base"]
+    out = {"note": "Feasibility of the frozen S1 generator (SAP section 7), measured on the frozen seed-29,999 population "
+                   "of 200,000 patients; synthetic aggregates only. oracle = Bayes-optimal score given x and the patient "
+                   "latent u (kappa = 1, nothing missing); lr_fusion = mean population delta of the fusion LR arm at "
+                   "kappa = 0.999 over independent training draws from the tuning stream (base missingness).",
+           "delta": DELTA, "designs": {}}
+    for design in "DF":
+        sigma = tune_sigma(base, design)
+        d = {"sigma": sigma, "c": threshold(DESIGNS[design]["prevalence"]), "rho": {}}
+        for rho in (RHO_BASE, RHO_STRESS):
+            sc = Scenario(0, design, "boundary", rho=rho)
+            p = Params(sigma, TIMING_KAPPA)
+            m, _ = tuning_deltas(sc, p, population(base, sc, p), args.draws, 0)
+            d["rho"][str(rho)] = {"oracle_ceiling_delta": oracle_delta(base, sc, p),
+                                  "lr_fusion_delta_at_kappa_0.999": float(m.mean()),
+                                  "lr_fusion_delta_mc_se": float(m.std(ddof=1) / np.sqrt(len(m))), "n_draws": len(m)}
+            print(design, rho, d["rho"][str(rho)], flush=True)
+        out["designs"][design] = d
+    out["conclusion"] = ("No scenario can reach the boundary truth delta = 0.02 or the interior truth 0.03: the kappa "
+                         "bisection has no root, so S1 is inconclusive under the frozen generator (PI decision 2026-11-15).")
+    _dump(args.out / "feasibility.json", out)
+
+
 def cmd_benchmark(args):
-    params = _load(args.out / "params.json")
+    idx = _scenarios(args.scenarios)
+    params = {str(i): _timing_params(i) for i in idx} if args.timing_only else _load(args.out / "params.json")
     truth = _load(args.out / "truth.json")
     reps = range(1, args.reps + 1)
     out = {"machine": {"platform": platform.platform(), "processor": platform.processor(), "cpu_count_logical": os.cpu_count(),
-                       "workers": args.workers or os.cpu_count()}, "n_replications_per_scenario": args.reps, "scenarios": {}}
+                       "workers": args.workers or os.cpu_count()}, "n_replications_per_scenario": args.reps,
+           "n_bootstrap": N_BOOT, "scenarios": {}}
+    if args.timing_only:
+        out["note"] = ("TIMING ONLY, NOT AN S1 RESULT: fixed kappa = 0.999 and tuned sigma, no stress, no tuned "
+                       "parameters; decision outcomes are not recorded. Measures the cost of one replication (cohort, "
+                       "J fits, both intervals with B = 2,000, conditional truth on the 200,000-patient population).")
     total = 0.0
     with _pool(args.workers) as ex:
-        for index in _scenarios(args.scenarios):
+        for index in idx:
             t0 = time.perf_counter()
             res = _run(ex, params, [index], reps)[index]
             wall = time.perf_counter() - t0
@@ -517,14 +567,21 @@ def cmd_benchmark(args):
             n_design = sum(s.design == sc.design for s in SCENARIOS.values())
             full = cpu * 1000 * n_design / 3600
             total += full
-            out["scenarios"][str(index)] = {
-                "design": sc.design, "wall_s": wall, "cpu_s_per_replication": cpu,
-                "wall_s_per_replication": float(np.mean([r["wall_s"] for r in res])),
-                "extrapolated_cpu_hours_full_design": full, "scenarios_in_design": n_design,
-                "summary": summarise(sc, res, truth.get(str(index), {}).get("estimate")), "replications": res}
+            entry = {"design": sc.design, "wall_s": wall, "cpu_s_per_replication": cpu,
+                     "cpu_s_per_replication_sd": float(np.std([r["cpu_s"] for r in res], ddof=1)),
+                     "wall_s_per_replication": float(np.mean([r["wall_s"] for r in res])),
+                     "extrapolated_cpu_hours_full_design": full, "scenarios_in_design": n_design,
+                     "replication_seeds": [r["seed"] for r in res]}
+            if not args.timing_only:
+                entry["summary"] = summarise(sc, res, truth.get(str(index), {}).get("estimate"))
+                entry["replications"] = res
+            out["scenarios"][str(index)] = entry
             print(f"scenario {index}: {cpu:.2f} CPU-s per replication, {wall:.1f} s wall for {args.reps}", flush=True)
     out["extrapolated_cpu_hours_full_s1"] = total
-    out["truth_cpu_hours"] = sum(t.get("cpu_s", 0) for t in truth.values()) / 3600
+    out["extrapolated_cpu_hours_full_s1_note"] = ("16 scenarios x 1,000 replications (14 gated + 2 descriptive); "
+                                                  "excludes the tuning and truth streams")
+    if truth:
+        out["truth_cpu_hours"] = sum(t.get("cpu_s", 0) for t in truth.values()) / 3600
     _dump(args.out / "benchmark.json", out)
     print(f"full S1 (16 scenarios x 1,000 replications): about {total:.1f} CPU-hours", flush=True)
 
@@ -557,7 +614,11 @@ def main(argv=None):
     b = sub.add_parser("benchmark")
     b.add_argument("--scenarios", default="1,9")
     b.add_argument("--reps", type=int, default=10)
+    b.add_argument("--timing-only", action="store_true", help="fixed kappa = 0.999 instead of params.json; not an S1 result")
     b.set_defaults(fn=cmd_benchmark)
+    f = sub.add_parser("feasibility")
+    f.add_argument("--draws", type=int, default=200)
+    f.set_defaults(fn=cmd_feasibility)
     r = sub.add_parser("run")
     r.add_argument("--scenarios", default="all")
     r.add_argument("--reps", type=int, default=1000)

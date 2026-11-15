@@ -1,0 +1,57 @@
+{
+ "extrapolated_cpu_hours_full_s1": 61.263888888888886,
+ "extrapolated_cpu_hours_full_s1_note": "16 scenarios x 1,000 replications (14 gated + 2 descriptive); excludes the tuning and truth streams",
+ "machine": {
+  "cpu_count_logical": 20,
+  "platform": "Windows-11-10.0.26300-SP0",
+  "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+  "workers": 20
+ },
+ "n_bootstrap": 2000,
+ "n_replications_per_scenario": 10,
+ "note": "TIMING ONLY, NOT AN S1 RESULT: fixed kappa = 0.999 and tuned sigma, no stress, no tuned parameters; decision outcomes are not recorded. Measures the cost of one replication (cohort, J fits, both intervals with B = 2,000, conditional truth on the 200,000-patient population).",
+ "scenarios": {
+  "1": {
+   "cpu_s_per_replication": 10.146875,
+   "cpu_s_per_replication_sd": 0.16390948552309118,
+   "design": "D",
+   "extrapolated_cpu_hours_full_design": 22.54861111111111,
+   "replication_seeds": [
+    100001,
+    100002,
+    100003,
+    100004,
+    100005,
+    100006,
+    100007,
+    100008,
+    100009,
+    100010
+   ],
+   "scenarios_in_design": 8,
+   "wall_s": 13.739938700018683,
+   "wall_s_per_replication": 10.26377859999484
+  },
+  "9": {
+   "cpu_s_per_replication": 17.421875,
+   "cpu_s_per_replication_sd": 0.1576327703168912,
+   "design": "F",
+   "extrapolated_cpu_hours_full_design": 38.71527777777778,
+   "replication_seeds": [
+    900001,
+    900002,
+    900003,
+    900004,
+    900005,
+    900006,
+    900007,
+    900008,
+    900009,
+    900010
+   ],
+   "scenarios_in_design": 8,
+   "wall_s": 18.18867780000437,
+   "wall_s_per_replication": 17.640428410001913
+  }
+ }
+}
