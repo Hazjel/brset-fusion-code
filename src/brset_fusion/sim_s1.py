@@ -1,29 +1,36 @@
-"""Simulation gate S1 of the phase-2 SAP v1.2 (docs/analysis-plan-phase2.md, section 7). Synthetic data only, CPU.
+"""Simulation gate S1 of the phase-2 SAP v1.3 (docs/analysis-plan-phase2.md, section 7). Synthetic data only, CPU.
 
-    python -m brset_fusion.sim_s1 tune       # fixed lambda/sigma/tau search per scenario (M1-M3) -> sim/s1/params.json
-    python -m brset_fusion.sim_s1 truth      # truth on 10 reference populations, criteria, M4 -> sim/s1/truth.json
-    python -m brset_fusion.sim_s1 benchmark  # 10 replications of scenarios 1 and 10, CPU time -> sim/s1/benchmark.json
-    python -m brset_fusion.sim_s1 run        # gate replications (S1b) -> sim/s1/run/
+    python -m brset_fusion.sim_s1 tune       # Stage A screening of every tau (CRN, 400 draws) -> sim/s1/params.json
+    python -m brset_fusion.sim_s1 truth      # Stage B placement + truth confirmation loop per scenario -> sim/s1/truth.json
+    python -m brset_fusion.sim_s1 benchmark  # 10 replications of scenarios 1 and 10 -> sim/s1/benchmark.json (never gate evidence)
+    python -m brset_fusion.sim_s1 run        # gate replications (S1b) -> sim/s1/run/, overall result in sim/s1/run/gate.json
 
-Seed streams (section 7): tuning draws 10,000,000 + 100,000 s + i (scenario s, i counting across all tuning steps),
-evaluated on the tuning population (seed 19,999); truth draw j for reference population r: 20,000 + 10 j + r on
-population r (seed 39,000 + r), retune 25,000 + 10 j + r on 39,100 + r; validation replication i of scenario s:
+Every completed unit (Stage-A step, Stage-B chunk of 400 draws, truth block, replication) is appended to
+sim/s1/progress/*.jsonl as it finishes; re-running the same command skips completed units and gives the result of an
+uninterrupted run, because the uninterrupted run reads the same stored values. Measured CPU and wall times go to
+sim/s1/timing.json only, so params.json, truth.json, benchmark.json and run/*.json are reproducible byte for byte.
+
+Seeds (SAP v1.3): tuning population 19,999; Stage A draw i: 20,000,000 + 100,000 s + i (i < 400, the same seeds for
+every step and every tau); Stage B draw i: 30,000,000 + 100,000 s + i (i restarting for each candidate); truth draw j
+on reference population r: population seed 49,200 + r and draw seed 40,000,000 + 10 j + r for the first confirmation,
+49,300 + r and 41,000,000 + 10 j + r for the one permitted retune; validation replication i of scenario s:
 100,000 s + i, split by `Generator.spawn` into data, partitions, fits and bootstrap. Each process computes its own
 draws from these seeds, so results do not depend on worker order.
 
-Implementation choices confirmed in SAP v1.2 (section 7, "Engineer ML's implementation choices"): all LR inputs are
-standardised on train; the instability noise perturbs all 8 standardised metadata slots (4 values + 4 indicator
-slots, the m2 slot being a zero column); the effect knob lambda targets the window centre. The M3 candidate order is
-the admissible tau with tuning SD >= target in ascending order, then the remaining admissible tau in descending
-order (so "if none, the largest admissible tau" is first). Timings are written to sim/s1/timing.json so that
-params.json and truth.json are reproducible byte for byte."""
+Implementation choices confirmed in SAP v1.2/v1.3 (section 7): all LR inputs standardised on train; instability noise
+on all 8 standardised metadata slots (the m2 indicator slot is a zero column); lambda targets the window centre. The
+candidate order after the selected one is the remaining admissible tau in the selection order (M2: descending tau;
+M3: admissible tau with SD_A >= target ascending, then the rest descending). A truth failure of a scenario whose
+candidate list is exhausted is inconclusive ("no further candidate"). A combined SE above the cap at the full truth
+budget is inconclusive at once and does not use the retune (SAP: "the cap is not loosened")."""
 import argparse
 import json
+import math
 import os
 import platform
 import time
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from statistics import NormalDist
 
@@ -52,13 +59,18 @@ MISSING_SLOPE = 1.5  # P(miss) = logistic(beta0 - 1.5 u)
 N_BOOT = 2000
 N_META = 8  # m1-m4 + 4 indicator slots (m2 has no indicator: zero column)
 POP_PATIENTS = 200_000
-TUNING_POP_SEED, TUNING_SEED, TUNING_STRIDE = 19_999, 10_000_000, 100_000
-REF_SEED, DRAW_SEED, RETUNE_REF_SEED, RETUNE_DRAW_SEED = 39_000, 20_000, 39_100, 25_000
-N_REF, TRUTH_BLOCK, TRUTH_MAX_PER_POP, TRUTH_SE_CAP = 10, 40, 500, 0.0003
+TUNING_POP_SEED = 19_999
+SCENARIO_STRIDE = 100_000
+STAGE_A_SEED, STAGE_A_DRAWS, STAGE_A_TOL, STAGE_A_STEPS = 20_000_000, 400, 0.0005, 20
+STAGE_B_SEED, STAGE_B_TOL, STAGE_B_STEPS, STAGE_B_SE_TARGET, STAGE_B_CAP, STAGE_B_MIN = 30_000_000, 0.0001, 16, 0.00015, 40_000, 400
+MAX_NOT_PLACEABLE, MAX_TRUTH_FAILURES = 3, 2
+REF_SEEDS, DRAW_SEEDS = (49_200, 49_300), (40_000_000, 41_000_000)  # per truth attempt (0 = first, 1 = retune)
+N_REF, TRUTH_BLOCK, TRUTH_MAX_PER_POP, TRUTH_SE_CAP = 10, 40, 2000, 0.0003
 T_BOUND = float(student_t.ppf(0.975, N_REF - 1))  # 2.262
-VALIDATION_SEED = 100_000
+VALIDATION_SEED, N_REPLICATIONS = 100_000, 1000
 TAU_GRID = [round(0.1 * k, 1) for k in range(13)]
-LAMBDA2_TOL, SIGMA_TOL, MEAN_TOL, TUNING_DRAWS, MAX_STEPS = 0.0005, 0.001, 0.0002, 100, 20
+LAMBDA2_TOL, SIGMA_TOL = 0.0005, 0.001
+CHUNK = 400  # draws per work unit
 OUT = Path("sim/s1")
 
 
@@ -90,6 +102,7 @@ _SETTINGS = [("boundary", {}), ("boundary", dict(rho=RHO_STRESS)), ("boundary", 
              ("zero", {}), ("boundary", dict(image_auroc=0.93, instability="m3"))]
 SCENARIOS = {i + 1 + 9 * d: Scenario(i + 1 + 9 * d, design, truth, **kw)
              for d, design in enumerate("DF") for i, (truth, kw) in enumerate(_SETTINGS)}
+GATED = [s for s in SCENARIOS if SCENARIOS[s].gated]
 
 
 @dataclass
@@ -292,7 +305,68 @@ def one_fit(sc: Scenario, p: Params, rng, late=False) -> Fit:
     return fit_arms(c, part, p.tau, r_fit, late)
 
 
-# --- fixed search on the tuning stream (section 7, "Fixed search") --------------------------------------------
+def tuning_base() -> Base:
+    return draw_base(np.random.default_rng(TUNING_POP_SEED), POP_PATIENTS)
+
+
+def ref_base(r, attempt) -> Base:
+    return draw_base(np.random.default_rng(REF_SEEDS[attempt] + r), POP_PATIENTS)
+
+
+def tuning_deltas(sc: Scenario, p: Params, pop: Population, seed0: int, n: int) -> list[float]:
+    """Fusion population delta of n training draws with consecutive seeds seed0, seed0 + 1, ..."""
+    return [pop.delta(one_fit(sc, p, np.random.default_rng(seed0 + i)), "fusion") for i in range(n)]
+
+
+def truth_deltas(sc: Scenario, p: Params, pop: Population, attempt: int, r: int, j0: int, j1: int) -> list[list[float]]:
+    """[fusion, late-like] population deltas of truth draws j0..j1-1 on reference population r."""
+    out = []
+    for j in range(j0, j1):
+        fit = one_fit(sc, p, np.random.default_rng(DRAW_SEEDS[attempt] + 10 * j + r), late=True)
+        out.append([pop.delta(fit, "fusion"), pop.delta(fit, "late")])
+    return out
+
+
+# --- progress store (resume) -----------------------------------------------------------------------------------
+
+class Store:
+    """Append-only JSON-lines record of completed units, keyed by string. `path=None` keeps it in memory."""
+
+    def __init__(self, path: Path | None):
+        self.path, self.data = path, {}
+        if path is not None and path.exists():
+            for line in path.read_text().splitlines():
+                if line.strip():
+                    rec = json.loads(line)
+                    self.data[rec["key"]] = rec["value"]
+
+    def get(self, key):
+        return self.data.get(key)
+
+    def put(self, key, value):
+        self.data[key] = value
+        if self.path is not None:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a") as f:
+                f.write(json.dumps({"key": key, "value": value}) + "\n")
+
+
+def _bisection_steps(evaluate, lo, hi, target, tol, max_steps):
+    """Bisection of an increasing function on [lo, hi]: evaluate(mid) -> (mean, record); stops when
+    |mean - target| <= tol. Returns (placed, accepted record, log)."""
+    log = []
+    for step in range(1, max_steps + 1):
+        mid = (lo + hi) / 2
+        mean, rec = evaluate(mid)
+        rec = {"step": step, "lambda2": mid, "mean": mean, **rec}
+        log.append(rec)
+        if abs(mean - target) <= tol:
+            return True, rec, log
+        lo, hi = (mid, hi) if mean < target else (lo, mid)
+    return False, None, log
+
+
+# --- fixed search, Stage A (tune) ------------------------------------------------------------------------------
 
 def lambda2_max(base: Base, sc: Scenario, tol=LAMBDA2_TOL) -> float:
     """Largest unseen share lambda^2 for which sigma = 0 still gives image-only AUROC >= the scenario level."""
@@ -316,70 +390,74 @@ def tune_sigma(base: Base, sc: Scenario, lambda2: float, tol=SIGMA_TOL) -> float
     return (lo + hi) / 2
 
 
-class Tuner:
-    """Fixed search for one scenario: lambda bisection per tau on the frozen tau grid, M2/M3 selection."""
-
-    def __init__(self, sc: Scenario, tuning_base: Base, n_draws=TUNING_DRAWS):
-        self.sc, self.base, self.n_draws, self.i = sc, tuning_base, n_draws, 0
-        self.beta0 = beta0_for(sc)
-        self.lambda2_max = lambda2_max(tuning_base, sc)
-
-    def draws(self, p: Params, n=None) -> np.ndarray:
-        """Population delta of n fresh tuning-stream training draws (seed counter keeps counting)."""
-        pop = population(self.base, self.sc, p)
-        out = []
-        for _ in range(n or self.n_draws):
-            rng = np.random.default_rng(TUNING_SEED + TUNING_STRIDE * self.sc.index + self.i)
-            self.i += 1
-            out.append(pop.delta(one_fit(self.sc, p, rng), "fusion"))
-        return np.array(out)
-
-    def tune_lambda(self, tau: float) -> dict:
-        """Bisect lambda^2 on [0, lambda2_max] until the tuning-stream mean delta is within MEAN_TOL of the target
-        centre, for at most MAX_STEPS steps; otherwise the target is not reachable at this tau."""
-        target, lo, hi, log = self.sc.target(), 0.0, self.lambda2_max, []
-        for step in range(1, MAX_STEPS + 1):
-            mid = (lo + hi) / 2
-            sigma = tune_sigma(self.base, self.sc, mid)
-            d = self.draws(Params(mid, sigma, tau, self.beta0))
-            log.append({"lambda2": mid, "sigma": sigma, "mean": float(d.mean()), "sd": float(d.std(ddof=1))})
-            if abs(d.mean() - target) <= MEAN_TOL:
-                return {"tau": tau, "reachable": True, "lambda2": mid, "sigma": sigma, "mean": float(d.mean()),
-                        "sd": float(d.std(ddof=1)), "steps": step, "log": log}
-            lo, hi = (mid, hi) if d.mean() < target else (lo, mid)
-        return {"tau": tau, "reachable": False, "steps": MAX_STEPS, "log": log}
-
-    def search(self) -> dict:
-        grid = [self.tune_lambda(tau) for tau in self.sc.taus]
-        adm = [g for g in grid if g["reachable"]]
-        if self.sc.instability == "m3":
-            target = DESIGNS[self.sc.design]["sd_target"]
-            order = sorted([g for g in adm if g["sd"] >= target], key=lambda g: g["tau"]) + \
-                sorted([g for g in adm if g["sd"] < target], key=lambda g: -g["tau"])
-        else:  # m2: largest admissible tau first; none: tau = 0 only
-            order = sorted(adm, key=lambda g: -g["tau"])
-        sel = order[0] if order else None
-        return {"scenario": self.sc.index, "design": self.sc.design, "target_centre": self.sc.target(),
-                "lambda2_max": self.lambda2_max, "beta0": self.beta0, "reachable": sel is not None,
-                "candidates": [g["tau"] for g in order],
-                "selected": None if sel is None else {k: sel[k] for k in ("tau", "lambda2", "sigma", "mean", "sd", "steps")},
-                "image_auroc_tuning_population": None if sel is None else
-                auroc(*latents_x(self.base, self.sc, sel["lambda2"], sel["sigma"])),
-                "grid": {str(g["tau"]): g for g in grid}, "n_tuning_draws": self.i}
+def candidate_order(sc: Scenario, grid: dict) -> list[float]:
+    """Selection rules on Stage-A results; the remaining admissible tau follow in the same order."""
+    adm = [g for g in grid.values() if g["admissible"]]
+    if sc.instability == "m3":
+        target = DESIGNS[sc.design]["sd_target"]
+        order = sorted([g for g in adm if g["sd"] >= target], key=lambda g: g["tau"]) + \
+            sorted([g for g in adm if g["sd"] < target], key=lambda g: -g["tau"])
+    else:
+        order = sorted(adm, key=lambda g: -g["tau"])
+    return [g["tau"] for g in order]
 
 
-def latents_x(base, sc, lambda2, sigma):
-    w, y = latents(base, sc, lambda2)
-    return w + sigma * base.eps, y
+def stage_a(sc: Scenario, base: Base, store: Store, draws=None) -> dict:
+    """Screen every tau on the grid: bisect lambda^2 on [0, lambda2_max] with the same 400 CRN draws per step until
+    the tuning mean is within STAGE_A_TOL of the target centre (at most 20 steps). Each step is one stored unit."""
+    beta0, l2max, target = beta0_for(sc), lambda2_max(base, sc), sc.target()
+    draws = draws or (lambda p: tuning_deltas(sc, p, population(base, sc, p), STAGE_A_SEED + SCENARIO_STRIDE * sc.index, STAGE_A_DRAWS))
+    grid = {}
+    for tau in sc.taus:
+        def evaluate(l2):
+            key, sigma = f"A|{tau}|{l2!r}", tune_sigma(base, sc, l2)
+            vals = store.get(key)
+            if vals is None:
+                vals = draws(Params(l2, sigma, tau, beta0))
+                store.put(key, vals)
+            v = np.array(vals)
+            return float(v.mean()), {"sigma": sigma, "sd": float(v.std(ddof=1)), "n": len(v)}
+        ok, rec, log = _bisection_steps(evaluate, 0.0, l2max, target, STAGE_A_TOL, STAGE_A_STEPS)
+        grid[str(tau)] = {"tau": tau, "admissible": ok, "steps": len(log), "log": log,
+                          **({k: rec[k] for k in ("lambda2", "sigma", "mean", "sd")} if ok else {})}
+    return {"scenario": sc.index, "design": sc.design, "target_centre": target, "lambda2_max": l2max, "beta0": beta0,
+            "grid": grid, "candidates": candidate_order(sc, grid),
+            "n_stage_a_draws": STAGE_A_DRAWS * sum(g["steps"] for g in grid.values())}
 
 
-def params_of(entry: dict, attempt=0) -> Params:
-    """Candidate `attempt` (0 = selected, 1 = the one permitted retune) of a params.json entry."""
-    g = entry["grid"][str(entry["candidates"][attempt])]
-    return Params(g["lambda2"], g["sigma"], g["tau"], entry["beta0"])
+# --- Stage B placement and truth confirmation (truth) -----------------------------------------------------------
+
+def stage_b_draws(sd_a: float) -> int | None:
+    """n_B = max(400, ceil((SD_A / 0.00015)^2)); None when it would exceed the 40,000 cap (not placeable)."""
+    n = max(STAGE_B_MIN, math.ceil((sd_a / STAGE_B_SE_TARGET) ** 2))
+    return n if n <= STAGE_B_CAP else None
 
 
-# --- truth on independent reference populations ----------------------------------------------------------------
+def stage_b(sc: Scenario, base: Base, cand: dict, k: int, l2max: float, beta0, store: Store, many) -> dict:
+    """Place candidate k: bisect lambda^2 with n_B draws (CRN) until the mean is within STAGE_B_TOL of the centre,
+    at most 16 steps. `many(params, specs)` evaluates [(seed0, n), ...] chunks and returns their value lists."""
+    n_b = stage_b_draws(cand["sd"])
+    if n_b is None:
+        return {"placeable": False, "reason": f"n_B over the cap {STAGE_B_CAP} (SD_A {cand['sd']:.4f})", "n_b": None}
+
+    def evaluate(l2):
+        p = Params(l2, tune_sigma(base, sc, l2), cand["tau"], beta0)
+        keys = [f"B|{k}|{l2!r}|{c}" for c in range(math.ceil(n_b / CHUNK))]
+        specs = [(STAGE_B_SEED + SCENARIO_STRIDE * sc.index + c * CHUNK, min(CHUNK, n_b - c * CHUNK)) for c in range(len(keys))]
+        todo = [i for i, key in enumerate(keys) if store.get(key) is None]
+        for i, vals in zip(todo, many(p, [specs[i] for i in todo])):
+            store.put(keys[i], vals)
+        v = np.concatenate([np.array(store.get(key)) for key in keys])
+        return float(v.mean()), {"sigma": p.sigma, "sd": float(v.std(ddof=1)), "se": float(v.std(ddof=1) / np.sqrt(len(v))), "n": len(v)}
+    ok, rec, log = _bisection_steps(evaluate, 0.0, l2max, sc.target(), STAGE_B_TOL, STAGE_B_STEPS)
+    out = {"placeable": ok, "n_b": n_b, "steps": len(log), "log": log}
+    if ok:
+        out.update({x: rec[x] for x in ("lambda2", "sigma", "mean", "sd", "se")})
+        out["sd_minus_stage_a"] = rec["sd"] - cand["sd"]
+    else:
+        out["reason"] = f"{STAGE_B_STEPS} Stage-B steps did not reach the tolerance {STAGE_B_TOL}"
+    return out
+
 
 def truth_criteria(sc: Scenario, t_hat: float, se: float, delta=DELTA) -> dict:
     """Bound-based truth criteria of section 7 with t(0.975, 9)."""
@@ -404,41 +482,109 @@ def combine(draws: list[list[float]]) -> dict:
             "per_fit_sd": float(np.sqrt(np.mean([np.var(d, ddof=1) for d in draws])))}
 
 
-def _ref_base(r, attempt):
-    return draw_base(np.random.default_rng((RETUNE_REF_SEED if attempt else REF_SEED) + r), POP_PATIENTS)
-
-
-def estimate_truth(sc: Scenario, p: Params, attempt=0, delta=DELTA, block=TRUTH_BLOCK, max_per_pop=TRUTH_MAX_PER_POP,
-                   se_cap=TRUTH_SE_CAP, n_ref=N_REF) -> dict:
-    """Blocks of `block` draws per reference population until the combined SE <= se_cap (max `max_per_pop` each).
-    Populations are regenerated from their seeds per block (one in memory at a time)."""
-    draw_seed = RETUNE_DRAW_SEED if attempt else DRAW_SEED
-    draws = [[] for _ in range(n_ref)]
-    j0 = 0
+def estimate_truth(sc: Scenario, p: Params, attempt: int, store: Store, blocks, delta=DELTA, block=TRUTH_BLOCK,
+                   max_per_pop=TRUTH_MAX_PER_POP, se_cap=TRUTH_SE_CAP, n_ref=N_REF) -> dict:
+    """Blocks of `block` draws per reference population until the fusion arm's combined SE <= se_cap (at most
+    `max_per_pop` per population). `blocks(params, attempt, [(r, j0, j1), ...])` returns per-population lists of
+    [fusion, late] deltas. Each block is one stored unit. The late-like arm gets its own truth estimate."""
+    draws = {"fusion": [[] for _ in range(n_ref)], "late": [[] for _ in range(n_ref)]}
+    j0, n_blocks = 0, 0
     while j0 < max_per_pop:
         j1 = min(j0 + block, max_per_pop)
+        key = f"T|{attempt}|{n_blocks}"
+        vals = store.get(key)
+        if vals is None:
+            vals = blocks(p, attempt, [(r, j0, j1) for r in range(n_ref)])
+            store.put(key, vals)
         for r in range(n_ref):
-            pop = population(_ref_base(r, attempt), sc, p)
-            for j in range(j0, j1):
-                draws[r].append(pop.delta(one_fit(sc, p, np.random.default_rng(draw_seed + 10 * j + r)), "fusion"))
-        j0 = j1
-        if combine(draws)["combined_se"] <= se_cap:
+            for f, l in vals[r]:
+                draws["fusion"][r].append(f)
+                draws["late"][r].append(l)
+        j0, n_blocks = j1, n_blocks + 1
+        if combine(draws["fusion"])["combined_se"] <= se_cap:
             break
-    out = combine(draws)
-    out["se_cap_reached"] = out["combined_se"] <= se_cap
-    out["criteria"] = truth_criteria(sc, out["T_hat"], out["combined_se"], delta)
-    out["attempt"], out["params"] = attempt, asdict(p)
+    out = {"arms": {arm: combine(draws[arm]) for arm in draws}, "attempt": attempt, "params": asdict(p),
+           "reference_population_seeds": [REF_SEEDS[attempt] + r for r in range(n_ref)]}
+    out["se_cap_reached"] = out["arms"]["fusion"]["combined_se"] <= se_cap
+    out["criteria"] = truth_criteria(sc, out["arms"]["fusion"]["T_hat"], out["arms"]["fusion"]["combined_se"], delta)
     return out
 
 
-def structure_record(sc: Scenario, p: Params, attempt=0) -> dict:
-    """M4: within-patient label correlation, class support per test fold, score correlations within classes."""
-    base = _ref_base(0, attempt)
+def confirm_scenario(sc: Scenario, a: dict, base: Base, store: Store, many, blocks, log=lambda *x: None) -> dict:
+    """Stage B + truth confirmation over the candidate order with the cumulative counters of SAP v1.3: a not-placeable
+    candidate does not use the retune (3 of them end the search); a second truth failure, an SE cap not reached at the
+    full budget, or an exhausted candidate list make the scenario inconclusive."""
+    d = DESIGNS[sc.design]
+    out = {"scenario": sc.index, "design": sc.design, "candidates": [], "counters": {"not_placeable": 0, "truth_failures": 0}}
+    attempt, final = 0, None
+    for k, tau in enumerate(a["candidates"]):
+        cand = a["grid"][str(tau)]
+        rec = {"k": k, "tau": tau, "stage_a": {x: cand[x] for x in ("lambda2", "sigma", "mean", "sd")}}
+        rec["stage_b"] = stage_b(sc, base, cand, k, a["lambda2_max"], a["beta0"], store, many)
+        if not rec["stage_b"]["placeable"]:
+            out["counters"]["not_placeable"] += 1
+            rec["outcome"] = "not_placeable"
+            out["candidates"].append(rec)
+            log(f"scenario {sc.index}: candidate {k} tau {tau} not placeable: {rec['stage_b']['reason']}")
+            if out["counters"]["not_placeable"] >= MAX_NOT_PLACEABLE:
+                final = ("inconclusive", [f"{MAX_NOT_PLACEABLE} not-placeable candidates"], None)
+                break
+            continue
+        p = Params(rec["stage_b"]["lambda2"], rec["stage_b"]["sigma"], tau, a["beta0"])
+        rec["truth"] = t = estimate_truth(sc, p, attempt, store, blocks)
+        f = t["arms"]["fusion"]
+        log(f"scenario {sc.index}: candidate {k} tau {tau} placed (n_B {rec['stage_b']['n_b']}, {rec['stage_b']['steps']} steps); "
+            f"truth attempt {attempt}: T={f['T_hat']:.5f} SE={f['combined_se']:.5f} n={f['n_draws_total']} criteria={t['criteria']}")
+        if not t["se_cap_reached"]:
+            rec["outcome"] = "se_cap_not_reached"
+            out["candidates"].append(rec)
+            final = ("inconclusive", [f"combined SE {f['combined_se']:.5f} above the cap {TRUTH_SE_CAP} at the full truth budget"], None)
+            break
+        if t["criteria"]["met"]:
+            rec["outcome"] = "pass"
+            out["candidates"].append(rec)
+            reasons = []
+            if sc.instability == "m3" and f["per_fit_sd"] < d["sd_floor"]:
+                reasons.append(f"truth-stream per-fit SD {f['per_fit_sd']:.4f} below the run-matched phase-1 SD {d['sd_floor']}")
+            final = ("pass" if not reasons else "inconclusive", reasons, (k, attempt, p, f["per_fit_sd"]))
+            break
+        rec["outcome"] = "truth_fail"
+        out["candidates"].append(rec)
+        out["counters"]["truth_failures"] += 1
+        attempt += 1
+        if out["counters"]["truth_failures"] >= MAX_TRUTH_FAILURES:
+            final = ("inconclusive", ["second truth failure"], None)
+            break
+    if final is None:
+        final = ("inconclusive", ["no admissible candidate" if not a["candidates"] else "no further candidate after a truth failure"], None)
+    status, reasons, active = final
+    out["final"] = {"status": status, "reasons": reasons, "truth_attempts": attempt + (1 if active else 0),
+                    "active_candidate": None if active is None else active[0], "active_attempt": None if active is None else active[1],
+                    "active": None if active is None else asdict(active[2])}
+    if sc.instability == "m3" and active is not None:
+        sd = active[3]
+        out["final"]["label"] = f"instability, SD {sd:.4f}" + ("" if sd >= d["sd_target"] else f" (target {d['sd_target']} not reached)")
+    return out
+
+
+def active_params(entry: dict) -> tuple[Params, int] | None:
+    """The one confirmed candidate of a truth.json entry and the truth attempt that confirmed it; None if the scenario
+    has no confirmed truth (then nothing downstream may use it)."""
+    f = entry.get("final") or {}
+    if f.get("status") != "pass" or f.get("active") is None:
+        return None
+    return Params(**f["active"]), f["active_attempt"]
+
+
+def structure_record(sc: Scenario, p: Params, attempt: int) -> dict:
+    """M4: within-patient label correlation, class support per test fold, score correlations within classes
+    (reference population 0 of the confirming attempt and the cohort of truth draw j = 0, r = 0)."""
+    base = ref_base(0, attempt)
     pop = population(base, sc, p)
     two = np.flatnonzero(np.bincount(base.patient) == 2)
     first = np.searchsorted(base.patient, two)
     label_corr = float(np.corrcoef(pop.cohort.y[first], pop.cohort.y[first + 1])[0, 1])
-    rng = np.random.default_rng((RETUNE_DRAW_SEED if attempt else DRAW_SEED))  # cohort and fit of draw j = 0, r = 0
+    rng = np.random.default_rng(DRAW_SEEDS[attempt])
     r_data, r_part, r_fit = rng.spawn(3)
     d = DESIGNS[sc.design]
     c = realise(draw_base(r_data, d["n_patients"]), sc, p)
@@ -456,33 +602,11 @@ def structure_record(sc: Scenario, p: Params, attempt=0) -> dict:
             "reference_population_image_auroc": pop.auroc_x, "reference_population_prevalence": float(pop.cohort.y.mean())}
 
 
-def label_truth(sc: Scenario, entry: dict, truth: dict) -> dict:
-    """Pass / inconclusive with reasons for one scenario, from its truth attempts so far."""
-    d = DESIGNS[sc.design]
-    attempts = truth["attempts"]
-    last = attempts[str(max(int(k) for k in attempts))]
-    reasons = []
-    if not last["se_cap_reached"]:
-        reasons.append(f"combined SE {last['combined_se']:.5f} above the cap {TRUTH_SE_CAP} within the frozen budget")
-    if not last["criteria"]["met"]:
-        reasons.append("truth criteria not met")
-    if sc.instability == "m3" and last["per_fit_sd"] < d["sd_floor"]:
-        reasons.append(f"truth-stream per-fit SD {last['per_fit_sd']:.4f} below the run-matched phase-1 SD {d['sd_floor']}")
-    ok = not reasons
-    out = {"status": "pass" if ok else ("inconclusive" if (len(attempts) > 1 or len(entry["candidates"]) < 2) else "retune"),
-           "reasons": reasons, "attempts_used": len(attempts)}
-    if sc.instability == "m3":
-        out["label"] = f"instability, SD {last['per_fit_sd']:.4f}" + ("" if last["per_fit_sd"] >= d["sd_target"] else
-                                                                     f" (target {d['sd_target']} not reached)")
-    return out
-
-
-# --- one validation replication ---------------------------------------------------------------------------------
+# --- one validation replication and the gate -------------------------------------------------------------------
 
 def replicate(sc: Scenario, p: Params, pop: Population, seed: int, delta=DELTA, n_boot=N_BOOT) -> dict:
     """One validation replication: cohort, J fits, intervals (a) and (b) for the fusion (gated) and late-like arms,
     the decision outcomes and the conditional truth (mean population delta of the J fits on reference population 0)."""
-    t0, c0 = time.perf_counter(), time.process_time()
     r_data, r_part, r_fit, r_boot = np.random.default_rng(seed).spawn(4)
     d = DESIGNS[sc.design]
     c = realise(draw_base(r_data, d["n_patients"]), sc, p)
@@ -507,14 +631,16 @@ def replicate(sc: Scenario, p: Params, pop: Population, seed: int, delta=DELTA, 
             "gain_shown": a.lower >= delta and b.lower >= delta,
             "higher": a.lower > 0 and b.lower > 0, "lower": a.upper < 0 and b.upper < 0,
             "conditional_truth": float(np.mean(pop_delta[arm])), "fit_sd": float(np.std(pop_delta[arm], ddof=1))}
-    out["wall_s"], out["cpu_s"] = time.perf_counter() - t0, time.process_time() - c0
     return out
 
 
-def summarise(sc: Scenario, reps: list[dict], truth: float | None, delta=DELTA) -> dict:
-    """Gate count and the reported-not-gated rates of section 7 for one scenario."""
+def summarise(sc: Scenario, reps: list[dict], truth: dict | None, confirmed: bool, gate_eligible=True, delta=DELTA) -> dict:
+    """Exclusion count, Clopper-Pearson bound and the reported-not-gated rates for one scenario. `truth` maps each arm
+    to its own unconditional truth (None when the scenario has no confirmed truth). A scenario passes only when it is
+    gated, its truth is confirmed, it has the frozen 1,000 replications and the bound is <= 0.025; benchmark
+    summaries (gate_eligible=False) never carry a pass."""
     n = len(reps)
-    out = {"scenario": sc.index, "design": sc.design, "gated": sc.gated, "n_replications": n, "arms": {}}
+    out = {"scenario": sc.index, "design": sc.design, "gated": sc.gated, "n_replications": n, "truth_confirmed": confirmed, "arms": {}}
     for arm in ("fusion", "late"):
         r = [x["arms"][arm] for x in reps]
         a_lo, a_hi = np.array([x["a"] for x in r]).T
@@ -531,30 +657,73 @@ def summarise(sc: Scenario, reps: list[dict], truth: float | None, delta=DELTA) 
              "mean_fit_sd": float(np.mean([x["fit_sd"] for x in r])),
              "mean_skipped_resamples": float(np.mean([x["n_skipped"] for x in r])),
              "n_flagged": int(sum(x["flagged"] for x in r))}
-        if truth is not None:
-            s["b_upper_tail_error_vs_unconditional"] = float(np.mean(b_hi < truth))
-            s["b_coverage_vs_unconditional"] = float(np.mean((b_lo <= truth) & (truth <= b_hi)))
+        t = (truth or {}).get(arm)
+        if t is None:
+            s["unconditional_truth"] = s["b_upper_tail_error_vs_unconditional"] = s["b_coverage_vs_unconditional"] = "unavailable"
+        else:
+            s["unconditional_truth"] = t
+            s["b_upper_tail_error_vs_unconditional"] = float(np.mean(b_hi < t))
+            s["b_coverage_vs_unconditional"] = float(np.mean((b_lo <= t) & (t <= b_hi)))
         out["arms"][arm] = s
-    g = out["arms"]["fusion"]
-    out["gate_pass"] = bool(sc.gated and n == 1000 and g["clopper_pearson_upper"] <= 0.025)
+    if gate_eligible:
+        g = out["arms"]["fusion"]
+        out["scenario_pass"] = bool(sc.gated and confirmed and n == N_REPLICATIONS and g["clopper_pearson_upper"] <= 0.025)
+    else:
+        out["gate_evidence"] = False
     return out
+
+
+def gate_overall(summaries: dict[int, dict | None], truth: dict) -> dict:
+    """Overall S1 result over all gated scenarios: inconclusive if any gated scenario lacks confirmed truth, else fail
+    if any confirmed gated scenario with 1,000 replications has a bound above 0.025, else incomplete if any gated
+    scenario lacks its 1,000 replications, else pass."""
+    per = {}
+    for s in GATED:
+        confirmed = active_params(truth.get(str(s), {})) is not None
+        sm = summaries.get(s)
+        if not confirmed:
+            per[s] = "inconclusive"
+        elif sm is None or sm["n_replications"] != N_REPLICATIONS:
+            per[s] = "incomplete"
+        else:
+            per[s] = "pass" if sm["arms"]["fusion"]["clopper_pearson_upper"] <= 0.025 else "fail"
+    states = set(per.values())
+    status = "inconclusive" if "inconclusive" in states else "fail" if "fail" in states else "incomplete" if "incomplete" in states else "pass"
+    return {"status": status, "gated_scenarios": {str(s): per[s] for s in GATED}, "n_gated": len(GATED), "replications_required": N_REPLICATIONS}
+
+
+def truth_by_arm(entry: dict) -> dict | None:
+    """Each arm's unconditional truth from the confirmed attempt of a truth.json entry."""
+    act = active_params(entry)
+    if act is None:
+        return None
+    t = entry["candidates"][entry["final"]["active_candidate"]]["truth"]["arms"]
+    return {arm: t[arm]["T_hat"] for arm in t}
 
 
 # --- parallel driver -------------------------------------------------------------------------------------------
 
-_W = {}  # per-worker state: reference population 0 for the conditional truth of replications
+_W = {}  # per-worker caches
 
 
 def _init():
     threadpool_limits(1)
-    _W["pop"] = {}
+    _W.clear()
 
 
-def _pop(sc: Scenario, p: Params) -> Population:
-    key = (sc.index, p.lambda2, p.sigma, p.tau)
-    if key not in _W["pop"]:
-        _W["pop"] = {key: population(_ref_base(0, 0), sc, p)}  # one cached population per worker
-    return _W["pop"][key]
+def _cached(kind, key, make):
+    if _W.get(kind, (None,))[0] != key:  # one cached object per kind per worker
+        _W[kind] = (key, make())
+    return _W[kind][1]
+
+
+def _tuning_pop(sc: Scenario, p: Params) -> Population:
+    base = _cached("tuning_base", TUNING_POP_SEED, tuning_base)
+    return _cached("tuning_pop", (sc.index, p.lambda2, p.sigma, p.tau), lambda: population(base, sc, p))
+
+
+def _ref_pop(sc: Scenario, p: Params, r: int, attempt: int) -> Population:
+    return _cached("ref_pop", (sc.index, p.lambda2, p.sigma, p.tau, r, attempt), lambda: population(ref_base(r, attempt), sc, p))
 
 
 def _timed(fn, *args):
@@ -563,24 +732,30 @@ def _timed(fn, *args):
     return out, {"wall_s": time.perf_counter() - t0, "cpu_s": time.process_time() - c0}
 
 
-def _tune_job(index):
-    tuner = Tuner(SCENARIOS[index], draw_base(np.random.default_rng(TUNING_POP_SEED), POP_PATIENTS))
-    out, timing = _timed(tuner.search)
+def _tune_job(index, out_dir):
+    sc = SCENARIOS[index]
+    out, timing = _timed(stage_a, sc, tuning_base(), Store(Path(out_dir) / "progress" / f"tune_{index:02d}.jsonl"))
     return index, out, timing
 
 
-def _truth_job(index, entry, attempt):
-    sc = SCENARIOS[index]
-    p = params_of(entry, attempt)
-    out, timing = _timed(estimate_truth, sc, p, attempt)
-    out["m4"] = structure_record(sc, p, attempt)
-    return index, out, timing
+def _chunk_job(index, params, seed0, n):
+    sc, p = SCENARIOS[index], Params(**params)
+    return _timed(tuning_deltas, sc, p, _tuning_pop(sc, p), seed0, n)
 
 
-def _rep_job(index, entry, i):
-    sc = SCENARIOS[index]
-    p = params_of(entry)
-    return index, replicate(sc, p, _pop(sc, p), VALIDATION_SEED * index + i)
+def _block_job(index, params, attempt, r, j0, j1):
+    sc, p = SCENARIOS[index], Params(**params)
+    return _timed(truth_deltas, sc, p, _ref_pop(sc, p, r, attempt), attempt, r, j0, j1)
+
+
+def _rep_job(index, params, attempt, i, rep_fn=None):
+    """Validation replication i of scenario `index`: the seed is 100,000 * index + i whatever process runs it."""
+    sc, p = SCENARIOS[index], Params(**params)
+    seed = VALIDATION_SEED * index + i
+    if rep_fn is not None:
+        return index, rep_fn(sc, p, seed)
+    out, timing = _timed(replicate, sc, p, _ref_pop(sc, p, 0, attempt), seed)
+    return index, {**out, "timing": timing}
 
 
 def _pool(workers):
@@ -606,94 +781,149 @@ def _record_timing(out_dir: Path, kind: str, index, timing):
     _dump(out_dir / "timing.json", t)
 
 
+def _progress_dir(out_dir: Path) -> Path:
+    d = out_dir / "progress"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / ".gitignore").write_text("*\n!.gitignore\n")
+    return d
+
+
 def cmd_tune(args):
+    _progress_dir(args.out)
     out = _load(args.out / "params.json")
     with _pool(args.workers) as ex:
-        for index, p, timing in ex.map(_tune_job, _scenarios(args.scenarios)):
-            out[str(index)] = p
-            _record_timing(args.out, "tune", index, timing)
-            print(f"scenario {index}: reachable={p['reachable']} selected={p['selected']} lambda2_max={p['lambda2_max']:.4f} "
-                  f"draws={p['n_tuning_draws']} cpu={timing['cpu_s']:.0f}s", flush=True)
+        idx = _scenarios(args.scenarios)
+        for index, a, timing in ex.map(_tune_job, idx, [str(args.out)] * len(idx)):
+            out[str(index)] = a
+            _record_timing(args.out, "tune_stage_a", index, timing)
+            adm = [g["tau"] for g in a["grid"].values() if g["admissible"]]
+            print(f"scenario {index}: admissible tau {adm}, candidates {a['candidates']}, lambda2_max {a['lambda2_max']:.4f}, "
+                  f"Stage-A draws {a['n_stage_a_draws']}, cpu {timing['cpu_s']:.0f}s", flush=True)
             _dump(args.out / "params.json", out)
 
 
 def cmd_truth(args):
+    progress = _progress_dir(args.out)
     params, out = _load(args.out / "params.json"), _load(args.out / "truth.json")
-    idx = [i for i in _scenarios(args.scenarios) if params[str(i)]["reachable"]]
-    for i in _scenarios(args.scenarios):
-        if not params[str(i)]["reachable"]:
-            out[str(i)] = {"attempts": {}, "final": {"status": "inconclusive", "reasons": ["target not reachable at any tau"]}}
+    base = tuning_base()
     with _pool(args.workers) as ex:
-        for index, t, timing in ex.map(_truth_job, idx, [params[str(i)] for i in idx], [args.attempt] * len(idx)):
-            entry = out.setdefault(str(index), {"attempts": {}})
-            entry["attempts"][str(args.attempt)] = t
-            entry["final"] = label_truth(SCENARIOS[index], params[str(index)], entry)
-            _record_timing(args.out, f"truth_attempt_{args.attempt}", index, timing)
-            print(f"scenario {index}: T={t['T_hat']:.5f} SE={t['combined_se']:.5f} (train {t['training_draw_se']:.5f}, "
-                  f"pop {t['reference_population_se']:.5f}) n={t['n_draws_total']} criteria={t['criteria']} "
-                  f"-> {entry['final']['status']} cpu={timing['cpu_s']:.0f}s", flush=True)
+        for index in _scenarios(args.scenarios):
+            sc, a = SCENARIOS[index], params[str(index)]
+            cpu = {"cpu_s": 0.0}
+
+            def collect(results):
+                vals = []
+                for v, t in results:
+                    cpu["cpu_s"] += t["cpu_s"]
+                    vals.append(v)
+                return vals
+
+            def many(p, specs):
+                return collect(ex.map(_chunk_job, [index] * len(specs), [asdict(p)] * len(specs), *zip(*specs)))
+
+            def blocks(p, attempt, specs):
+                return collect(ex.map(_block_job, [index] * len(specs), [asdict(p)] * len(specs), [attempt] * len(specs), *zip(*specs)))
+            t0 = time.perf_counter()
+            entry = confirm_scenario(sc, a, base, Store(progress / f"truth_{index:02d}.jsonl"), many, blocks, print)
+            act = active_params(entry)
+            last = [c for c in entry["candidates"] if c["stage_b"]["placeable"]]
+            if act is not None:
+                entry["m4"] = structure_record(sc, act[0], act[1])
+            elif last:
+                entry["m4"] = structure_record(sc, Params(**last[-1]["truth"]["params"]), last[-1]["truth"]["attempt"])
+            out[str(index)] = entry
+            _record_timing(args.out, "truth_stage_b_and_confirmation", index, {"wall_s": time.perf_counter() - t0, "worker_cpu_s": cpu["cpu_s"]})
+            print(f"scenario {index}: {entry['final']}", flush=True)
             _dump(args.out / "truth.json", out)
 
 
-def _run(ex, params, indices, reps):
-    jobs = [(i, params[str(i)], r) for i in indices for r in reps]
-    results = {i: [] for i in indices}
-    for index, rep in ex.map(_rep_job, *zip(*jobs), chunksize=1):
-        results[index].append(rep)
-    return results
+def _run(ex, truth, index, reps, store: Store | None = None, rep_fn=None) -> list[dict]:
+    """Replications `reps` of scenario `index` with its confirmed candidate; completed replications in `store` are
+    reused. Results are returned in replication order whatever the worker schedule."""
+    act = active_params(truth[str(index)])
+    if act is None:
+        raise ValueError(f"scenario {index} has no confirmed truth; it cannot be validated")
+    p, attempt = act
+    done = {} if store is None else {int(k.split("|")[1]): v for k, v in store.data.items() if k.startswith("R|")}
+    todo = [i for i in reps if i not in done]
+    results = dict(done)
+    for _, rep in ex.map(_rep_job, [index] * len(todo), [asdict(p)] * len(todo), [attempt] * len(todo), todo, [rep_fn] * len(todo), chunksize=1):
+        i = rep["seed"] - VALIDATION_SEED * index
+        results[i] = rep
+        if store is not None:
+            store.put(f"R|{i}", rep)
+    return [results[i] for i in reps]
+
+
+def _strip_timing(rep: dict) -> dict:
+    return {k: v for k, v in rep.items() if k != "timing"}
 
 
 def cmd_benchmark(args):
-    params, truth, timing = _load(args.out / "params.json"), _load(args.out / "truth.json"), _load(args.out / "timing.json")
-    idx = _scenarios(args.scenarios)
+    truth = _load(args.out / "truth.json")
+    idx = [i for i in _scenarios(args.scenarios) if active_params(truth.get(str(i), {})) is not None]
+    skipped = [i for i in _scenarios(args.scenarios) if i not in idx]
     reps = range(1, args.reps + 1)
+    out = {"note": "Benchmark replications with the confirmed candidate; timing in timing.json. NOT gate evidence.",
+           "n_replications_per_scenario": args.reps, "n_bootstrap": N_BOOT, "scenarios": {}, "skipped_unconfirmed": skipped}
+    timing = {"machine": {"platform": platform.platform(), "processor": platform.processor(), "cpu_count_logical": os.cpu_count(),
+                          "workers": args.workers or os.cpu_count()}, "scenarios": {}}
     t0, c0 = time.perf_counter(), time.process_time()
-    population(_ref_base(0, 0), SCENARIOS[idx[0]], params_of(params[str(idx[0])]))
-    pop_time = {"wall_s": time.perf_counter() - t0, "cpu_s": time.process_time() - c0,
-                "memory_mb_estimate": 3 * POP_PATIENTS * (1 + P_TWO_IMAGES) * (1 + N_META) * 8 / 1e6}
-    out = {"machine": {"platform": platform.platform(), "processor": platform.processor(), "cpu_count_logical": os.cpu_count(),
-                       "workers": args.workers or os.cpu_count()}, "n_replications_per_scenario": args.reps,
-           "n_bootstrap": N_BOOT, "reference_population_generation": pop_time, "scenarios": {}, "timing": {}}
+    if idx:
+        p, attempt = active_params(truth[str(idx[0])])
+        population(ref_base(0, attempt), SCENARIOS[idx[0]], p)
+    timing["reference_population_generation"] = {"wall_s": time.perf_counter() - t0, "cpu_s": time.process_time() - c0,
+                                                 "memory_mb_estimate": 3 * POP_PATIENTS * (1 + P_TWO_IMAGES) * (1 + N_META) * 8 / 1e6}
     total = 0.0
     with _pool(args.workers) as ex:
         for index in idx:
             t0 = time.perf_counter()
-            res = _run(ex, params, [index], reps)[index]
+            res = _run(ex, truth, index, reps)
             wall = time.perf_counter() - t0
-            cpu = float(np.mean([r["cpu_s"] for r in res]))
+            cpu = float(np.mean([r["timing"]["cpu_s"] for r in res]))
             sc = SCENARIOS[index]
             n_design = sum(s.design == sc.design for s in SCENARIOS.values())
-            full = cpu * 1000 * n_design / 3600
+            full = cpu * N_REPLICATIONS * n_design / 3600
             total += full
-            out["timing"][str(index)] = {"wall_s": wall, "cpu_s_per_replication": cpu,
-                                         "cpu_s_per_replication_sd": float(np.std([r["cpu_s"] for r in res], ddof=1)),
-                                         "wall_s_per_replication": float(np.mean([r["wall_s"] for r in res])),
-                                         "extrapolated_cpu_hours_full_design": full}
-            t_est = truth.get(str(index), {}).get("attempts", {})
-            t_hat = t_est[str(max(map(int, t_est)))]["T_hat"] if t_est else None
-            out["scenarios"][str(index)] = {"design": sc.design, "scenarios_in_design": n_design,
-                                            "summary": summarise(sc, res, t_hat),
-                                            "replications": [{k: v for k, v in r.items() if k not in ("wall_s", "cpu_s")} for r in res]}
+            timing["scenarios"][str(index)] = {"wall_s": wall, "cpu_s_per_replication": cpu,
+                                               "cpu_s_per_replication_sd": float(np.std([r["timing"]["cpu_s"] for r in res], ddof=1)),
+                                               "wall_s_per_replication": float(np.mean([r["timing"]["wall_s"] for r in res])),
+                                               "extrapolated_cpu_hours_full_design": full, "scenarios_in_design": n_design}
+            out["scenarios"][str(index)] = {"design": sc.design, "summary": summarise(sc, res, truth_by_arm(truth[str(index)]), True, gate_eligible=False),
+                                            "replications": [_strip_timing(r) for r in res]}
             print(f"scenario {index}: {cpu:.2f} CPU-s per replication, {wall:.1f} s wall for {args.reps}", flush=True)
-    out["timing"]["extrapolated_cpu_hours_full_s1"] = total
-    out["timing"]["note"] = ("18 scenarios x 1,000 replications (16 gated + 2 descriptive); excludes the tuning and truth "
-                             "streams, whose measured times are in timing.json")
-    out["timing"]["tuning_cpu_hours"] = sum(v["cpu_s"] for v in timing.get("tune", {}).values()) / 3600
-    out["timing"]["truth_cpu_hours"] = sum(v["cpu_s"] for k, vs in timing.items() if k.startswith("truth") for v in vs.values()) / 3600
+    timing["extrapolated_cpu_hours_full_s1"] = total
+    timing["note"] = "18 scenarios x 1,000 replications (16 gated + 2 descriptive); excludes the tuning and truth streams"
     _dump(args.out / "benchmark.json", out)
+    _record_timing(args.out, "benchmark", "all", timing)
     print(f"full S1 (18 scenarios x 1,000 replications): about {total:.1f} CPU-hours", flush=True)
 
 
 def cmd_run(args):
-    params, truth = _load(args.out / "params.json"), _load(args.out / "truth.json")
+    progress = _progress_dir(args.out)
+    truth = _load(args.out / "truth.json")
+    summaries = {}
     with _pool(args.workers) as ex:
         for index in _scenarios(args.scenarios):
-            res = _run(ex, params, [index], range(1, args.reps + 1))[index]
-            t_est = truth.get(str(index), {}).get("attempts", {})
-            s = summarise(SCENARIOS[index], res, t_est[str(max(map(int, t_est)))]["T_hat"] if t_est else None)
-            _dump(args.out / "run" / f"scenario_{index:02d}.json", {"summary": s, "replications": res})
+            sc = SCENARIOS[index]
+            if active_params(truth.get(str(index), {})) is None:
+                print(f"scenario {index}: no confirmed truth, not run (inconclusive)", flush=True)
+                continue
+            t0 = time.perf_counter()
+            res = _run(ex, truth, index, range(1, args.reps + 1), Store(progress / f"run_{index:02d}.jsonl"))
+            s = summarise(sc, res, truth_by_arm(truth[str(index)]), True)
+            summaries[index] = s
+            _dump(args.out / "run" / f"scenario_{index:02d}.json", {"summary": s, "replications": [_strip_timing(r) for r in res]})
+            _record_timing(args.out, "run", index, {"wall_s": time.perf_counter() - t0,
+                                                    "cpu_s": float(sum(r.get("timing", {}).get("cpu_s", 0) for r in res))})
             print(f"scenario {index}: x = {s['arms']['fusion']['exclusion_count']} / {len(res)}, "
-                  f"CP upper = {s['arms']['fusion']['clopper_pearson_upper']:.4f}, pass = {s['gate_pass']}", flush=True)
+                  f"CP upper = {s['arms']['fusion']['clopper_pearson_upper']:.4f}, scenario pass = {s['scenario_pass']}", flush=True)
+    for f in (args.out / "run").glob("scenario_*.json"):  # all scenarios run so far, this call or earlier
+        s = _load(f)["summary"]
+        summaries[s["scenario"]] = s
+    gate = gate_overall(summaries, truth)
+    _dump(args.out / "run" / "gate.json", gate)
+    print(f"S1 gate: {gate['status']} ({gate['gated_scenarios']})", flush=True)
 
 
 def main(argv=None):
@@ -701,21 +931,16 @@ def main(argv=None):
     ap.add_argument("--out", type=Path, default=OUT)
     ap.add_argument("--workers", type=int, default=None)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    t = sub.add_parser("tune")
-    t.add_argument("--scenarios", default="all")
-    t.set_defaults(fn=cmd_tune)
-    u = sub.add_parser("truth")
-    u.add_argument("--scenarios", default="all")
-    u.add_argument("--attempt", type=int, default=0, help="0 = selected candidate; 1 = the one permitted retune")
-    u.set_defaults(fn=cmd_truth)
+    for name, fn in (("tune", cmd_tune), ("truth", cmd_truth), ("run", cmd_run)):
+        s = sub.add_parser(name)
+        s.add_argument("--scenarios", default="all")
+        if name == "run":
+            s.add_argument("--reps", type=int, default=N_REPLICATIONS)
+        s.set_defaults(fn=fn)
     b = sub.add_parser("benchmark")
     b.add_argument("--scenarios", default="1,10")
     b.add_argument("--reps", type=int, default=10)
     b.set_defaults(fn=cmd_benchmark)
-    r = sub.add_parser("run")
-    r.add_argument("--scenarios", default="all")
-    r.add_argument("--reps", type=int, default=1000)
-    r.set_defaults(fn=cmd_run)
     args = ap.parse_args(argv)
     threadpool_limits(1)
     args.fn(args)
