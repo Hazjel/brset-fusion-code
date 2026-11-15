@@ -1,6 +1,6 @@
 # Phase-2 protocol and statistical analysis plan (SAP)
 
-Version 1.0, 2026-11-15. Status: **design approved by the PI (step 1, tag `sap-phase2-v1`); final operative version (step 2) pending**. Nothing in phase 2 runs on real data until the PI has approved this file and then signed off its final operative pre-run version (section 10). v0.2 and v0.3 address review rounds 1 and 2 (Reviewer ML and the Citation & Reporting Checker); they are pre-freeze version changes, not deviations.
+Version 1.2, 2026-11-15. Status: **design re-approved by the PI (step 1 again, tag `sap-phase2-v2`); final operative version (step 2) pending**. v1.0 was approved (tag `sap-phase2-v1`), but its S1 generator proved infeasible before any validation replication ran, so S1 was revised in v1.1 and its truth accounting corrected in v1.2 after review (pre-run version changes, section 10 log). The final operative version (step 2) is pending. Nothing in phase 2 runs on real data until the PI has approved this file and then signed off its final operative pre-run version (section 10). v0.2 and v0.3 address review rounds 1 and 2 (Reviewer ML and the Citation & Reporting Checker); they are pre-freeze version changes, not deviations.
 
 Purpose: fix every phase-2 analysis choice before any phase-2 result exists, so that the claims of a TMLR submission rest on pre-specified evidence. TMLR asks for claims supported by accurate, convincing evidence and for some audience interest; novelty is not required ([TMLR acceptance criteria](https://jmlr.org/tmlr/acceptance-criteria.html)).
 
@@ -44,7 +44,7 @@ The arithmetic is pairwise ranking error, not a clinical effect estimate. Feasib
 **Primary hypothesis H1 (one-sided bound on benefit).** For each fusion design *d* ∈ {late, concat, FiLM}, EfficientNet-B0, diabetes cohort, ICDR ≥ 2:
 
 - H0*d*: Δ*d* ≥ +δ. H1*d*: Δ*d* < +δ.
-- **Decision rule (D16):** H1*d* is supported when the upper limit of **both** nominal 95% intervals of section 7 is below +δ: (a) the paired patient bootstrap with fits held fixed and (b) the corrected repeated-CV t-interval. The target false-exclusion rate of this joint rule is 0.025 (one-sided). That rate is not guaranteed by theory; it is supported only by the pre-specified simulation gate S1 (section 7), which bounds it in fixed scenarios. Without a passed S1, no confirmatory phase-2 analysis runs (section 10).
+- **Decision rule (D16):** H1*d* is supported when the upper limit of **both** nominal 95% intervals of section 7 is below +δ: (a) the paired patient bootstrap with fits held fixed and (b) the corrected repeated-CV t-interval. The target false-exclusion rate of this joint rule is 0.025 (one-sided). That rate is not guaranteed by theory. It is supported only by the pre-specified simulation gate S1 (section 7), which bounds, in fixed synthetic surrogate scenarios, a near-boundary exclusion frequency (a conservative diagnostic, not an exact boundary error rate) and the false-exclusion rate just inside H0. Without a passed S1, no confirmatory phase-2 analysis runs (section 10).
 - **Primary claim** only if H1*d* holds for all three designs. This is an intersection-union test: each component at level α gives a global test at level α, so no adjustment is needed ([Berger RL, Technometrics 1982;24(4):295–300](https://doi.org/10.1080/00401706.1982.10487790) [verify: full text not reached (publisher, JSTOR and DTIC refuse automated access); the property is confirmed by secondary sources; someone with library access can clear this]). The global level is only as good as each component's, which S1 checks.
 - **Only H1 carries a confirmatory error claim.** Every other interval, state, attribute and Holm-adjusted statement in this plan is based on nominal, approximate 95% intervals whose error rates are not certified, and is worded as such in the paper.
 
@@ -115,7 +115,7 @@ Missingness for context (all 16,266 rows, `schema_report.json`): `patient_age` 5
 | Item | Locked choice |
 |---|---|
 | Cohort / target | all mBRSET images with a non-missing `final_icdr`; target `final_icdr ≥ 2`; compared with the `diabetes_icdr2` models |
-| Harmonisation | `age` → `patient_age`; `sex` 0 = female, 1 = male → the pipeline's female indicator (BRSET codes 1 = male, 2 = female); `dm_time` (years) → `diabetes_time`; `insulin` 0/1 → `insulin_use` [verify: field names and codes are from the public page; the PI confirms them against the actual file before any evaluation, and a mismatch is fixed and logged before results are seen] |
+| Harmonisation | Label file `mbrset-1.0/labels_mbrset.csv`, 5,164 images. Field names confirmed by the PI's header-only check of the real file (aggregate, 2026-11-15): `patient`, `age`, `sex`, `dm_time`, `insulin`, `file`, `final_quality`, `final_icdr` are present, among 24 columns; the others are never read. Mapping: `patient` → `patient_id`; `file` → image file name; `age` → `patient_age`; `sex` 0 = female, 1 = male → the pipeline's female indicator (BRSET codes 1 = male, 2 = female); `dm_time` (years) → `diabetes_time`; `insulin` 0/1 → `insulin_use` [verify: the value codes (sex 0/1 meaning, insulin coding, `dm_time` units and format) are from the public page; the PI's aggregate value check is pending, and a mismatch is fixed and logged before any mBRSET result is seen] |
 | Missing fields | a field absent or unparseable for an image is set to missing (indicator = 1), as in BRSET |
 | Exclusions | none by quality (`final_quality` unread), consistent with D11; images that cannot be decoded are excluded and counted |
 | Image handling | the same resize/crop as BRSET (512 px for B0; RETFound preprocessing for H3); centring differences are a stated limitation, no centring subgroup |
@@ -257,7 +257,9 @@ H6 (M0 vs M1) measures the whole feature groups, so a drop cannot be attributed 
 
 Neither interval's coverage can be justified from a primary source for this design. The H1 decision therefore requires both, and its false-exclusion rate must be bounded by simulation gate S1 before any confirmatory phase-2 analysis. All other uses of the two intervals are nominal (section 2).
 
-**Pre-run gate S1: synthetic simulation of the H1 decision rule** (frozen here; implemented separately as a pre-run code task, synthetic data only, CPU). S1 is simulation evidence for the scenarios below, not a universal coverage guarantee.
+**Pre-run gate S1: synthetic simulation of the H1 decision rule** (frozen here; implemented separately as a pre-run code task, synthetic data only, CPU). S1 is simulation evidence for the scenarios below, not a universal coverage guarantee. v1.1 replaces the v1.0 generator, which could not reach the target gains (section 10 log).
+
+*Why the generator has this shape.* With image-only AUROC 0.97, fusion AUROC cannot exceed 1.00, so no generator can give a gain above 0.03. At the H1 boundary (Δ = δ = 0.02), fusion AUROC must be about 0.99: the metadata must remove about two thirds of the image model's remaining ranking error. Any generator that realises the boundary must therefore give the metadata label information the image does not see. That is a property of the null boundary itself, not a convenience. In v1.0 the metadata informed only a latent the image already measured, so the gain had a hard ceiling: 0.0031–0.0206 for an oracle score and 0.0006–0.0115 for the LR fusion arm (Engineer ML measurement, 2026-11-15). In v1.1 a second patient-level component v carries that information. S1 is one pre-specified synthetic surrogate. It matches the aggregate quantities that can be matched (cluster sizes, sample sizes, prevalence, marginal missingness rates, image AUROC). It does not reproduce the real joint distribution of fields, disease and missingness, nor real paired-score dependence, conditional event rates or optimisation variability. Where the signal sits also matters: a field observed in 67% of patients carries different finite-sample information from one observed in about 12%. The placement below is one pre-specified choice, and the achieved structure is recorded (M4).
 
 *Generator (all values frozen).*
 
@@ -265,44 +267,103 @@ Neither interval's coverage can be justified from a primary source for this desi
 |---|---|---|
 | Patients; CV | 1,346; 5 × 5 | 8,524; 1 × 5 |
 | Images per patient | 2 with probability 0.91, else 1 | same |
-| Latent disease | patient u ~ N(0, 1); image z = √ρ·u + √(1 − ρ)·e, e ~ N(0, 1); base ρ = 0.5 | same |
-| Label | y = 1[z > c], c set for image prevalence 0.23 (phase 1: 585 / 2,579) | prevalence 0.057 (phase 1: 925 / 16,266) |
-| Image feature | x = z + σ·N(0, 1), σ tuned so image-only population AUROC = 0.97 | same |
-| Metadata (per patient) | m1 ~ N(0, 1) and m2 ~ Bernoulli(0.5), no signal; m3 = κ·u + √(1 − κ²)·N(0, 1); m4 = 1[κ·u + √(1 − κ²)·N(0, 1) > 0]; κ tuned to the target Δ | same |
-| Missingness, base (MCAR) | m1 33%, m3 26%, m4 34% | m1 33%, m3 88%, m4 89% |
-| Learners | image only: LR on x; fusion (gated arm, concat-like): LR on [x, m1–m4 median-imputed and standardised on train, + 4 missing indicators]; late-like (reported, not gated): LR on [image-only logit, metadata] on val_a. All LR: L2, C = 1, lbfgs, max_iter 1,000. Recalibration is omitted: it is monotone, so it cannot change AUROC. | same |
+| Image-visible latent | patient u ~ N(0, 1); image w = √ρ·u + √(1 − ρ)·e, e ~ N(0, 1); base ρ = 0.5 | same |
+| Image-invisible latent | patient v ~ N(0, 1), independent of u and e | same |
+| Label | z* = √(1 − λ²)·w + λ·v (exactly N(0, 1)); y = 1[z* > Φ⁻¹(1 − π)], π = 0.23 (phase 1: 585 / 2,579) | π = 0.057 (phase 1: 925 / 16,266) |
+| Image feature | x = w + σ·N(0, 1); x never sees v | same |
+| Metadata (per patient) | m1 = κ·v + √(1 − κ²)·N(0, 1); m2 ~ Bernoulli(0.5), no signal; m3 = κ·v + √(1 − κ²)·N(0, 1); m4 = 1[κ·v + √(1 − κ²)·N(0, 1) > 0]; independent noise per field; κ = 0.99 | same |
+| Missingness, base | MCAR: m1 33%, m3 26%, m4 34% | m1 33% MCAR. Simulated diabetes status g = 1[v > Φ⁻¹(1 − 0.159)] (0.159 = 2,579 / 16,266, the phase-1 diabetic image share); m3 and m4 are missing whenever g = 0, and otherwise MCAR at 26% / 34%. Marginal rates 88.2% / 89.5%, consistent with the phase-1 88% / 89% by construction (see below). |
+| Knobs | λ, tuned to the target Δ, with σ retuned jointly so the image-only population AUROC stays 0.97 (λ is bounded by σ ≥ 0); τ (instability, below) | same |
+| Learners | image only: LR on x; fusion (gated arm, concat-like): LR on [x, m1–m4 median-imputed, + missing indicators for m1, m3, m4], all inputs standardised on train as in the phase-1 pipeline; late-like (reported, not gated): LR on [image-only logit, metadata] on val_a. All LR: L2, C = 1, lbfgs, max_iter 1,000. Recalibration is omitted: it is monotone, so it cannot change AUROC. | same |
 | Partitions and intervals | as sections 4 and 7: train/val_a/val_b/test 60/10/10/20 by patient, intervals (a) and (b) with B = 2,000 | same |
 
-*Stress settings.* Strong patient correlation: ρ = 0.9. Disease-dependent missingness: m3 and m4 missing with probability logistic(β0 − 1.5·u), β0 set to keep the base marginal rates (healthier patients miss more, as non-diabetic patients do on the full cohort). Training instability: in each fit, Gaussian noise N(0, τ²) is added to the fusion arm's standardised metadata coefficients (seeded by the fit), τ tuned so the SD of per-fit population Δ across fits is 0.019, the largest phase-1 seed SD of Δ quoted in section 4.
+*Why F carries the signal through disease-dependent missingness.* In BRSET, diabetes duration and insulin use "are exclusively recorded for diabetic patients" ([Nakayama et al., PLOS Digit Health 2024;3(7):e0000454](https://doi.org/10.1371/journal.pdig.0000454)), so their missing indicators encode diabetes status. Diabetes status carries most of the DR risk: 585 of the 925 ICDR ≥ 2 images (63%) come from the diabetic 15.9% of images (phase-1 split rows). F is one structural-missingness surrogate of that mechanism (the one H6 and C4 examine). Its marginal 88% / 89% match the phase-1 rates by construction, not as an independent check: the within-diabetic rates 26% / 34% come from the same data (1 − 1,910 / 2,579 and 1 − 1,714 / 2,579, using the non-missing counts in `schema_report.json`). m1, with 33% missingness, also carries v, so the gain does not hinge on one field that is 88% missing. Because g is a deterministic threshold of v and the signal also sits in m1, F is a deliberately informative regime. It tests the rule at a large true gain; it does not show that the real problem is equally easy or hard for the interval rule.
 
-*Scenarios.* δ is the D1 value. Indices 1–8 use design D and 9–16 the same settings with design F.
+*Stress settings.* Strong patient correlation: ρ = 0.9. Disease-dependent missingness: the MCAR part of m3 and m4 missingness (D: all of it; F: among g = 1) becomes probability logistic(β0 − 1.5·u), with β0 set to keep the base marginal rates. Training instability: in each fit, Gaussian noise N(0, τ²) is added to all 8 standardised metadata coefficients of the fusion arm (4 values and 4 indicator slots; m2 has no indicator, so its slot is unused), seeded by the fit. At image AUROC 0.97, the per-fit Δ cannot rise above the ceiling, so a large spread at mean δ needs a long lower tail that pulls the mean down. The 0.97 instability scenarios therefore use the largest τ found by the fixed search below for which the target is still reached, and record the achieved mean and per-fit SD (measurement M2). Phase-1-scale variability is tested separately in scenario 9 / 18 at image AUROC 0.93, where there is room for it (D20).
 
-| Index (D / F) | True Δ | Settings | Role |
-|---|---|---|---|
-| 1 / 9 | δ (boundary) | base | gated |
-| 2 / 10 | δ | ρ = 0.9 | gated |
-| 3 / 11 | δ | disease-dependent missingness | gated |
-| 4 / 12 | δ | training instability | gated |
-| 5 / 13 | δ | all three stresses | gated |
-| 6 / 14 | δ + 0.01 (interior of H0) | base | gated |
-| 7 / 15 | δ + 0.01 | all three stresses | gated |
-| 8 / 16 | 0 | base | descriptive |
+*Scenarios.* δ = 0.02 (D1). Indices 1–9 use design D and 10–18 the same settings with design F.
 
-No least-favourable-boundary argument is claimed; the interior scenarios check directly that errors do not grow inside H0.
+| Index (D / F) | True Δ | Image AUROC | Settings | Role |
+|---|---|---|---|---|
+| 1 / 10 | δ (boundary) | 0.97 | base | gated |
+| 2 / 11 | δ | 0.97 | ρ = 0.9 | gated |
+| 3 / 12 | δ | 0.97 | disease-dependent missingness | gated |
+| 4 / 13 | δ | 0.97 | training instability (largest τ found by the fixed search, M2) | gated |
+| 5 / 14 | δ | 0.97 | all three stresses | gated |
+| 6 / 15 | δ + 0.002 (interior of H0) | 0.97 | base | gated |
+| 7 / 16 | δ + 0.002 | 0.97 | all three stresses | gated |
+| 8 / 17 | 0 | 0.97 | base | descriptive |
+| 9 / 18 | δ | 0.93 | phase-1-scale instability: target per-fit SD of Δ 0.019 (D) / 0.009 (F), labelled by the SD actually achieved (M3) | gated |
+
+The interior offset is δ + 0.002, not δ + 0.01 as in v1.0: δ + 0.01 = 0.03 would need fusion AUROC 1.00, which no noisy generator reaches. The measured LR ceilings below leave about +0.003 to +0.007 above δ without instability, and less with it (D19). This is a weak interior check (0.002 is about a seventh of the expected binding half-width of 0.014) and is reported as such. No least-favourable-boundary argument is claimed.
+
+*Feasibility evidence (Methodologist's scratch calculation, 2026-11-15; synthetic only; LR at the real training size, mean of 10 training draws on a 150,000-patient population; not the S1 implementation, so it is confirmed by measurement M1).* The unseen share λ² can be at most 0.112 (D) or 0.195 (F) before σ = 0 can no longer keep image AUROC at 0.97. Near that maximum, the LR fusion gain reaches:
+
+| Setting (κ = 0.99, τ = 0) | D | F |
+|---|---|---|
+| ρ 0.5, base missingness | 0.0243 | 0.0235 |
+| ρ 0.5, disease-dependent missingness | 0.0249 | 0.0236 |
+| ρ 0.9, base missingness | 0.0245 | 0.0231 |
+| ρ 0.9, disease-dependent missingness | 0.0272 | 0.0247 |
+
+So the boundary (0.020) and the interior (0.022) are reachable in every 0.97 setting, with 0.001–0.007 to spare. Instability at 0.97 lowers the mean: at mean gain ≥ δ, the largest per-fit SD found was about 0.0015 (D, base) to 0.0037 (D, all stresses) and 0.0015–0.0025 (F). That is below the phase-1 seed SDs (0.009, 0.005), hence scenario 9 / 18. At image AUROC 0.93: for D, λ² = 0.2 with τ = 0.8 gave mean 0.0174 and SD 0.0174, so the scenario-9 target (mean δ, SD 0.019) looks reachable with a slightly larger λ². For F it is not yet shown (λ² = 0.2, τ = 0.5 gave mean 0.011, SD 0.014), so scenario 18 rests on measurement M3.
+
+*Pre-run measurements* (run on the tuning and truth streams before any validation replication; recorded in the final operative version, section 10):
+
+*Fixed search (frozen before any validation replication; never changed after seeing exclusion rates).*
+
+- *λ.* λ²_max is the largest λ² for which σ = 0 still gives image-only AUROC ≥ the scenario's level (0.97, or 0.93 for 9 / 18), found by bisection to a tolerance of 0.0005. For a given λ, σ is found by bisection on [0, 3] to a tolerance of 0.001. λ² is bisected on [0, λ²_max] until the tuning-stream mean Δ (100 draws) is within 0.0002 of the target centre, for at most 20 steps; if no step gets there, the target is not reachable at that τ.
+- *τ.* Candidate grid τ ∈ {0, 0.1, 0.2, …, 1.2} (13 values). For each τ, λ is tuned as above; τ is admissible if the target is reachable. Non-instability scenarios use τ = 0.
+- *M2 selection (0.97 instability scenarios):* the largest admissible τ.
+- *M3 selection (9 / 18):* the smallest admissible τ whose tuning-stream per-fit SD of Δ is at least the target (0.019 D, 0.009 F); if none, the largest admissible τ.
+- *Confirmation.* The selected candidate is confirmed on the truth stream (truth criteria below). If it fails, the next lower admissible τ (M2) or the next admissible candidate in the M3 order is tried once; that is the one permitted retune. A second failure makes S1 inconclusive.
+
+*Pre-run measurements* (run on the tuning and truth streams before any validation replication; recorded in the final operative version, section 10):
+
+- **M1.** For every scenario: λ²_max, the tuned λ, σ and τ; the image-only population AUROC; the truth estimate, its combined SE, the training-draw and reference-population components, and the clearance (below). If a scenario's target cannot be reached, or its truth criteria cannot be met within the frozen budget, S1 is inconclusive.
+- **M2.** For the 0.97 instability scenarios (4, 5, 7 / 13, 14, 16): the τ selected by the fixed search, with the achieved truth-stream mean and per-fit SD of Δ. This is the largest SD found by that search, not a proven maximum. There is no minimum SD at 0.97, for the reason above; the paper states the SD tested.
+- **M3.** For scenario 9 / 18: the selected τ, with the achieved truth-stream mean and per-fit SD of Δ. If the target SD (0.019 D, 0.009 F) is not reached, the scenario is labelled by its achieved SD (for example "instability, SD 0.013"), never as the full target. If the truth-stream SD is below the run-matched phase-1 SD (0.009 for D, from `diabetes_icdr2`; 0.005 for F, from `all_icdr2`), S1 is inconclusive.
+- **M4 (descriptive structure record).** For every scenario: the achieved within-patient label correlation (two-image patients); class support per test fold (positive and negative images, minimum and median); the correlation of image-only and fusion scores within positives and within negatives; and the SD of population Δ across truth-stream draws. These show how the surrogate differs from the real data; they gate nothing.
 
 *Truth, tuning and seeds (three separate streams).*
 
-- *Tuning stream* (seeds 10,000–10,999): σ, κ and τ are tuned by bisection.
-- *Truth stream* (seeds 20,000 onward; evaluation population of 200,000 patients, seed 29,999): the unconditional truth is the mean population Δ over independent training draws of one fit, in blocks of 400 draws, up to 2,000. Its Monte Carlo SE is reported and must be ≤ 0.0005. The estimate must lie in [δ − 0.001, δ] for boundary scenarios (at or just below the boundary, so the false-exclusion estimate errs conservative), [δ + 0.009, δ + 0.011] for interior ones and [−0.001, 0.001] for index 8/16. Otherwise the scenario is retuned on the tuning stream; if the tolerance cannot be met within 2,000 draws, S1 is inconclusive.
-- *Validation stream:* replication i (1–1,000) of scenario s uses seed 100,000·s + i for data, partitions, training, perturbation and bootstrap. The conditional truth of a replication (the mean population Δ of its J fits on the 200,000-patient population) is computed for reporting.
+- *Tuning stream:* training draws with seeds 10,000,000 + 100,000·s + i (scenario s; i counting up across all tuning steps), evaluated on a separate tuning population of 200,000 patients (seed 19,999). Tuning follows the fixed search above. λ targets the centre: δ − 0.0013 (boundary), δ + 0.002 (interior), 0 (index 8 / 17).
+- *Truth stream, independent reference populations.* One shared reference population cannot measure its own sampling error, and more training draws do not remove it (Reviewer ML's synthetic check put that error at about 0.000187 for D and 0.000309 for F with 200,000 patients). The truth therefore uses R = 10 independent reference populations of 200,000 patients each (seeds 39,000 + r, r = 0–9), none used for tuning. Training draw j for population r uses seed 20,000 + 10·j + r and is evaluated on population r only. Draws are added in blocks of 40 per population (400 in total), up to 500 per population (5,000 in total), until the combined SE ≤ 0.0003.
+  - *Estimate and combined SE.* T_r = the mean population Δ over population r's draws; the truth estimate T̂ = mean of the T_r; combined SE = SD(T_r) / √R. Each T_r includes both its population's sampling error and its draws' training error, so this SE contains both components without a model.
+  - *Components recorded:* training-draw SE = √(mean of the within-population draw variances / total draws); reference-population SE = √(max(0, SE² − training-draw SE²)).
+  - *Truth criteria* (with t = t(0.975, 9) = 2.262):
 
-*Gate.* For each gated scenario, x = the number of the 1,000 replications in which the joint rule wrongly supports H1 (both upper limits < δ for the gated arm). The one-sided 95% exact binomial (Clopper–Pearson) upper confidence bound on the false-exclusion probability, i.e. the 0.95 quantile of Beta(x + 1, 1,000 − x), must be ≤ 0.025. This holds for x ≤ 16 (16 / 1,000 gives a bound of 0.0242). **S1 passes only if all 14 gated scenarios pass.** The replication count is fixed; it is not extended after seeing results.
+    | Scenario | Criterion |
+    |---|---|
+    | Boundary | upper bound U = T̂ + t·SE < δ, and T̂ ≥ δ − 0.002 |
+    | Interior | lower bound L = T̂ − t·SE > δ, and T̂ ≤ δ + 0.0027 |
+    | Index 8 / 17 | \|T̂\| ≤ 0.0007 |
 
-*Reported, not gated.* For each interval separately: upper-tail error and two-sided coverage against its own reading ((a) against the conditional truth, (b) against the unconditional truth); the lower-tail rate of a false "gain of δ or more shown" at the boundary; the false "higher" direction rate at index 8/16; the late-like arm's rates; interval widths; skipped bootstrap resamples.
+  - *Clearance recorded:* δ − U (boundary) or L − δ (interior).
+  - *Achievability.* With the SE at its cap, the boundary criterion needs T̂ ≤ δ − 0.00068. A correctly centred scenario meets both boundary conditions in about 97% of attempts, by a normal approximation that ignores the noise in the estimated SE; one retune is allowed (above). At the largest instability target (SD 0.019), the training component at 5,000 draws is about 0.00027 and the reference component about 0.00006 (D) or 0.0001 (F), so the cap is reachable within the budget. If it is not, S1 is inconclusive.
+  - *Retune* uses fresh reference populations (seeds 39,100 + r) and fresh draw seeds (25,000 + 10·j + r).
+- *Interpretation.* In boundary scenarios the truth is placed just below δ (U < δ), so those replications are not inside H0. Their exclusion count is a **near-boundary exclusion frequency**: a deliberately conservative diagnostic for the boundary error, valid as an upper indication only if the exclusion probability does not rise as the true Δ moves up to δ. That monotonicity is assumed, not proved, and no claim is made about how much the placement below δ inflates the count. In interior scenarios (L > δ) the truth is inside H0, so exclusions there are false exclusions in the simulated setting.
+- *Validation stream:* replication i (1–1,000) of scenario s uses seed 100,000·s + i for data, partitions, training, perturbation and bootstrap. (The real phase-2 analysis keeps bootstrap seed 0.) The conditional truth of a replication (the mean population Δ of its J fits on reference population r = 0) is computed for reporting.
 
-*Cost.* About 480 million fold-level bootstrap contrast evaluations (8 × 1,000 × 2,000 × 25 for D plus 8 × 1,000 × 2,000 × 5 for F) plus the truth streams. A 10-replication benchmark is run first, and the measured CPU-hours are recorded in the final operative version (section 10). Replications run in parallel.
+*Gate.* For each gated scenario, x = the number of the 1,000 replications in which the joint rule excludes a gain of δ or more (both upper limits < δ for the gated arm). That is the near-boundary exclusion frequency in boundary scenarios and the false-exclusion frequency in interior ones (see *Interpretation*). The one-sided 95% exact binomial (Clopper–Pearson) upper confidence bound on that probability, i.e. the 0.95 quantile of Beta(x + 1, 1,000 − x), must be ≤ 0.025. This holds for x ≤ 16 (16 / 1,000 gives a bound of 0.0242). **S1 passes only if all 16 gated scenarios pass.** The replication count is fixed; it is not extended after seeing results.
 
-*Limit.* LR learners with a pre-specified perturbation are not fundus networks. Passing S1 supports the rule in these scenarios only; the paper says so.
+*Reported, not gated.* For each interval separately: upper-tail error and two-sided coverage against its own reading ((a) against the conditional truth, (b) against the unconditional truth). Also: the lower-tail rate of a false "gain of δ or more shown" at the boundary, counted when the lower limit is ≥ δ under both intervals (S1 simulates one contrast, so no Holm step); the false "higher" direction rate at index 8 / 17; the late-like arm's rates; interval widths; skipped bootstrap resamples; and M1–M4.
+
+*Cost.* About 540 million fold-level bootstrap contrast evaluations (9 × 1,000 × 2,000 × 25 for D plus 9 × 1,000 × 2,000 × 5 for F) plus the tuning and truth streams. The truth stream's draw count is unchanged from v1.1 (at most 5,000 per scenario, each draw evaluated on one population), so the ten reference populations add generation time and memory (about 3.8 million images per scenario setting), not evaluations. The fixed τ grid adds up to 13 × 20 × 100 = 26,000 tuning draws per instability scenario. A 10-replication benchmark, plus a timed tuning and truth run for one instability scenario, is run first, and the measured CPU-hours are recorded in the final operative version (section 10). Replications run in parallel.
+
+*Engineer ML's implementation choices (2026-11-15), confirmed or overridden.*
+
+| Choice | Decision in v1.1 (updated in v1.2) |
+|---|---|
+| (a) Tuning evaluates population quantities on the seed-29,999 population, with training draws from the tuning stream | **Overridden:** tuning uses its own population (seed 19,999); since v1.2 the truth uses ten independent reference populations (seeds 39,000 + r) that tuning never sees |
+| (b) LR inputs (x and metadata) standardised on train | **Confirmed** (phase-1 pipeline) |
+| (c) Instability noise on all 8 standardised metadata coefficients, seeded per fit; τ tuned after the effect knob, alternating up to 3 rounds | Noise on all 8 slots and per-fit seeding **confirmed**. The alternating 3-round tuning is **overridden in v1.2** by the fixed search (λ bisection per τ on a frozen τ grid, M2/M3 selection rules); the effect knob is λ (κ is fixed at 0.99) |
+| (d) The effect knob targets the window centre | **Confirmed, with the centres** δ − 0.0013, δ + 0.002, 0 |
+| (e) Truth seeds 20,000 + i shared across scenarios; blocks of 400 until the SE cap; one window check; one retune with fresh tuning and truth seeds; a second miss = inconclusive | **Partly overridden in v1.2:** truth uses ten independent reference populations, a combined SE (cap 0.0003, up to 5,000 draws) and bound-based truth criteria instead of a fixed window. Kept: shared draw seeds across scenarios, blocks of 400, one check, one retune with fresh populations and seeds, and a second miss = inconclusive |
+| (f) The "gain shown" lower-tail rate uses lower limit ≥ δ under both intervals, without Holm | **Confirmed** (descriptive; Holm concerns the family of real contrasts) |
+| (g) Each replication's bootstrap seed derives from its replication seed; the phase-2 function defaults to seed 0 | **Confirmed** |
+
+*Limit.* LR learners with a pre-specified perturbation are not fundus networks, and the generator is a surrogate that matches aggregate rates only (M4 records how it differs). At image AUROC 0.97, the per-fit variability S1 can test at the boundary is below phase 1's. Phase-1-scale variability is tested only at image AUROC 0.93 (scenario 9 / 18), and not in combination with image AUROC 0.97. Boundary results are near-boundary diagnostics, not exact boundary error rates. Passing S1 supports the rule in these synthetic settings only; the paper says so.
 
 *If S1 fails or is inconclusive:* no confirmatory phase-2 analysis starts. The PI is told; the SAP is revised, reviewed and re-approved (section 10). No fallback level, interval or estimand is chosen automatically, and none is ever chosen from real results.
 
@@ -354,7 +415,7 @@ Variables: sex; age band (< 50, 50–64, ≥ 65); age missing (its own band, as 
 
 ## 10. Deviations policy
 
-- **Freeze, step 1 (design approval).** The PI approves this plan: the approval is recorded below with date and commit hash, and the commit is tagged `sap-phase2-v1`. A public, timestamped registration is recommended (D10; TRIPOD+AI 18c protocol, 18d registration).
+- **Freeze, step 1 (design approval).** The PI approves this plan: the approval is recorded below with date and commit hash, and the commit is tagged (`sap-phase2-v1` for v1.0; `sap-phase2-v2` for the re-approved v1.1; earlier tags are kept, never moved). A public, timestamped registration is recommended (D10; TRIPOD+AI 18c protocol, 18d registration).
 - **Pre-run tasks, after step 1:** run S1 (section 7) and record its results and measured CPU-hours; record the D5 RETFound transform, pooling and weight terms; run the schema stage, which must reproduce the section-3 counts, and record the within-patient metadata disagreement count and the resulting canonicalisation rule (section 3, D9); if D7 = yes, confirm the mBRSET harmonisation against the file; record the D3 epoch count *E* and the D13 scope.
 - **If S1 fails or is inconclusive, or a pre-run task forces a change to the design or claim:** no confirmatory phase-2 analysis starts. The PI is told; the SAP is revised, reviewed again and re-approved from step 1.
 - **Freeze, step 2 (final operative version).** The version that holds the S1 results and every pre-run record above is signed off by the PI below, tagged `sap-phase2-run` (an immutable tag that is never moved), and the registration of D10 is updated to that version. No phase-2 training or evaluation on real data starts before step 2.
@@ -365,14 +426,16 @@ Variables: sex; age band (< 50, 50–64, ≥ 65); age missing (its own band, as 
 
 | Step | Role | Name | Date | Commit | Tag |
 |---|---|---|---|---|---|
-| 1 Design approval | PI | Jian Hazel Sitorus | 2026-11-15 | content reviewed at `352beac` | `sap-phase2-v1` |
+| 1 Design approval, v1.0 (superseded for S1 by v1.1) | PI | Jian Hazel Sitorus | 2026-11-15 | content reviewed at `352beac` | `sap-phase2-v1` |
+| 1 Design re-approval, v1.2 (S1 revised in v1.1, truth accounting corrected in v1.2) | PI | Jian Hazel Sitorus | 2026-11-15 | content reviewed at `b93835e` | `sap-phase2-v2` |
 | 2 Final operative version (S1 passed, pre-run records complete) | PI | | | | `sap-phase2-run` |
 
 **Deviation and pre-run version log**
 
 | Date | Section | Change | Reason | Results seen at the time |
 |---|---|---|---|---|
-| – | – | none yet | – | – |
+| 2026-11-15 | 7 (S1), with references in the header, 3 (mBRSET harmonisation row), 10, 11 and 12 | **v1.1, pre-run version change.** S1 generator replaced: a second patient-level latent v that the image does not see; signal in m1, m3 and m4 with κ = 0.99; in design F, m3/m4 missingness driven by a simulated diabetes status. The effect knob is now λ instead of κ. The interior offset drops from δ + 0.01 to δ + 0.002 (D19). The 0.97 instability scenarios use the largest feasible τ; a new gated scenario 9 / 18 tests phase-1-scale instability at image AUROC 0.93 (D20). Truth windows widened and SE cap tightened (0.0003, up to 5,000 draws). Separate tuning population. Engineer's choices (a)–(g) settled; pre-run measurements M1–M3 added. Section 3 also records the PI's mBRSET header check. | S1 was inconclusive under the v1.0 generator: Engineer ML measured gain ceilings of 0.0031–0.0206 (oracle score) and 0.0006–0.0115 (LR fusion arm) against targets of 0.02 and 0.03 (no κ root), and a truth window the instability stress would hit only about 75% of the time. PI decision 2026-11-15: revise S1; the design must be re-approved (tag `sap-phase2-v2`). | No validation replication of S1 and no phase-2 real-data result. Only the Engineer's synthetic tuning measurements and the PI's mBRSET header check (aggregate) had been seen. |
+| 2026-11-15 | 2 (decision-rule wording), 7 (S1), 10, 11, 12 (D16, D19, D20 wording; v1.2 note) and the header | **v1.2, pre-run version change.** Truth accounting: ten independent reference populations, with a combined SE that includes reference-population and training-draw error; bound-based truth criteria (boundary U < δ, interior L > δ); both components and the clearance recorded (M1). Boundary exclusions are reinterpreted as a near-boundary diagnostic, and the "only slightly" inflation claim is removed. The τ / λ search is frozen (grid, brackets, tolerances, selection rules; M2/M3), and fallbacks are labelled by achieved SD. The surrogate is qualified and its structure recorded (M4). Citation fixes: the PLOS source for diabetic-only recording, the 88/89% match stated as by construction, and the v1.0 ceiling ranges reconciled. | Reviewer ML v1.1 review (blocking: truth-window confidence omitted reference-population error, measured at about 0.000187 for D and 0.000309 for F; minor: surrogate fidelity wording, the largest-SD search rule) and the citation check (2 corrections). | No S1 validation replication and no phase-2 real-data result. Only synthetic diagnostics (the Engineer's, the reviewer's and the Methodologist's) and the PI's mBRSET aggregate checks had been seen. |
 
 ## 11. Reporting map and limitations
 
@@ -401,7 +464,7 @@ The DUA requires code associated with a publication to be released in an open re
 - One dataset. Phase 2 re-uses the data that generated the phase-1 hypotheses; only mBRSET is other data, and its participant overlap with BRSET cannot be checked from IDs. External validation is best done by independent investigators ([Collins et al., BMJ 2024;384:e074819](https://pmc.ncbi.nlm.nih.gov/articles/PMC10772854/)).
 - Reference standard: a single retinal specialist per image, no published grader agreement.
 - The plan's author has seen the phase-1 results (ECTU §4.6.1; D14).
-- Only the H1 decision has a bounded error rate, and only in the simulated S1 scenarios with simpler learners; every other interval is nominal (sections 2 and 7).
+- Only the H1 decision has a bounded error rate, and only in the simulated S1 scenarios with simpler learners; every other interval is nominal (sections 2 and 7). At image AUROC 0.97, S1 can test only boundary-level per-fit variability below phase 1's; phase-1-scale variability is tested at image AUROC 0.93 only. S1 is a synthetic surrogate matched on aggregate rates, and its boundary results are near-boundary diagnostics, not exact boundary error rates.
 - Seed and partition variability are not separated in the main design (section 4).
 - Four metadata fields only; `comorbidities` is excluded by design. The claim is about these fields, not about clinical information in general.
 - Image-level analysis with patient clustering; eye- and patient-level decisions are not analysed.
@@ -416,6 +479,10 @@ The DUA requires code associated with a publication to be released in an open re
 Each item is a question with the Methodologist's recommendation. Every open choice in this plan points here.
 
 **PI decisions, 2026-11-15 (design approval, step 1):** D1 δ = 0.02, with the excluded-bound wording only. D2–D18 as recommended below. D7: the PI applies for mBRSET access; mBRSET is included as descriptive external evaluation only if access is granted before the first phase-2 run, otherwise it is a stated limitation. D10: the OSF registration is done by the PI. D15: the PI records the institutional ethics decision before submission.
+
+**PI decisions, 2026-11-15 (design re-approval of v1.2, step 1, tag `sap-phase2-v2`):** D19 interior offset δ + 0.002 as recommended. D20 gated scenario 9 / 18 at image AUROC 0.93 as recommended. D1–D18 unchanged; D16 as reworded in v1.2.
+
+**v1.1 and v1.2 (pending re-approval):** D1–D18 stand as decided. D16's decision is unchanged; its wording is updated because the S1 revision forces it (v1.1: 16 gated scenarios instead of 14; v1.2: what S1 bounds is stated as a near-boundary exclusion frequency in synthetic surrogate settings). D19 and D20 are new and need the PI's decision; v1.2 tightens their wording only.
 
 | ID | Question | Recommendation |
 |---|---|---|
@@ -434,6 +501,8 @@ Each item is a question with the Methodologist's recommendation. Every open choi
 | D13 | Compute budget and scope? | **Approve ≈ 59–123 GPU-h at *E* = 10 without mBRSET (estimate)**; record any cut, in the section-4 order, before the first run. |
 | D14 | Independent check of the plan? | **Reviewer ML and the Citation & Reporting Checker review each version before your approval**; the paper states that no statistician blind to phase 1 was available (ECTU §4.6.1). |
 | D15 | Ethics determination? | **Record your institution's decision for this secondary use before submission**, citing the dataset's own approval (UNIFESP CAAE 33842220.7.0000.5505). |
-| D16 | Inference for the primary claim, and its gate? | **The H1 decision requires both nominal intervals of section 7 (fixed-fit patient bootstrap and corrected repeated-CV t, n_test/n_train = 1/3). Its false-exclusion rate is certified only by gate S1: 14 frozen scenarios × 1,000 replications, one-sided 95% Clopper–Pearson bound ≤ 0.025 in every scenario. If S1 fails or is inconclusive, nothing confirmatory runs and the SAP is revised and re-approved.** All other intervals are nominal. Alternatives: (i) drop the confirmatory claim and report both intervals as nominal descriptive intervals ("the nominal 95% intervals exclude a gain of δ"), with no S1 needed for confirmation; (ii) bootstrap refitting of the whole procedure (cleaner, but hundreds of extra network fits, not feasible on one GPU). |
+| D16 | Inference for the primary claim, and its gate? | **The H1 decision requires both nominal intervals of section 7 (fixed-fit patient bootstrap and corrected repeated-CV t, n_test/n_train = 1/3). Its error rate is supported only by gate S1, which bounds a near-boundary exclusion frequency (a conservative diagnostic, not an exact boundary rate) and the false-exclusion rate just inside H0, in synthetic surrogate settings: 16 gated frozen scenarios (v1.1; 14 in v1.0) × 1,000 replications, one-sided 95% Clopper–Pearson bound ≤ 0.025 in every scenario. If S1 fails or is inconclusive, nothing confirmatory runs and the SAP is revised and re-approved.** All other intervals are nominal. Alternatives: (i) drop the confirmatory claim and report both intervals as nominal descriptive intervals ("the nominal 95% intervals exclude a gain of δ"), with no S1 needed for confirmation; (ii) bootstrap refitting of the whole procedure (cleaner, but hundreds of extra network fits, not feasible on one GPU). |
 | D17 | Crossed seed block? | **Yes** (30 networks, about 4–8 GPU-h, folds and seeds fixed in section 4); first to cut if compute is short. |
 | D18 | A Brier margin for H5? | **None: H5 stays estimation only** (no justified Brier margin exists). |
+| D19 | S1 interior offset (new in v1.1), given that δ + 0.01 = 0.03 is unreachable at image AUROC 0.97? | **δ + 0.002 (Δ = 0.022)**, which the scratch ceilings allow in every 0.97 setting without instability; with instability, M1/M2 decide (S1 is inconclusive if the target is not reached). Alternative: drop the interior scenarios and claim a least-favourable boundary instead; not recommended, because no such argument has been shown for these resampling intervals. |
+| D20 | How to test phase-1-scale training instability, which the boundary ceiling at image AUROC 0.97 does not allow (new in v1.1)? | **Add gated scenario 9 / 18 at image AUROC 0.93 with target per-fit SD of Δ 0.019 (D) / 0.009 (F)**, selected by the fixed search and labelled by the SD it actually achieves (M3); S1 is inconclusive if the truth-stream SD is below the run-matched phase-1 SD (0.009 D / 0.005 F). This is the only S1 scenario that departs from image AUROC 0.97. Alternative: test instability only at the largest SD feasible at 0.97 (about 0.0015–0.004), and state that phase-1-scale variability is untested. |
