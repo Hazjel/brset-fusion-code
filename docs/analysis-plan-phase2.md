@@ -1,6 +1,6 @@
 # Phase-2 protocol and statistical analysis plan (SAP)
 
-Version 1.4, 2026-11-16. Status: **awaiting PI re-approval of the design (step 1 again, tag `sap-phase2-v4`)**. S1 v1, run under v1.3 (tag `sap-phase2-v3`), failed its gate; v1.4 changes the H1 decision interval and re-validates it in S1 v2, with a pre-specified fallback to nominal intervals (option B) if S1 v2 does not pass (section 10 log). Earlier history: v1.0 was approved (tag `sap-phase2-v1`), but its S1 generator proved infeasible before any validation replication ran, so S1 was revised in v1.1 and its truth accounting corrected in v1.2 (re-approved, tag `sap-phase2-v2`). S1 under v1.2 was inconclusive (scenario 9), so v1.3 revises the S1 tuning rule (pre-run version changes, section 10 log). The final operative version (step 2) is pending. Nothing in phase 2 runs on real data until the PI has approved this file and then signed off its final operative pre-run version (section 10). v0.2 and v0.3 address review rounds 1 and 2 (Reviewer ML and the Citation & Reporting Checker); they are pre-freeze version changes, not deviations.
+Version 1.4, 2026-11-16. Status: **design re-approved by the PI (step 1 again, tag `sap-phase2-v4`); S1 v2, the KEP ethics decision and the final operative version (step 2) pending**. S1 v1, run under v1.3 (tag `sap-phase2-v3`), failed its gate; v1.4 changes the H1 decision interval and re-validates it in S1 v2, with a pre-specified fallback to nominal intervals (option B) if S1 v2 does not pass (section 10 log). Earlier history: v1.0 was approved (tag `sap-phase2-v1`), but its S1 generator proved infeasible before any validation replication ran, so S1 was revised in v1.1 and its truth accounting corrected in v1.2 (re-approved, tag `sap-phase2-v2`). S1 under v1.2 was inconclusive (scenario 9), so v1.3 revises the S1 tuning rule (pre-run version changes, section 10 log). The final operative version (step 2) is pending. Nothing in phase 2 runs on real data until the PI has approved this file and then signed off its final operative pre-run version (section 10). v0.2 and v0.3 address review rounds 1 and 2 (Reviewer ML and the Citation & Reporting Checker); they are pre-freeze version changes, not deviations.
 
 Purpose: fix every phase-2 analysis choice before any phase-2 result exists, so that the claims of a TMLR submission rest on pre-specified evidence. TMLR asks for claims supported by accurate, convincing evidence and for some audience interest; novelty is not required ([TMLR acceptance criteria](https://jmlr.org/tmlr/acceptance-criteria.html)).
 
@@ -467,7 +467,7 @@ Variables: sex; age band (< 50, 50–64, ≥ 65); age missing (its own band, as 
 | 1 Design approval, v1.0 (superseded for S1 by v1.1) | PI | Jian Hazel Sitorus | 2026-11-15 | content reviewed at `352beac` | `sap-phase2-v1` |
 | 1 Design re-approval, v1.2 (S1 revised in v1.1, truth accounting corrected in v1.2) | PI | Jian Hazel Sitorus | 2026-11-15 | content reviewed at `b93835e` | `sap-phase2-v2` |
 | 1 Design re-approval, v1.3 (S1 tuning rule revised) | PI | Jian Hazel Sitorus | 2026-11-15 | content reviewed at `b1e8194` | `sap-phase2-v3` |
-| 1 Design re-approval, v1.4 (decision interval (b) at one-sided 0.0125, S1 v2, fallback B) | PI | | | | `sap-phase2-v4` |
+| 1 Design re-approval, v1.4 (decision interval (b) at one-sided 0.0125, S1 v2, fallback B) | PI | Jian Hazel Sitorus | 2026-11-16 | content reviewed at `6b7f389` | `sap-phase2-v4` |
 | 2 Final operative version (S1 v2 passed, or option B in force; pre-run records complete) | PI | | | | `sap-phase2-run` |
 
 **Deviation and pre-run version log**
@@ -528,6 +528,8 @@ Each item is a question with the Methodologist's recommendation. Every open choi
 **PI decisions, 2026-11-15 (design re-approval of v1.2, step 1, tag `sap-phase2-v2`):** D19 interior offset δ + 0.002 as recommended. D20 gated scenario 9 / 18 at image AUROC 0.93 as recommended. D1–D18 unchanged; D16 as reworded in v1.2.
 
 **PI decision, 2026-11-15 (design re-approval of v1.3, step 1, tag `sap-phase2-v3`):** the revised S1 tuning rule and truth budget are approved; no D item changes.
+
+**PI decision, 2026-11-16 (design re-approval of v1.4, step 1, tag `sap-phase2-v4`):** D21–D24 as recommended; D15 updated with the KEP ethics gate; D16 as reworded in v1.4.
 
 **v1.4 (pending re-approval):** D15 (ethics gate) and D16 (decision interval and level) are updated. D21–D24 are new. D1–D14 and D17–D20 stand.
 
