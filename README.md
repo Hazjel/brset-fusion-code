@@ -8,6 +8,8 @@ Phase 2 protocol and statistical analysis plan (draft, awaiting PI approval): [`
 
 Literature review (research material, with BibTeX): [`docs/literature-review.md`](docs/literature-review.md).
 
+Literature review table (Indonesian, Telkom form format, Scopus-indexed venues only): [`docs/literature-review-table.md`](docs/literature-review-table.md).
+
 ## Results
 
 Test AUROC, mean ± SD over training seeds 0–2 (patient split seed 42, test set evaluated once). Full tables, calibration and subgroups: `reports/<run>/results.md`.
