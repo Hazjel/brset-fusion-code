@@ -4,6 +4,9 @@ Owner-run export of a few de-identified example fundus photos (train split, one 
 This folder is the one documented exception to "nothing row-level leaves the machine": the owner looks at every
 image before `git add`. The sample -> image_id mapping stays in the run directory."""
 import argparse
+import os
+import shutil
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -43,14 +46,39 @@ def pick(df: pd.DataFrame, per_grade: int, seed: int, quality: bool = True) -> p
             print(f"ICDR {g}: FALLBACK, no quality-adequate candidate; choosing among all {len(c)} train images "
                   "of this grade. Check that photo with extra care.")
         cands[g] = good if quality and len(good) else c
-    used, out = set(), []
-    for g in sorted(cands, key=lambda g: len(cands[g])):  # rarest grade first, so it keeps its patients
-        c = cands[g][~cands[g]["patient_id"].isin(used)].drop_duplicates("patient_id").head(per_grade)
-        if len(c) < per_grade:
-            print(f"ICDR {g}: only {len(c)} of {per_grade} sample(s) available in the train split")
-        used.update(c["patient_id"])
-        out.append(c.assign(file=[f"icdr{g}_{k + 1}.png" for k in range(len(c))]))
+    # One image per (grade, patient): the patient's first image of that grade in the shuffled order.
+    first = {g: c.drop_duplicates("patient_id").set_index("patient_id") for g, c in cands.items()}
+    owner = _match({g: list(f.index) for g, f in first.items()}, per_grade)
+    out = []
+    for g in MEANING:
+        ps = [p for p, (_, grade) in sorted(owner.items(), key=lambda kv: kv[1]) if grade == g]
+        if len(ps) < per_grade:
+            why = ("the train split has no image of this grade" if first[g].empty else
+                   "no unused patient was left for this grade (a patient gives at most one sample)")
+            print(f"ICDR {g}: only {len(ps)} of {per_grade} sample(s): {why}")
+        out.append(first[g].loc[ps].reset_index().assign(file=[f"icdr{g}_{k + 1}.png" for k in range(len(ps))]))
     return pd.concat(out).sort_values("file")
+
+
+def _match(adj: dict, per_grade: int) -> dict:
+    """Maximum bipartite matching of sample slots to patients (augmenting paths), so a patient shared by two grades
+    never costs a grade that another patient could not fill. adj: grade -> its patients in preference order (the
+    seeded shuffle; ties go to the earlier patient). Returns patient -> (k, grade)."""
+    owner = {}
+
+    def place(slot, seen) -> bool:
+        for p in adj[slot[1]]:
+            if p not in seen:
+                seen.add(p)
+                if p not in owner or place(owner[p], seen):  # free, or its current slot can move to another patient
+                    owner[p] = slot
+                    return True
+        return False
+
+    for k in range(per_grade):  # a placed slot stays placed, so every grade gets its first sample before any second
+        for g in adj:
+            place((k, g), set())
+    return owner
 
 
 def export(src: Path, dst: Path, long_side: int):
@@ -85,6 +113,8 @@ def main(argv=None):
     ap.add_argument("--out", default="figures/samples")
     ap.add_argument("--overwrite", action="store_true", help="replace the samples already in --out")
     a = ap.parse_args(argv)
+    if a.long_side < 1 or a.per_grade < 1:
+        raise SystemExit("--long-side and --per-grade must be at least 1")
     cfg = load_config(a.config, preset=a.preset)
     p, out = cfg["paths"], Path(a.out)
     mapping = Path(p["run_dir"]) / "samples_map.txt"  # image ids: run dir only
@@ -97,12 +127,19 @@ def main(argv=None):
 
     picks = pick(train_rows(cfg), a.per_grade, cfg["split"]["seed"] if a.seed is None else a.seed,
                  quality=not a.no_quality_filter)
-    out.mkdir(parents=True, exist_ok=True)
-    for f in out.glob("icdr*.png"):  # only with --overwrite: no stale sample survives
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(dir=out.parent, prefix=f".{out.name}-"))  # next to out: same filesystem
+    try:  # everything is written here first: a failure leaves the previous samples and their mapping as they were
+        for r in picks.itertuples():
+            export(Path(p["image_dir"]) / f"{r.image_id}{p['image_ext']}", tmp / r.file, a.long_side)
+        (tmp / "README.md").write_text(readme(zip(picks["file"], picks["grade"])), encoding="utf-8")
+        out.mkdir(exist_ok=True)
+        for f in tmp.iterdir():
+            os.replace(f, out / f.name)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    for f in set(out.glob("icdr*.png")) - {out / n for n in picks["file"]}:  # only with --overwrite: stale samples
         f.unlink()
-    for r in picks.itertuples():
-        export(Path(p["image_dir"]) / f"{r.image_id}{p['image_ext']}", out / r.file, a.long_side)
-    (out / "README.md").write_text(readme(zip(picks["file"], picks["grade"])), encoding="utf-8")
     mapping.write_text("".join(f"{r.file}\t{r.image_id}\n" for r in picks.itertuples()))
     print(f"\n{len(picks)} sample(s) written to {out}; mapping (local only, never commit) in {mapping}\n"
           "BEFORE `git add`: open EVERY image in that folder. Commit only if none shows burned-in text (name, date, "

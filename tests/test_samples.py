@@ -8,6 +8,7 @@ import yaml
 from PIL import Image
 
 from brset_fusion.run import main as run_main
+from brset_fusion import samples
 from brset_fusion.samples import main as samples_main
 from brset_fusion.samples import pick
 from synth import make_labels, write_images
@@ -86,7 +87,35 @@ def test_one_train_image_per_grade_one_per_patient_deterministic(env, capsys):
     assert {env.split[r["patient_id"]] for r in rows.values()} == {"train"}
 
 
-def test_pick_takes_each_patient_once_and_serves_the_rarest_grade_first():
+def test_pick_fills_every_grade_that_can_be_filled_when_patients_overlap():
+    # Grade 0: A and B; grade 1: five images, all of patient A. Grade 0 must leave A to grade 1.
+    df = pd.DataFrame({"image_id": list("abcdefghij"), "patient_id": list("ABAAAAACDE"),
+                       "grade": [0, 0, 1, 1, 1, 1, 1, 2, 3, 4], "ok": True})
+    for seed in range(20):
+        p = pick(df, 1, seed)
+        assert p.set_index("file")["patient_id"].to_dict() == {
+            "icdr0_1.png": "B", "icdr1_1.png": "A", "icdr2_1.png": "C", "icdr3_1.png": "D", "icdr4_1.png": "E"}
+        assert pick(df, 1, seed)["image_id"].tolist() == p["image_id"].tolist()  # same seed, same images
+        two = pick(df, 2, seed)  # a second sample of grade 0 may not cost grade 1 its only patient
+        assert two.set_index("file")["patient_id"].to_dict() == p.set_index("file")["patient_id"].to_dict()
+    assert len({pick(df, 1, seed)["image_id"].iloc[1] for seed in range(20)}) > 1  # the seed chooses A's grade-1 image
+
+
+def test_pick_fills_every_grade_when_two_grades_share_patients_in_a_chain(capsys):
+    # Grade 0: A, B; grade 1: A, C; grade 2: C. The only complete choice is B/0, A/1, C/2 (plus D/3, E/4).
+    df = pd.DataFrame({"image_id": list("abcdefg"), "patient_id": list("ABACCDE"), "grade": [0, 0, 1, 1, 2, 3, 4], "ok": True})
+    for seed in (42, *range(20)):
+        assert pick(df, 1, seed).set_index("file")["patient_id"].to_dict() == {
+            "icdr0_1.png": "B", "icdr1_1.png": "A", "icdr2_1.png": "C", "icdr3_1.png": "D", "icdr4_1.png": "E"}
+    assert "only" not in capsys.readouterr().out
+
+    pick(df[df["grade"] != 4].replace({"patient_id": {"B": "A"}}), 1, 42)  # grades 0-2 share A and C; no grade 4
+    out = capsys.readouterr().out
+    assert out.count("only 0 of 1 sample(s): no unused patient was left for this grade") == 1
+    assert "ICDR 4: only 0 of 1 sample(s): the train split has no image of this grade" in out
+
+
+def test_pick_takes_each_patient_once():
     # A has two grade-0 images; C is the only grade-4 patient and also has a grade-3 image; D has grade 3 too.
     df = pd.DataFrame({"image_id": list("abcdefg"), "patient_id": list("AABCCDD"), "grade": [0, 0, 0, 3, 4, 3, 3], "ok": True})
     for seed in range(20):
@@ -128,3 +157,38 @@ def test_refuses_existing_samples_without_overwrite(env):
 def test_out_may_not_contain_the_run_folder(env):
     with pytest.raises(SystemExit, match="must not contain the run directory"):
         env.export("runs")
+
+
+@pytest.mark.parametrize("flag", ["--long-side", "--per-grade"])
+def test_bad_size_or_count_is_refused_before_anything_changes(env, flag):
+    env.export("s")
+    before = snapshot(env)
+    with pytest.raises(SystemExit, match="at least 1"):
+        env.export("s", "--overwrite", flag, "0")
+    assert snapshot(env) == before
+
+
+def test_failed_export_leaves_the_previous_samples_and_mapping(env, monkeypatch):
+    env.export("s")
+    before, real, calls = snapshot(env), samples.export, []
+
+    def failing(src, dst, long_side):
+        calls.append(dst)
+        if len(calls) == 2:
+            raise OSError("disk full")
+        real(src, dst, long_side)
+
+    monkeypatch.setattr(samples, "export", failing)
+    with pytest.raises(OSError, match="disk full"):
+        env.export("s", "--overwrite", "--seed", "7", "--per-grade", "2", "--no-quality-filter")
+    assert len(calls) == 2 and snapshot(env) == before  # PNGs, README and mapping byte-identical; no temp folder left
+
+    monkeypatch.undo()
+    env.export("s", "--overwrite", "--seed", "7")
+    assert snapshot(env) != before and set(env.mapped()[1]) == {f"icdr{g}_1.png" for g in range(5)}
+
+
+def snapshot(env) -> dict:
+    """Every file outside the label/image/config inputs: the samples, their README and the run folder."""
+    return {f.relative_to(env.tmp).as_posix(): f.read_bytes() for f in env.tmp.rglob("*")
+            if f.is_file() and f.parent.name != "img" and f.parent != env.tmp}
