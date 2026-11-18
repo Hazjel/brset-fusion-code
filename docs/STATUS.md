@@ -1,0 +1,53 @@
+# Status proyek brset-fusion
+
+Terakhir diperbarui: 2026-11-18. File ini adalah satu-satunya ringkasan progres. Perbarui setiap ada langkah baru.
+
+## Tujuan
+
+Klasifikasi referable DR (`DR_ICDR >= 2`) dari foto fundus BRSET v1.0.2, dengan split per pasien (70/15/15, seed 42). Arahan dosen pembimbing (Pak Rifki, 2026-11-18): pakai foundation model (DINOv2 atau RETFound), mulai dengan data sedikit dulu supaya bug cepat ketahuan, lalu lanjut ke data penuh. Target yang disebut: minimal 0,99 (metriknya masih perlu dikonfirmasi ke Pak Rifki: AUC atau akurasi).
+
+## Lokasi
+
+| Apa | Di mana |
+|---|---|
+| Kode dan dokumen (satu-satunya tempat kerja) | `C:\brset-fusion`, branch `main` |
+| Data BRSET asli (hanya pemilik yang memakai) | `C:\data\brset\` |
+| Config lokal (path data, tidak di-commit) | `C:\brset-fusion\config.local.yaml` |
+| Hasil run (lokal, tidak di-commit) | `C:\brset-fusion\runs\` (per gambar) dan `reports\` (agregat) |
+| PDF paper (lokal, tidak di-commit) | `C:\brset-fusion\literature-pdf\` (82 dari 90 studi) |
+| Literature review | `docs/literature/` (laporan, tabel bahasa Indonesia, CSV 90 studi + 85 dikeluarkan, search log) |
+| Arsip sebelum restart 2026-11-17 (SAP fase 2, literature review lama, reports lama, simulasi) | branch/tag `arsip-2026-11-17` di GitHub |
+
+Dokumen di `docs/literature/` menyebut beberapa file lama (`docs/literature-review.md`, `docs/analysis-plan-phase2.md`, `reports/diabetes_icdr2/...`). File-file itu ada di arsip `arsip-2026-11-17`, tidak di `main`.
+
+## Progres
+
+| Bagian | Status |
+|---|---|
+| Literature review BRSET 2023–2026 | Selesai: 90 studi, tabel bahasa Indonesia dengan link, ide perbaikan, tabel paper pembanding. Sudah dikirim ke Pak Rifki (versi 92 studi; revisi 90 studi belum dikirim) |
+| Pipeline foundation model beku (DINOv2-S, DINOv2-B, RETFound-Green + regresi logistik) | Selesai di kode, sudah di `main`. Direview (Reviewer: approve) dan diuji ulang (QA: semua cek lulus, 90 test lulus). Belum diuji pada data asli dengan versi kode terbaru |
+| Smoke test pada data asli | Folder `runs/diabetes_icdr2_fm_smoke` dibuat 2026-11-18 19:15, kemungkinan dengan kode versi awal (7bbaeaa) [dugaan dari waktu commit]. Perlu diulang dengan kode terbaru: file seleksi lama ditolak dan embedding diekstrak ulang |
+| Pilot, data penuh, hasil akhir | Belum |
+
+## Langkah berikutnya (urut)
+
+Semua dijalankan dari `C:\brset-fusion` setelah `pip install -r requirements.txt` (ada tambahan `timm==1.0.15`):
+
+1. Smoke (sekitar 200 pasien, hanya cek error):
+   ```sh
+   python -m brset_fusion.run   --config config.local.yaml --preset configs/fm_smoke.yaml --stage schema
+   python -m brset_fusion.run   --config config.local.yaml --preset configs/fm_smoke.yaml --stage split
+   python -m brset_fusion.probe --config config.local.yaml --preset configs/fm_smoke.yaml
+   ```
+2. Pilot (sekitar 600 pasien diabetes): tiga perintah yang sama dengan `configs/fm_pilot.yaml`.
+3. Data penuh, pasien diabetes: `configs/fm_diabetes_full.yaml` (seleksi model dengan 5-fold CV per pasien).
+4. Data penuh, semua pasien: `configs/fm_all_full.yaml`.
+5. Data uji, sekali saja di akhir, untuk model terpilih: perintah probe yang sama dengan `--stage holdout`.
+
+Detail ada di README, bagian "Frozen foundation-model pilot". Yang dikirim balik untuk dibahas hanya folder `reports/<run>/` (agregat).
+
+## Catatan
+
+- **Data sintetis** (`tests/synth.py`) hanya untuk menguji kode, karena agen tidak boleh membuka data BRSET (lisensi PhysioNet). Data sintetis bukan bagian dari penelitian dan tidak pernah masuk hasil.
+- Data uji (15%) tidak dipakai untuk memilih model. Holdout menolak jalan sebelum seleksi CV selesai.
+- Pertanyaan terbuka ke Pak Rifki: target 0,99 itu AUC atau akurasi.
