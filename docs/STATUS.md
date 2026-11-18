@@ -28,7 +28,10 @@ Dokumen di `docs/literature/` menyebut beberapa file lama (`docs/literature-revi
 | Pipeline foundation model beku (DINOv2-S, DINOv2-B, RETFound-Green + regresi logistik) | Selesai di kode, sudah di `main`. Direview (Reviewer: approve) dan diuji ulang (QA: semua cek lulus, 90 test lulus). Belum diuji pada data asli dengan versi kode terbaru |
 | Smoke test pada data asli (kode terbaru) | Lulus 2026-11-19: 16.266 gambar / 8.524 pasien terbaca, 0 rusak; data uji tidak disentuh; ketiga backbone jalan di GPU |
 | Pilot (600 pasien diabetes, 5-fold CV, data uji tidak dipakai) | Lulus 2026-11-19. AUROC CV: DINOv2-S 0,936 ± 0,030; RETFound-Green 0,940 ± 0,024; DINOv2-B 0,948 ± 0,024. Semua CI selisih berpasangan melewati 0, jadi terpilih RETFound-Green (aturan: yang lebih ringan). Ekstraksi sekitar 32-42 s per 970 gambar per backbone. Hasil pilot, belum untuk klaim. Laporan: `reports/diabetes_icdr2_fm_pilot/fm_cv.md` |
-| Data penuh pasien diabetes | Berikutnya (`configs/fm_diabetes_full.yaml`), lalu semua pasien, lalu holdout sekali di akhir |
+| Data penuh pasien diabetes (1.144 pasien pengembangan, 2.189 gambar, 5-fold CV) | Selesai 2026-11-19. AUROC CV: DINOv2-S 0,949 ± 0,013; RETFound-Green 0,958 ± 0,008; DINOv2-B 0,959 ± 0,013. DINOv2-S lebih rendah secara bermakna dari keduanya; RETFound-Green vs DINOv2-B setara (ΔAUROC −0,000 [−0,008; +0,008]). Terpilih RETFound-Green (lebih ringan). Laporan: `reports/diabetes_icdr2_fm_full/fm_cv.md` |
+| Data penuh semua pasien | Berikutnya (`configs/fm_all_full.yaml`) |
+| Tahap 4 (fusi kedua mata, label kualitas) | Belum; spec ke Engineer setelah run semua pasien |
+| Holdout | Sekali di akhir, setelah tahap 4, untuk daftar model final yang ditulis sebelumnya |
 
 ## Langkah berikutnya (urut)
 
