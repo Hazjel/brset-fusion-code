@@ -2,6 +2,8 @@
 
 Does clinical metadata improve image-level classification of referable diabetic retinopathy from fundus photos? Experiments on BRSET v1.0.2.
 
+Results so far (aggregate CV reports only): [`notebooks/fm_results.ipynb`](notebooks/fm_results.ipynb); project status: [`docs/STATUS.md`](docs/STATUS.md).
+
 Status: restarted on 2026-11-17. Earlier work (phase-2 SAP, literature review, S1 simulation outputs, first full-run reports) is archived in branch and tag `arsip-2026-11-17`.
 
 Data notes for v1.0.2: three headers differ from the documented names and are mapped in `configs/default.yaml`; the extra `quality` column is listed by name only; decimal-comma values in `diabetes_time` are parsed, and 3 non-numeric values are treated as missing.

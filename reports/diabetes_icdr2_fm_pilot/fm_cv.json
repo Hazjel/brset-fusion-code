@@ -1,0 +1,158 @@
+{
+  "header": {
+    "cohort": "diabetes",
+    "target": "DR_ICDR >= 2",
+    "subset_patients": 600,
+    "image_size": 392,
+    "n_bootstrap": 2000,
+    "Cs": [
+      0.001,
+      0.01,
+      0.1,
+      1.0
+    ],
+    "counts": {
+      "train": {
+        "images": 800,
+        "patients": 420,
+        "positives": 205
+      },
+      "val_a": {
+        "images": 84,
+        "patients": 45,
+        "positives": 21
+      },
+      "val_b": {
+        "images": 86,
+        "patients": 45,
+        "positives": 21
+      }
+    },
+    "checks": {
+      "patients_disjoint_across_splits": true,
+      "both_classes_in_every_split": true,
+      "splits_checked": [
+        "train",
+        "val_a",
+        "val_b"
+      ],
+      "prevalence_warnings": []
+    },
+    "backbones": {
+      "dinov2_s": {
+        "dim": 384,
+        "params_m": 22,
+        "image_size": 392,
+        "device": "cuda",
+        "fp16": true,
+        "batch_size": 32,
+        "n_reused": 0,
+        "n_extracted": 970,
+        "extract_seconds": 42.2,
+        "peak_gpu_mb": 486.9
+      },
+      "retfound_green": {
+        "dim": 384,
+        "params_m": 22,
+        "image_size": 392,
+        "device": "cuda",
+        "fp16": true,
+        "batch_size": 32,
+        "n_reused": 0,
+        "n_extracted": 970,
+        "extract_seconds": 32.3,
+        "peak_gpu_mb": 485.5
+      },
+      "dinov2_b": {
+        "dim": 768,
+        "params_m": 86,
+        "image_size": 392,
+        "device": "cuda",
+        "fp16": true,
+        "batch_size": 32,
+        "n_reused": 0,
+        "n_extracted": 970,
+        "extract_seconds": 32.9,
+        "peak_gpu_mb": 1157.6
+      }
+    }
+  },
+  "n_folds": 5,
+  "models": {
+    "dinov2_s": {
+      "auroc_folds": [
+        0.8881069669247009,
+        0.9323611111111111,
+        0.9635467980295567,
+        0.9562074829931972,
+        0.9391724137931035
+      ],
+      "auroc_mean": 0.9358789545703339,
+      "auroc_sd": 0.029513317033982182,
+      "auprc_mean": 0.8712396964031438,
+      "auprc_sd": 0.036804506484659216
+    },
+    "retfound_green": {
+      "auroc_folds": [
+        0.905981703026038,
+        0.9347222222222222,
+        0.9621393384940183,
+        0.9645691609977324,
+        0.9324137931034483
+      ],
+      "auroc_mean": 0.9399652435686919,
+      "auroc_sd": 0.024168357119357515,
+      "auprc_mean": 0.8853508217451846,
+      "auprc_sd": 0.03606028738092646
+    },
+    "dinov2_b": {
+      "auroc_folds": [
+        0.9109078114004222,
+        0.9404166666666667,
+        0.9594651653764954,
+        0.9742063492063492,
+        0.9564137931034483
+      ],
+      "auroc_mean": 0.9482819571506764,
+      "auroc_sd": 0.024093331912586037,
+      "auprc_mean": 0.8937205027455452,
+      "auprc_sd": 0.04734859948640724
+    }
+  },
+  "pairs": {
+    "dinov2_s - retfound_green": {
+      "delta": -0.004086288998357968,
+      "ci95": [
+        -0.017827747531263375,
+        0.008523763104892742
+      ],
+      "n_skipped": 0,
+      "flagged": false
+    },
+    "dinov2_s - dinov2_b": {
+      "delta": -0.012403002580342482,
+      "ci95": [
+        -0.025344799715838456,
+        0.00039920155403715574
+      ],
+      "n_skipped": 0,
+      "flagged": false
+    },
+    "retfound_green - dinov2_b": {
+      "delta": -0.008316713581984514,
+      "ci95": [
+        -0.02254856202531201,
+        0.004492804365331957
+      ],
+      "n_skipped": 0,
+      "flagged": false
+    }
+  },
+  "selected": "retfound_green",
+  "tied_with_best": [
+    "dinov2_b",
+    "dinov2_s",
+    "retfound_green"
+  ],
+  "selection_rule": "Fixed before any result: the highest mean CV AUROC wins, unless the paired 95% CI of its \u0394AUROC against another backbone includes 0; among the tied backbones the lightest is chosen (DINOv2-S / RETFound-Green before DINOv2-B; equal size: higher mean CV AUROC)."
+}

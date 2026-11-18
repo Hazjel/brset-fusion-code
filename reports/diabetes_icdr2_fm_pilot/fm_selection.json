@@ -1,0 +1,54 @@
+{
+  "selected": "retfound_green",
+  "tied_with_best": [
+    "dinov2_b",
+    "dinov2_s",
+    "retfound_green"
+  ],
+  "selection_rule": "Fixed before any result: the highest mean CV AUROC wins, unless the paired 95% CI of its \u0394AUROC against another backbone includes 0; among the tied backbones the lightest is chosen (DINOv2-S / RETFound-Green before DINOv2-B; equal size: higher mean CV AUROC).",
+  "config_hash": "0e72789a580a6e7d353c68d284da570bbcf1f8af01280bf28d914af5f62a4aaf",
+  "config": {
+    "cohort": "diabetes",
+    "target_threshold": 2,
+    "subset_patients": 600,
+    "split": {
+      "seed": 42,
+      "fractions": [
+        0.7,
+        0.15,
+        0.15
+      ],
+      "val_b_fraction": 0.5
+    },
+    "fm": {
+      "backbones": [
+        "dinov2_s",
+        "retfound_green",
+        "dinov2_b"
+      ],
+      "image_size": 392,
+      "Cs": [
+        0.001,
+        0.01,
+        0.1,
+        1.0
+      ],
+      "inner_folds": 3,
+      "n_folds": 5
+    },
+    "eval": {
+      "n_bootstrap": 2000,
+      "bootstrap_seed": 0
+    },
+    "preproc_version": 1
+  },
+  "split_sha256": "aa97595adf47e1e01f6b344678a78aa92dcce44dfd6f963d19bb9fe95f776084",
+  "dev_inputs": {
+    "rows_sha256": "a10eb998d36bfb1a0c332180e9c2244e12138dfddab575ee2ae0cb89afe53c00",
+    "image_source_sha256": "947c248b6abfb06137936763374a2b01c738f3fc812a8b347a4c8f0865ff6d16",
+    "precision": "fp16"
+  },
+  "git_commit": "aff366679a7997e6eca7241dd5955a132e23ea6b",
+  "created_utc": "2026-11-18T18:09:30+00:00",
+  "holdout_report_existed": false
+}

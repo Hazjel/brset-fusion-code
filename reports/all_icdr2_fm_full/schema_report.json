@@ -1,0 +1,354 @@
+{
+  "n_rows": 16266,
+  "n_columns": 34,
+  "columns": {
+    "image_id": {
+      "dtype": "text",
+      "n_missing": 0,
+      "n_distinct": 16266
+    },
+    "patient_id": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 8524
+    },
+    "camera": {
+      "dtype": "text",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "values": [
+        "canon cr",
+        "nikon nf5050"
+      ]
+    },
+    "patient_age": {
+      "dtype": "numeric",
+      "n_missing": 5446,
+      "n_distinct": 92,
+      "min": 5.0,
+      "max": 97.0
+    },
+    "comorbidities": {
+      "dtype": "text",
+      "n_missing": 8237,
+      "n_distinct": 213
+    },
+    "diabetes_time": {
+      "dtype": "text",
+      "n_missing": 14356,
+      "n_distinct": 54,
+      "min": 0.1,
+      "max": 60.0
+    },
+    "insulin_use": {
+      "dtype": "text",
+      "n_missing": 14552,
+      "n_distinct": 2,
+      "values": [
+        "no",
+        "yes"
+      ]
+    },
+    "patient_sex": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "min": 1.0,
+      "max": 2.0,
+      "values": [
+        "1",
+        "2"
+      ]
+    },
+    "exam_eye": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "min": 1.0,
+      "max": 2.0,
+      "values": [
+        "1",
+        "2"
+      ]
+    },
+    "diabetes": {
+      "dtype": "text",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "values": [
+        "no",
+        "yes"
+      ]
+    },
+    "nationality": {
+      "dtype": "text",
+      "n_missing": 0,
+      "n_distinct": 1
+    },
+    "optic_disc": {
+      "dtype": "text",
+      "n_missing": 0,
+      "n_distinct": 3,
+      "min": 1.0,
+      "max": 2.0,
+      "values": [
+        "1",
+        "2",
+        "bv"
+      ]
+    },
+    "vessels": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "min": 1.0,
+      "max": 2.0,
+      "values": [
+        "1",
+        "2"
+      ]
+    },
+    "macula": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "min": 1.0,
+      "max": 2.0,
+      "values": [
+        "1",
+        "2"
+      ]
+    },
+    "DR_SDRG": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 5,
+      "min": 0.0,
+      "max": 4.0,
+      "values": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4"
+      ]
+    },
+    "DR_ICDR": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 5,
+      "min": 0.0,
+      "max": 4.0,
+      "values": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4"
+      ]
+    },
+    "focus": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 3,
+      "min": 0.0,
+      "max": 2.0,
+      "values": [
+        "0",
+        "1",
+        "2"
+      ]
+    },
+    "illumination": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "min": 1.0,
+      "max": 2.0,
+      "values": [
+        "1",
+        "2"
+      ]
+    },
+    "image_field": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "min": 1.0,
+      "max": 2.0,
+      "values": [
+        "1",
+        "2"
+      ]
+    },
+    "artifacts": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "min": 1.0,
+      "max": 2.0,
+      "values": [
+        "1",
+        "2"
+      ]
+    },
+    "diabetic_retinopathy": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "min": 0.0,
+      "max": 1.0,
+      "values": [
+        "0",
+        "1"
+      ]
+    },
+    "macular_edema": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "min": 0.0,
+      "max": 1.0,
+      "values": [
+        "0",
+        "1"
+      ]
+    },
+    "scar": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "min": 0.0,
+      "max": 1.0,
+      "values": [
+        "0",
+        "1"
+      ]
+    },
+    "nevus": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "min": 0.0,
+      "max": 1.0,
+      "values": [
+        "0",
+        "1"
+      ]
+    },
+    "amd": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "min": 0.0,
+      "max": 1.0,
+      "values": [
+        "0",
+        "1"
+      ]
+    },
+    "vascular_occlusion": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "min": 0.0,
+      "max": 1.0,
+      "values": [
+        "0",
+        "1"
+      ]
+    },
+    "hypertensive_retinopathy": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "min": 0.0,
+      "max": 1.0,
+      "values": [
+        "0",
+        "1"
+      ]
+    },
+    "drusens": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "min": 0.0,
+      "max": 1.0,
+      "values": [
+        "0",
+        "1"
+      ]
+    },
+    "hemorrhage": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "min": 0.0,
+      "max": 1.0,
+      "values": [
+        "0",
+        "1"
+      ]
+    },
+    "retinal_detachment": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "min": 0.0,
+      "max": 1.0,
+      "values": [
+        "0",
+        "1"
+      ]
+    },
+    "myopic_fundus": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "min": 0.0,
+      "max": 1.0,
+      "values": [
+        "0",
+        "1"
+      ]
+    },
+    "increased_cup_disc": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "min": 0.0,
+      "max": 1.0,
+      "values": [
+        "0",
+        "1"
+      ]
+    },
+    "other": {
+      "dtype": "numeric",
+      "n_missing": 0,
+      "n_distinct": 2,
+      "min": 0.0,
+      "max": 1.0,
+      "values": [
+        "0",
+        "1"
+      ]
+    }
+  },
+  "extra_columns": {
+    "count": 1,
+    "names": [
+      "quality"
+    ]
+  },
+  "unparseable_numeric": {
+    "diabetes_time": 3
+  },
+  "images": {
+    "n_expected": 16266,
+    "n_missing": 0,
+    "n_unreadable": 0
+  },
+  "errors": []
+}

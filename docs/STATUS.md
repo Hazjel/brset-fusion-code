@@ -15,6 +15,7 @@ Klasifikasi referable DR (`DR_ICDR >= 2`) dari foto fundus BRSET v1.0.2, dengan 
 | Config lokal (path data, tidak di-commit) | `C:\brset-fusion\config.local.yaml` |
 | Hasil run (lokal, tidak di-commit) | `C:\brset-fusion\runs\` (per gambar) dan `reports\` (agregat) |
 | PDF paper (lokal, tidak di-commit) | `C:\brset-fusion\literature-pdf\` (82 dari 90 studi) |
+| Penyajian hasil (untuk Pak Rifki) | `notebooks/fm_results.ipynb` (hanya membaca `reports/<run>/fm_cv.json`; dijaga oleh `tests/test_notebook_aggregate_only.py`) |
 | Literature review | `docs/literature/` (laporan, tabel bahasa Indonesia, CSV 90 studi + 85 dikeluarkan, search log) |
 | Arsip sebelum restart 2026-11-17 (SAP fase 2, literature review lama, reports lama, simulasi) | branch/tag `arsip-2026-11-17` di GitHub |
 
@@ -48,7 +49,7 @@ Semua dijalankan dari `C:\brset-fusion` setelah `pip install -r requirements.txt
 4. Data penuh, semua pasien: `configs/fm_all_full.yaml`.
 5. Data uji, sekali saja di akhir, untuk model terpilih: perintah probe yang sama dengan `--stage holdout`.
 
-Detail ada di README, bagian "Frozen foundation-model pilot". Yang dikirim balik untuk dibahas hanya folder `reports/<run>/` (agregat).
+Detail ada di README, bagian "Frozen foundation-model probes". Yang dikirim balik untuk dibahas hanya folder `reports/<run>/` (agregat).
 
 ## Catatan
 
