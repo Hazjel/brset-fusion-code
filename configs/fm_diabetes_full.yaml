@@ -1,0 +1,10 @@
+# Frozen-embedding probes on the whole diabetes cohort. Run after the pilot works:
+#   python -m brset_fusion.run   --config config.local.yaml --preset configs/fm_diabetes_full.yaml --stage schema / split
+#   python -m brset_fusion.probe --config config.local.yaml --preset configs/fm_diabetes_full.yaml                  # embed + CV selection
+#   python -m brset_fusion.probe --config config.local.yaml --preset configs/fm_diabetes_full.yaml --stage holdout  # test split, once
+cohort: diabetes
+subset_patients: null                  # all patients; split settings (70/15/15, seed 42) come from default.yaml
+paths:
+  run_dir: runs/{tag}_fm_full          # {tag} starts with the cohort, so the two full presets do not share folders
+  reports_dir: reports/{tag}_fm_full
+train: {seeds: [0]}                    # optional EfficientNet-B0 baseline on the same split (run --stage train)

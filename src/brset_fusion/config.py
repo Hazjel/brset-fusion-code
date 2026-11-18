@@ -35,10 +35,10 @@ def load_config(path=None, smoke=False, cohort=None, threshold=None, preset=None
 
 
 def _check_local_paths(paths: dict):
-    """Local-only folders (split, predictions, Grad-CAM, image cache, images) must never sit in, contain,
-    or equal the reports folder that the owner sends back."""
+    """Local-only folders (split, predictions, Grad-CAM, image cache, embedding cache, images) must never sit in,
+    contain, or equal the reports folder that the owner sends back."""
     rep = Path(paths["reports_dir"]).resolve()
-    for k in ("run_dir", "cache_dir", "image_dir"):
+    for k in ("run_dir", "cache_dir", "embed_cache", "image_dir"):
         if paths.get(k):
             p = Path(paths[k]).resolve()
             if p == rep or rep in p.parents or p in rep.parents:

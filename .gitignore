@@ -16,6 +16,8 @@ runs/
 *.ckpt
 *.onnx
 *.npy
+*.npz
+embed_cache/
 __pycache__/
 .venv/
 .pytest_cache/

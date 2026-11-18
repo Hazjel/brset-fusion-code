@@ -4,6 +4,7 @@ paths:
   image_dir: C:/data/brset/brazilian-ophthalmological-1.0.2/fundus_photos   # fundus_photos/img#####.jpg
   image_ext: .jpg
   cache_dir: C:/data/brset_cache               # optional; speeds up epochs after the first
+  embed_cache: C:/data/brset_embed_cache       # optional; frozen embeddings shared by the fm_* presets (local only)
 
 schema:
   # BRSET v1.0.2 also has an image-quality column `quality` that is not among the 33 documented

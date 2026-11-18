@@ -4,6 +4,8 @@ paths:
   image_dir: null         # folder holding <image_id><image_ext>
   image_ext: .jpg
   cache_dir: null         # optional pre-resize cache (e.g. C:/data/brset_cache); null = off
+  embed_cache: null       # optional frozen-embedding cache shared by the fm_* presets (local only, per image);
+                          # null = each run keeps its own in run_dir/embeddings
   run_dir: runs/{tag}     # local only (gitignored): split, checkpoints, per-image predictions, Grad-CAM
   reports_dir: reports/{tag}  # aggregate outputs only; {tag} = <cohort>_icdr<threshold>[_smoke]
 
@@ -51,7 +53,7 @@ eval:
   min_cell: 10            # subgroup cells with n < min_cell are suppressed
   gradcam_n: 8            # written to run_dir only
 
-# Frozen foundation-model probes (python -m brset_fusion.probe). Used with configs/fm_pilot.yaml or fm_smoke.yaml.
+# Frozen foundation-model probes (python -m brset_fusion.probe). Used with the configs/fm_*.yaml presets.
 fm:
   backbones: [dinov2_s, retfound_green, dinov2_b]   # see embed.BACKBONES
   image_size: 392         # all backbones; RETFound-Green's weights are 392 px only
