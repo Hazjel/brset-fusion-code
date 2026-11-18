@@ -26,8 +26,9 @@ Dokumen di `docs/literature/` menyebut beberapa file lama (`docs/literature-revi
 |---|---|
 | Literature review BRSET 2023–2026 | Selesai: 90 studi, tabel bahasa Indonesia dengan link, ide perbaikan, tabel paper pembanding. Sudah dikirim ke Pak Rifki (versi 92 studi; revisi 90 studi belum dikirim) |
 | Pipeline foundation model beku (DINOv2-S, DINOv2-B, RETFound-Green + regresi logistik) | Selesai di kode, sudah di `main`. Direview (Reviewer: approve) dan diuji ulang (QA: semua cek lulus, 90 test lulus). Belum diuji pada data asli dengan versi kode terbaru |
-| Smoke test pada data asli | Folder `runs/diabetes_icdr2_fm_smoke` dibuat 2026-11-18 19:15, kemungkinan dengan kode versi awal (7bbaeaa) [dugaan dari waktu commit]. Perlu diulang dengan kode terbaru: file seleksi lama ditolak dan embedding diekstrak ulang |
-| Pilot, data penuh, hasil akhir | Belum |
+| Smoke test pada data asli (kode terbaru) | Lulus 2026-11-19: 16.266 gambar / 8.524 pasien terbaca, 0 rusak; data uji tidak disentuh; ketiga backbone jalan di GPU |
+| Pilot (600 pasien diabetes, 5-fold CV, data uji tidak dipakai) | Lulus 2026-11-19. AUROC CV: DINOv2-S 0,936 ± 0,030; RETFound-Green 0,940 ± 0,024; DINOv2-B 0,948 ± 0,024. Semua CI selisih berpasangan melewati 0, jadi terpilih RETFound-Green (aturan: yang lebih ringan). Ekstraksi sekitar 32-42 s per 970 gambar per backbone. Hasil pilot, belum untuk klaim. Laporan: `reports/diabetes_icdr2_fm_pilot/fm_cv.md` |
+| Data penuh pasien diabetes | Berikutnya (`configs/fm_diabetes_full.yaml`), lalu semua pasien, lalu holdout sekali di akhir |
 
 ## Langkah berikutnya (urut)
 
