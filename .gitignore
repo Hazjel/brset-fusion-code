@@ -8,6 +8,8 @@ data/
 !reports/*/roc.png
 !reports/*/calibration.png
 !reports/*/subgroups.png
+# De-identified example photos, exported and checked by the owner (README, Data rules)
+!figures/samples/*.png
 reports/*_smoke/
 config.local.yaml
 checkpoints/

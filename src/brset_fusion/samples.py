@@ -1,0 +1,114 @@
+"""python -m brset_fusion.samples --config config.local.yaml --preset configs/<preset>.yaml
+
+Owner-run export of a few de-identified example fundus photos (train split, one per ICDR grade) to figures/samples/.
+This folder is the one documented exception to "nothing row-level leaves the machine": the owner looks at every
+image before `git add`. The sample -> image_id mapping stays in the run directory."""
+import argparse
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from PIL import Image
+
+from .config import load_config
+from .data import _lower, _norm, read_labels
+from .run import _with_split
+
+QUALITY = ("focus", "illumination", "image_field", "artifacts")
+MEANING = {0: "Tidak ada retinopati diabetik", 1: "NPDR ringan (retinopati diabetik non-proliferatif ringan)",
+           2: "NPDR sedang", 3: "NPDR berat", 4: "PDR (retinopati diabetik proliferatif)"}
+
+
+def train_rows(cfg) -> pd.DataFrame:
+    """Train-split rows with `grade` and `ok` (all four quality labels hold a schema.quality_adequate value)."""
+    df = _with_split(cfg, ("train",))  # the other patients' rows are dropped from the raw label file first
+    assert (df["split"] == "train").all()
+    raw = read_labels(cfg["paths"]["labels_csv"], cfg)
+    q = raw.set_index(raw["image_id"].str.strip()).loc[df["image_id"], list(QUALITY)]
+    good = q.apply(_norm).isin(_lower(cfg["schema"]["quality_adequate"]))  # e.g. focus = 0 (unknown) is not adequate
+    for c in QUALITY:
+        print(f"{c}: {int(good[c].sum())} of {len(df)} train images adequate")
+    return df.assign(grade=df["dr_icdr"].astype(int), ok=good.all(axis=1).to_numpy())
+
+
+def pick(df: pd.DataFrame, per_grade: int, seed: int, quality: bool = True) -> pd.DataFrame:
+    """Up to per_grade rows per ICDR grade, at most one per patient over the whole selection; adds `file`."""
+    pool = df.sort_values("image_id").sample(frac=1, random_state=seed)  # fixed order, then a seeded shuffle
+    cands = {}
+    for g in MEANING:
+        c = pool[pool["grade"] == g]
+        good = c[c["ok"]]
+        print(f"ICDR {g}: {len(c)} train images, {len(good)} with all four quality labels adequate")
+        if quality and good.empty and len(c):
+            print(f"ICDR {g}: FALLBACK, no quality-adequate candidate; choosing among all {len(c)} train images "
+                  "of this grade. Check that photo with extra care.")
+        cands[g] = good if quality and len(good) else c
+    used, out = set(), []
+    for g in sorted(cands, key=lambda g: len(cands[g])):  # rarest grade first, so it keeps its patients
+        c = cands[g][~cands[g]["patient_id"].isin(used)].drop_duplicates("patient_id").head(per_grade)
+        if len(c) < per_grade:
+            print(f"ICDR {g}: only {len(c)} of {per_grade} sample(s) available in the train split")
+        used.update(c["patient_id"])
+        out.append(c.assign(file=[f"icdr{g}_{k + 1}.png" for k in range(len(c))]))
+    return pd.concat(out).sort_values("file")
+
+
+def export(src: Path, dst: Path, long_side: int):
+    with Image.open(src) as im:
+        im = im.convert("RGB")
+        im.thumbnail((long_side, long_side))  # keeps the aspect ratio; never enlarges
+        # A new image from the pixel array: no EXIF, ICC profile, comment or other metadata is carried over.
+        Image.fromarray(np.asarray(im)).save(dst, format="PNG")
+
+
+def readme(files) -> str:
+    """files: (file name, grade) pairs. Nothing else may reach this text: no ids, camera, age or sex."""
+    rows = "".join(f'| <img src="{f}" width="240"> | `{f}` | {g} | {MEANING[g]} |\n' for f, g in files)
+    return ("# Contoh foto fundus BRSET per derajat ICDR\n\n"
+            "Dibuat oleh `python -m brset_fusion.samples`; jangan diedit manual. Foto dipilih acak (seed tetap) dari "
+            "data latih, diperkecil, dan disimpan ulang dari piksel tanpa metadata. Pemilik data memeriksa setiap "
+            "foto sebelum commit. Referable DR = ICDR 2 ke atas.\n\n"
+            "Sumber: BRSET v1.0.2 (PhysioNet Credentialed Health Data License 1.5.0). Hanya contoh ilustrasi; "
+            "dataset tidak dibagikan lewat repo ini.\n\n"
+            "| Foto | File | Derajat ICDR | Arti |\n|---|---|---|---|\n" + rows)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="python -m brset_fusion.samples")
+    ap.add_argument("--config", required=True)
+    ap.add_argument("--preset", help="the preset whose runs/<run>/split.csv is used, e.g. configs/fm_all_full.yaml")
+    ap.add_argument("--per-grade", type=int, default=1)
+    ap.add_argument("--long-side", type=int, default=768, help="output size in px (long side)")
+    ap.add_argument("--no-quality-filter", action="store_true",
+                    help="also consider images whose focus/illumination/image_field/artifacts label is not adequate")
+    ap.add_argument("--seed", type=int, help="default: split.seed; change it to draw other images after a failed check")
+    ap.add_argument("--out", default="figures/samples")
+    ap.add_argument("--overwrite", action="store_true", help="replace the samples already in --out")
+    a = ap.parse_args(argv)
+    cfg = load_config(a.config, preset=a.preset)
+    p, out = cfg["paths"], Path(a.out)
+    mapping = Path(p["run_dir"]) / "samples_map.txt"  # image ids: run dir only
+    if out.resolve() in mapping.resolve().parents:
+        raise SystemExit(f"--out ({out}) must not contain the run directory: the id mapping would sit next to the samples")
+    if out.exists() and any(out.iterdir()) and not a.overwrite:
+        raise SystemExit(f"{out} already contains files: nothing written. Pass --overwrite to replace the samples.")
+    if not p.get("image_dir"):
+        raise SystemExit("paths.image_dir is not set")
+
+    picks = pick(train_rows(cfg), a.per_grade, cfg["split"]["seed"] if a.seed is None else a.seed,
+                 quality=not a.no_quality_filter)
+    out.mkdir(parents=True, exist_ok=True)
+    for f in out.glob("icdr*.png"):  # only with --overwrite: no stale sample survives
+        f.unlink()
+    for r in picks.itertuples():
+        export(Path(p["image_dir"]) / f"{r.image_id}{p['image_ext']}", out / r.file, a.long_side)
+    (out / "README.md").write_text(readme(zip(picks["file"], picks["grade"])), encoding="utf-8")
+    mapping.write_text("".join(f"{r.file}\t{r.image_id}\n" for r in picks.itertuples()))
+    print(f"\n{len(picks)} sample(s) written to {out}; mapping (local only, never commit) in {mapping}\n"
+          "BEFORE `git add`: open EVERY image in that folder. Commit only if none shows burned-in text (name, date, "
+          "id) or anything else that could identify a person. If one fails, run again with --overwrite --seed <other "
+          "number> and check the new images.")
+
+
+if __name__ == "__main__":
+    main()

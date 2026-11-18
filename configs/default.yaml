@@ -26,6 +26,7 @@ schema:
   diabetes:    {positive: ["yes"], negative: ["no"]}
   insulin_use: {positive: ["yes"], negative: ["no"]}
   patient_sex: {male: ["1"], female: ["2"]}
+  quality_adequate: ["1"]     # focus / illumination / image_field / artifacts: value meaning adequate (samples.py)
   numeric: [patient_age, diabetes_time]
   numeric_unparseable: fail   # fail | missing  (missing = treat unparseable text as missing)
   low_cardinality_max: 20     # schema report lists distinct values only up to this many
