@@ -188,7 +188,62 @@ def test_failed_export_leaves_the_previous_samples_and_mapping(env, monkeypatch)
     assert snapshot(env) != before and set(env.mapped()[1]) == {f"icdr{g}_1.png" for g in range(5)}
 
 
+def fail_replace(monkeypatch, n) -> list:
+    """The n-th os.replace of a run raises, as when a viewer holds a file open; the others are real."""
+    real, calls = samples.os.replace, []
+
+    def replace(src, dst):
+        calls.append(str(dst))
+        if len(calls) == n:
+            raise PermissionError(f"{dst} in use")
+        real(src, dst)
+
+    monkeypatch.setattr(samples.os, "replace", replace)
+    return calls
+
+
+@pytest.mark.parametrize("n, step", [(1, "moving the old folder aside"), (2, "moving the new folder to out"),
+                                     (3, "replacing the mapping")])
+def test_failed_install_restores_the_previous_samples_and_mapping(env, monkeypatch, n, step):
+    env.export("s", "--long-side", "32")
+    before = snapshot(env)
+    calls = fail_replace(monkeypatch, n)
+    with pytest.raises(PermissionError, match="in use"):
+        env.export("s", "--overwrite", "--seed", "7", "--per-grade", "2", "--no-quality-filter", "--long-side", "16")
+    assert len(calls) == n and calls[-1].endswith("samples_map.txt") == (n == 3), step
+    # PNGs, README and mapping byte-identical; no staging or backup folder and no samples_map.txt.new left
+    assert snapshot(env) == before
+
+    monkeypatch.undo()
+    env.export("s", "--overwrite", "--seed", "7", "--long-side", "16")
+    after = snapshot(env)
+    assert set(after) == set(before)  # the same files and folders, nothing left over ...
+    assert not [k for k in after if k.endswith((".png", "_map.txt")) and after[k] == before[k]]  # ... all replaced
+
+
+def test_backup_that_cannot_be_removed_does_not_undo_the_new_samples(env, monkeypatch, capsys):
+    env.export("s", "--long-side", "32")
+    old_map = env.mapped()[1]
+    monkeypatch.setattr(samples.shutil, "rmtree", lambda *a, **k: None)  # the old folder stays behind
+    files = env.export("s", "--overwrite", "--seed", "7", "--long-side", "16")
+    assert "delete that folder by hand" in capsys.readouterr().out
+    assert [f.name for f in files] == ["README.md", *(f"icdr{g}_1.png" for g in range(5))] and env.mapped()[1] != old_map
+    for f in files[1:]:
+        with Image.open(f) as im:
+            assert max(im.size) == 16
+
+
+@pytest.mark.parametrize("n", [1, 2])
+def test_failed_first_export_leaves_no_folder_and_no_mapping(env, monkeypatch, n):
+    before = snapshot(env)
+    calls = fail_replace(monkeypatch, n)
+    with pytest.raises(PermissionError, match="in use"):
+        env.export("s")
+    assert len(calls) == n and snapshot(env) == before and not (env.tmp / "s").exists()
+
+
 def snapshot(env) -> dict:
-    """Every file outside the label/image/config inputs: the samples, their README and the run folder."""
-    return {f.relative_to(env.tmp).as_posix(): f.read_bytes() for f in env.tmp.rglob("*")
-            if f.is_file() and f.parent.name != "img" and f.parent != env.tmp}
+    """Every file and folder outside the label/image/config inputs: the samples, their README, the run folder and
+    anything a run left next to them (folders map to None)."""
+    return {f.relative_to(env.tmp).as_posix(): f.read_bytes() if f.is_file() else None for f in env.tmp.rglob("*")
+            if f.relative_to(env.tmp).parts[0] != "img" and not (f.is_file() and f.parent == env.tmp)}

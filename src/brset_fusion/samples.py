@@ -111,7 +111,7 @@ def main(argv=None):
                     help="also consider images whose focus/illumination/image_field/artifacts label is not adequate")
     ap.add_argument("--seed", type=int, help="default: split.seed; change it to draw other images after a failed check")
     ap.add_argument("--out", default="figures/samples")
-    ap.add_argument("--overwrite", action="store_true", help="replace the samples already in --out")
+    ap.add_argument("--overwrite", action="store_true", help="replace the whole --out folder")
     a = ap.parse_args(argv)
     if a.long_side < 1 or a.per_grade < 1:
         raise SystemExit("--long-side and --per-grade must be at least 1")
@@ -128,19 +128,34 @@ def main(argv=None):
     picks = pick(train_rows(cfg), a.per_grade, cfg["split"]["seed"] if a.seed is None else a.seed,
                  quality=not a.no_quality_filter)
     out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = Path(tempfile.mkdtemp(dir=out.parent, prefix=f".{out.name}-"))  # next to out: same filesystem
-    try:  # everything is written here first: a failure leaves the previous samples and their mapping as they were
+    # Everything is written to a staging folder next to out (same filesystem) and to samples_map.txt.new, then
+    # installed as one folder swap. Any failure puts the previous samples and their mapping back as they were.
+    tmp = Path(tempfile.mkdtemp(dir=out.parent, prefix=f".{out.name}-"))
+    old, new_map = tmp.with_name(tmp.name + "-old"), mapping.with_name(mapping.name + ".new")
+    backed_up = installed = False
+    try:
         for r in picks.itertuples():
             export(Path(p["image_dir"]) / f"{r.image_id}{p['image_ext']}", tmp / r.file, a.long_side)
         (tmp / "README.md").write_text(readme(zip(picks["file"], picks["grade"])), encoding="utf-8")
-        out.mkdir(exist_ok=True)
-        for f in tmp.iterdir():
-            os.replace(f, out / f.name)
+        new_map.write_text("".join(f"{r.file}\t{r.image_id}\n" for r in picks.itertuples()))
+        if out.exists():
+            os.replace(out, old)
+            backed_up = True
+        os.replace(tmp, out)
+        installed = True
+        os.replace(new_map, mapping)
+    except BaseException:  # roll back whatever part of the swap happened
+        if installed:
+            os.rename(out, tmp)  # the new folder, not the original; removed below
+        if backed_up:
+            os.rename(old, out)
+        raise
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    for f in set(out.glob("icdr*.png")) - {out / n for n in picks["file"]}:  # only with --overwrite: stale samples
-        f.unlink()
-    mapping.write_text("".join(f"{r.file}\t{r.image_id}\n" for r in picks.itertuples()))
+        new_map.unlink(missing_ok=True)
+    shutil.rmtree(old, ignore_errors=True)  # only after the swap succeeded; a failure here leaves the result alone
+    if old.exists():
+        print(f"note: could not remove the previous samples in {old}; delete that folder by hand")
     print(f"\n{len(picks)} sample(s) written to {out}; mapping (local only, never commit) in {mapping}\n"
           "BEFORE `git add`: open EVERY image in that folder. Commit only if none shows burned-in text (name, date, "
           "id) or anything else that could identify a person. If one fails, run again with --overwrite --seed <other "
