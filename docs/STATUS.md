@@ -4,7 +4,7 @@ Terakhir diperbarui: 2026-11-18. File ini adalah satu-satunya ringkasan progres.
 
 ## Tujuan
 
-Klasifikasi referable DR (`DR_ICDR >= 2`) dari foto fundus BRSET v1.0.2, dengan split per pasien (70/15/15, seed 42). Arahan dosen pembimbing (Pak Rifki, 2026-11-18): pakai foundation model (DINOv2 atau RETFound), mulai dengan data sedikit dulu supaya bug cepat ketahuan, lalu lanjut ke data penuh. Target yang disebut: minimal 0,99 (metriknya masih perlu dikonfirmasi ke Pak Rifki: AUC atau akurasi).
+Klasifikasi referable DR (`DR_ICDR >= 2`) dari foto fundus BRSET v1.0.2, dengan split per pasien (70/15/15, seed 42). Arahan dosen pembimbing (Pak Rifki, 2026-11-18): pakai foundation model (DINOv2 atau RETFound), mulai dengan data sedikit dulu supaya bug cepat ketahuan, lalu lanjut ke data penuh. Target dari Pak Rifki: **AUROC minimal 0,99** (dikonfirmasi 2026-11-19: metriknya AUC). Pak Rifki juga meminta sampel foto fundus ditampilkan di repo.
 
 ## Lokasi
 
@@ -55,4 +55,4 @@ Detail ada di README, bagian "Frozen foundation-model probes". Yang dikirim bali
 
 - **Data sintetis** (`tests/synth.py`) hanya untuk menguji kode, karena agen tidak boleh membuka data BRSET (lisensi PhysioNet). Data sintetis bukan bagian dari penelitian dan tidak pernah masuk hasil.
 - Data uji (15%) tidak dipakai untuk memilih model. Holdout menolak jalan sebelum seleksi CV selesai.
-- Pertanyaan terbuka ke Pak Rifki: target 0,99 itu AUC atau akurasi.
+- Pertanyaan terbuka ke Pak Rifki: perlu tidak baseline CNN biasa (EfficientNet) pada split yang sama; rumusan pertanyaan penelitian yang baru.
