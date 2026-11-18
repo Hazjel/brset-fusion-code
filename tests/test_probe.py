@@ -1,5 +1,7 @@
 """Frozen-embedding probes on synthetic data. No weights are downloaded: backbones are mocked or built untrained."""
 import json
+import re
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -167,9 +169,8 @@ def synth_run(tmp_path, suffix="fm_smoke", n_patients=320, **over):
     return args, tmp_path / "runs" / f"diabetes_icdr2_{suffix}"
 
 
-def cached_ids(folder, name="dinov2_s", size=28) -> list[str]:
-    with np.load(Path(folder) / f"{name}_{size}px_fp32_v{embed.PREPROC_VERSION}.npz") as z:
-        return z["ids"].tolist()
+def cached_ids(cfg, name="dinov2_s") -> list[str]:
+    return sorted(f.stem for f in embed.embed_dir(cfg, name).glob("*.npy"))
 
 
 def test_probe_end_to_end_with_mock_backbones(tmp_path, mock, capsys):
@@ -206,8 +207,8 @@ def test_probe_end_to_end_with_mock_backbones(tmp_path, mock, capsys):
     assert md.count("primary (selected by CV)") == 1 and md.count("secondary (not used for selection)") == 3
     assert f"| {sel['selected']} | primary (selected by CV)" in md
     for n in names:  # per-run cache: every image once, test images added by holdout
-        ids = cached_ids(run / "embeddings", n)
-        assert sorted(ids) == sorted(df["image_id"])
+        assert embed.embed_dir(cfg, n).parent == run / "embeddings"
+        assert cached_ids(cfg, n) == sorted(df["image_id"])
     b = ho["header"]["backbones"]["dinov2_s"]
     assert (b["n_reused"], b["n_extracted"]) == (int((df["split"] != "test").sum()), int((df["split"] == "test").sum()))
 
@@ -235,12 +236,15 @@ def test_holdout_refuses_without_matching_selection(tmp_path, mock):
     assert e.value.code not in (None, 0)
     assert mock["images"] == n_dev and not (run / "fm_holdout.json").exists()  # no test image was embedded
 
-    changed.write_text(yaml.safe_dump({**conf, "fm": {**conf["fm"], "batch_size": 8}}))  # cannot change the selection
+    # batch size, workers and the cache location cannot change the selection
+    changed.write_text(yaml.safe_dump({**conf, "fm": {**conf["fm"], "batch_size": 8, "num_workers": 0},
+                                       "paths": {**conf["paths"], "embed_cache": str(tmp_path / "other_cache")}}))
     probe.main(["--config", str(changed), "--preset", args[3], "--stage", "holdout"])
     assert (run / "fm_holdout.json").exists()
 
     run_main([*args, "--stage", "split"])  # same split again: still accepted
-    probe.load_selection(load_config(args[1], preset=args[3]))
+    cfg = load_config(args[1], preset=args[3])
+    probe.load_selection(cfg, probe._with_split(cfg))
     s = pd.read_csv(run / "split.csv", dtype=str)
     s.iloc[::-1].to_csv(run / "split.csv", index=False)  # a different split file
     with pytest.raises(SystemExit, match="different split.csv"):
@@ -249,14 +253,15 @@ def test_holdout_refuses_without_matching_selection(tmp_path, mock):
 
 def test_default_stage_never_reads_the_test_split(tmp_path, mock):
     args, run = synth_run(tmp_path)
-    df = probe._with_split(load_config(args[1], preset=args[3]))
+    cfg = load_config(args[1], preset=args[3])
+    df = probe._with_split(cfg)
     te = df["split"] == "test"
     for i in df.loc[te, "image_id"]:  # poison: any attempt to open a test image fails
         (tmp_path / "img" / f"{i}.jpg").write_bytes(b"not an image")
     probe.main(args)
     assert (run / "fm_cv.json").exists() and (run / "fm_selection.json").exists()
     for n in embed.BACKBONES:
-        assert sorted(cached_ids(run / "embeddings", n)) == sorted(df.loc[~te, "image_id"])  # no test row cached
+        assert cached_ids(cfg, n) == sorted(df.loc[~te, "image_id"])  # no test row cached
     assert mock["images"] == 3 * int((~te).sum())
     probe.main([*args, "--stage", "embed"])
     assert mock["images"] == 3 * int((~te).sum())
@@ -284,7 +289,8 @@ def test_shared_cache_reuses_overlap_and_extracts_only_new_images(tmp_path, mock
     cache = tmp_path / "embed_cache"
     args1, run1 = synth_run(tmp_path, paths={"embed_cache": str(cache)})
     probe.main(args1)
-    first = set(cached_ids(cache))
+    cfg1 = load_config(args1[1], preset=args1[3])
+    first = set(cached_ids(cfg1))
     assert mock["images"] == 3 * len(first) and not (run1 / "embeddings").exists()
 
     # a larger patient set with its own run/report folders and the same cache; exported like the pilot and full runs
@@ -296,7 +302,7 @@ def test_shared_cache_reuses_overlap_and_extracts_only_new_images(tmp_path, mock
     mock["images"] = 0
     probe.main(args2)
     assert mock["images"] == 3 * len(dev2 - first)  # only the new images went through the backbones
-    assert set(cached_ids(cache)) == first | dev2
+    assert set(cached_ids(cfg1)) == first | dev2
     rep = tmp_path / "reports" / "diabetes_icdr2_fm_big"
     for b in json.loads((rep / "fm_cv.json").read_text())["header"]["backbones"].values():
         assert (b["n_reused"], b["n_extracted"]) == (len(dev2 & first), len(dev2 - first))
@@ -308,8 +314,8 @@ def test_shared_cache_reuses_overlap_and_extracts_only_new_images(tmp_path, mock
                                                       "fm_selection.json", "schema_report.json"]
     text = "".join(f.read_text(encoding="utf-8") for f in rep.iterdir())
     assert not any(i in text for i in [*df2["image_id"], *df2["patient_id"]])
-    assert not (run2 / "embeddings").exists() and {f.suffix for f in cache.iterdir()} == {".npz"}
-    produced = {f.relative_to(tmp_path).parts[0] for f in tmp_path.rglob("*.npz")}
+    assert not (run2 / "embeddings").exists() and {f.suffix for f in cache.rglob("*") if f.is_file()} == {".npy"}
+    produced = {f.relative_to(tmp_path).parts[0] for f in tmp_path.rglob("*.np[yz]")}
     assert produced == {"embed_cache"}
 
 
@@ -327,10 +333,144 @@ def test_cache_not_reused_for_other_size_backbone_or_preprocessing(tmp_path, moc
     assert n_extracted("retfound_green") == 12  # same dim, other backbone
     other_size = {**cfg, "fm": {**cfg["fm"], "image_size": 42}}
     assert n_extracted("dinov2_s", other_size) == 12 and n_extracted("dinov2_s", other_size) == 0
+
+    # same ids under another extension are other files: extracted from them, never served from the .jpg embeddings
+    lab = pd.read_csv(tmp_path / "labels.csv", dtype=str)
+    write_images(lab[lab["image_id"].isin(ids)], tmp_path / "img", size=40, ext=".png", seed=9)
+    png = {**cfg, "paths": {**cfg["paths"], "image_ext": ".png"}}
+    assert n_extracted("dinov2_s", png) == 12 and n_extracted("dinov2_s", png) == 0
+    assert not np.array_equal(embed.extract("dinov2_s", ids, png)[0], embed.extract("dinov2_s", ids, cfg)[0])
+    moved = {**cfg, "paths": {**cfg["paths"], "image_dir": str(tmp_path / "elsewhere")}}
+    assert len({embed.embed_dir(c, "dinov2_s") for c in (cfg, png, moved)}) == 3  # other folder: other cache key too
+
     monkeypatch.setattr(embed, "PREPROC_VERSION", embed.PREPROC_VERSION + 1)
     assert n_extracted("dinov2_s") == 12
-    assert len(list((tmp_path / "embed_cache").iterdir())) == 4 and mock["images"] == 48
+    assert len(list((tmp_path / "embed_cache").iterdir())) == 5 and mock["images"] == 60
 
-    moved = {**cfg, "paths": {**cfg["paths"], "image_dir": str(tmp_path / "elsewhere")}}
-    with pytest.raises(SystemExit, match="another folder"):  # same ids, other image folder: refused, not reused
-        embed.extract("dinov2_s", ids, moved)
+
+def test_default_stage_never_reads_test_labels(tmp_path, mock, monkeypatch, capsys):
+    args, run = synth_run(tmp_path)
+    real = probe._with_split
+
+    def poisoned(cfg):  # test-split labels are unusable: a check on them fails, a count of them shows up
+        df = real(cfg)
+        df["y"] = df["y"].astype(float)
+        df.loc[df["split"] == "test", "y"] = np.nan
+        return df
+
+    monkeypatch.setattr(probe, "_with_split", poisoned)
+    capsys.readouterr()
+    probe.main(args)
+    out = capsys.readouterr().out
+    assert re.search(r"^train: ", out, re.M) and not re.search(r"^test: ", out, re.M)  # no label check on test
+    cvr = json.loads((run / "fm_cv.json").read_text())
+    assert list(cvr["header"]["counts"]) == list(probe.DEV)  # development counts only
+    assert cvr["header"]["checks"]["splits_checked"] == list(probe.DEV)
+    md = (run / "fm_cv.md").read_text(encoding="utf-8")
+    assert "| test |" not in md and "test split is not read at this stage" in md
+    with pytest.raises(SystemExit, match="split test does not contain both classes"):  # holdout does check them
+        probe.main([*args, "--stage", "holdout"])
+    assert not (run / "fm_holdout.json").exists()
+
+    monkeypatch.setattr(probe, "_with_split", real)  # with real labels the holdout report has all four splits
+    probe.main(args)
+    probe.main([*args, "--stage", "holdout"])
+    ho = json.loads((run / "fm_holdout.json").read_text())
+    assert list(ho["header"]["counts"]) == list(probe.SPLITS)
+    assert ho["header"]["checks"]["splits_checked"] == list(probe.SPLITS)
+
+
+def test_holdout_refuses_when_development_inputs_changed(tmp_path, mock, monkeypatch):
+    args, run = synth_run(tmp_path)
+    probe.main(args)
+    n_dev = mock["images"]
+    sel = json.loads((run / "fm_selection.json").read_text())
+    assert set(sel["dev_inputs"]) == {"rows_sha256", "image_source_sha256", "precision"}
+    assert str(tmp_path) not in json.dumps(sel)  # hashes, not local paths
+
+    # the same ids as other files: another extension, another folder (both exist, so the schema check passes)
+    lab = pd.read_csv(tmp_path / "labels.csv", dtype=str, keep_default_na=False)
+    write_images(lab, tmp_path / "img", size=40, ext=".png")
+    shutil.copytree(tmp_path / "img", tmp_path / "img2")
+    conf = yaml.safe_load(Path(args[1]).read_text())
+    other = tmp_path / "other.yaml"
+    other.write_text(yaml.safe_dump({**conf, "paths": {**conf["paths"], "image_ext": ".png"}}))
+    with pytest.raises(SystemExit, match=r"different development data \(differs in: image_source_sha256\)"):
+        probe.main(["--config", str(other), "--preset", args[3], "--stage", "holdout"])
+    other.write_text(yaml.safe_dump({**conf, "paths": {**conf["paths"], "image_dir": str(tmp_path / "img2")}}))
+    with pytest.raises(SystemExit, match=r"differs in: image_source_sha256"):
+        probe.main(["--config", str(other), "--preset", args[3], "--stage", "holdout"])
+
+    with monkeypatch.context() as m:  # selection made on fp32, holdout would run on fp16
+        m.setattr(probe, "precision", lambda cfg: "fp16")
+        with pytest.raises(SystemExit, match=r"differs in: precision"):
+            probe.main([*args, "--stage", "holdout"])
+
+    # the label of one development row changes; split.csv is untouched
+    df = probe._with_split(load_config(args[1], preset=args[3]))
+    row = df[df["split"] == "train"].iloc[0]
+    split_before = (run / "split.csv").read_bytes()
+    lab.loc[lab["image_id"] == row["image_id"], "DR_ICDR"] = "0" if row["y"] else "4"
+    lab.to_csv(tmp_path / "labels.csv", index=False)
+    assert probe._with_split(load_config(args[1], preset=args[3]))["y"].sum() != df["y"].sum()
+    assert (run / "split.csv").read_bytes() == split_before
+    with pytest.raises(SystemExit, match=r"different development data \(differs in: rows_sha256\)") as e:
+        probe.main([*args, "--stage", "holdout"])
+    assert e.value.code not in (None, 0)
+    assert mock["images"] == n_dev and not (run / "fm_holdout.json").exists()  # no test image was embedded
+
+    probe.main(args)  # selecting again on the changed labels makes holdout runnable
+    probe.main([*args, "--stage", "holdout"])
+    assert (run / "fm_holdout.json").exists()
+
+
+def test_selection_refuses_schema_change_affecting_the_cv_cohort(tmp_path, mock):
+    args, run = synth_run(tmp_path, subset_patients=None)  # whole synthetic diabetes cohort
+    probe.main(args)
+    cfg = load_config(args[1], preset=args[3])
+    conf = yaml.safe_load(Path(args[1]).read_text())
+    changed = tmp_path / "schema.yaml"  # DR_ICDR == 4 now counts as missing, so those rows leave the cohort
+    changed.write_text(yaml.safe_dump({**conf, "schema": {"missing_markers": [*cfg["schema"]["missing_markers"], "4"]}}))
+    cargs = ["--config", str(changed), "--preset", args[3]]
+    cfg2 = load_config(cargs[1], preset=cargs[3])
+
+    def n_dev(c):
+        return int((probe._with_split(c)["split"] != "test").sum())
+
+    assert n_dev(cfg2) < n_dev(cfg)  # fewer train + validation rows ...
+    assert probe.config_hash(cfg2) == probe.config_hash(cfg)  # ... under the same config hash and split.csv
+    with pytest.raises(SystemExit, match=r"different development data \(differs in: rows_sha256\)") as e:
+        probe.main([*cargs, "--stage", "holdout"])
+    assert e.value.code not in (None, 0) and not (run / "fm_holdout.json").exists()
+    probe.main([*args, "--stage", "holdout"])  # the config used for the selection is still accepted
+    assert (run / "fm_holdout.json").exists()
+
+
+def test_default_stage_does_not_load_cached_test_embeddings(tmp_path, mock, monkeypatch):
+    args, run = synth_run(tmp_path, paths={"embed_cache": str(tmp_path / "embed_cache")})
+    cfg = load_config(args[1], preset=args[3])
+    df = probe._with_split(cfg)
+    test_ids = set(df.loc[df["split"] == "test", "image_id"])
+    dev_ids = set(df["image_id"]) - test_ids
+    for n, spec in embed.BACKBONES.items():  # warm cache: test rows left by an earlier holdout or another run
+        d = embed.embed_dir(cfg, n)
+        d.mkdir(parents=True)
+        for i in test_ids:
+            np.save(d / f"{i}.npy", np.full(spec["dim"], np.nan, np.float32))  # sentinel
+
+    loaded, real = [], np.load
+
+    def spy(file, *a, **k):  # every cache read goes through np.load
+        loaded.append(Path(file).stem)
+        return real(file, *a, **k)
+
+    monkeypatch.setattr(np, "load", spy)
+    probe.main(args)  # extracts the development images; the sentinels are left alone
+    assert not loaded and mock["images"] == 3 * len(dev_ids)
+    probe.main(args)  # warm run: reads the development rows only
+    assert set(loaded) == dev_ids and len(loaded) == 3 * len(dev_ids) and not set(loaded) & test_ids
+    for n, spec in embed.BACKBONES.items():  # writing new rows did not rewrite the others
+        assert all(np.isnan(real(embed.embed_dir(cfg, n) / f"{i}.npy")).all() for i in test_ids)
+    with pytest.raises(SystemExit, match="NaN"):  # holdout is the first stage that loads them
+        probe.main([*args, "--stage", "holdout"])
+    assert set(loaded) >= test_ids

@@ -3,11 +3,13 @@
     python -m brset_fusion.probe --config config.local.yaml --preset configs/fm_pilot.yaml                  # embed + cv
     python -m brset_fusion.probe --config config.local.yaml --preset configs/fm_pilot.yaml --stage holdout  # afterwards
 
-cv (model selection, the default): grouped (patient) stratified k-fold CV on train + val_a + val_b. Test-split images
-    are not embedded and test rows are dropped before any model is fitted. Every backbone uses the same folds; pairs
+cv (model selection, the default): grouped (patient) stratified k-fold CV on train + val_a + val_b. Of the test rows
+    only patient_id and split are used (patient disjointness); their labels, counts, images and cached embeddings
+    are not read, and the rows are dropped before anything else runs. Every backbone uses the same folds; pairs
     are compared with the paired patient bootstrap of the mean fold ΔAUROC (inference.paired_patient_bootstrap),
     `select` applies the pre-specified rule, and the choice is written to fm_selection.json.
-holdout: only with an fm_selection.json made by cv with the same config and split. Fit on train, Youden threshold on
+holdout: only with an fm_selection.json made by cv with the same config, split, development rows (ids, patients,
+    labels), image source and fp16/fp32. Checks the test split's counts and classes. Fit on train, Youden threshold on
     val_b, evaluated once on test (evaluate.metrics, paired_bootstrap_delta). The selected backbone is the primary
     result; the other backbones, and the EfficientNet-B0 image-only baseline when `brset_fusion.run --stage train`
     ran with the same preset, are secondary rows that played no part in the selection.
@@ -29,7 +31,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from .config import load_config
-from .embed import BACKBONES, PREPROC_VERSION, extract
+from .embed import BACKBONES, PREPROC_VERSION, extract, precision, source_id
 from .evaluate import metrics, paired_bootstrap_delta, youden
 from .inference import Fold, auroc, paired_patient_bootstrap
 from .run import SPLITS, _counts, _dirs, _with_split, disclosure_gate
@@ -40,12 +42,14 @@ SELECTION_RULE = ("Fixed before any result: the highest mean CV AUROC wins, unle
                   "(DINOv2-S / RETFound-Green before DINOv2-B; equal size: higher mean CV AUROC).")
 
 
-def check_split(df, tol=0.10) -> dict:
-    """Hard failures exit. Per-split counts are printed locally; the report gets suppressed counts via _counts."""
+def check_split(df, splits=SPLITS, tol=0.10) -> dict:
+    """Hard failures exit. Per-split counts are printed locally; the report gets suppressed counts via _counts.
+    Patient disjointness uses patient_id + split of every row. Labels are read for `splits` only: before holdout
+    these are the development splits, so no test label is touched."""
     if df.groupby("patient_id")["split"].nunique().max() > 1:
         raise SystemExit("a patient_id appears in more than one split")
-    overall, warnings = df["y"].mean(), []
-    for s in SPLITS:
+    overall, warnings = df.loc[df["split"].isin(splits), "y"].mean(), []
+    for s in splits:
         d = df[df["split"] == s]
         print(f"{s}: {len(d)} images, {d['patient_id'].nunique()} patients, {int(d['y'].sum())} positives, "
               f"prevalence {d['y'].mean():.3f}")
@@ -58,7 +62,7 @@ def check_split(df, tol=0.10) -> dict:
     for w in warnings:
         print(f"WARNING: {w}")
     return {"patients_disjoint_across_splits": True, "both_classes_in_every_split": True,
-            "prevalence_warnings": warnings}
+            "splits_checked": list(splits), "prevalence_warnings": warnings}
 
 
 def fit_predict(X, y, groups, X_out, fm, seed) -> np.ndarray:
@@ -140,6 +144,14 @@ def _split_hash(cfg) -> str:
     return hashlib.sha256((Path(cfg["paths"]["run_dir"]) / "split.csv").read_bytes()).hexdigest()
 
 
+def dev_inputs(df, cfg) -> dict:
+    """What the CV saw besides the config: the development rows (ids, patients, splits, labels), the image files
+    and the embedding precision. Hashes only, because fm_selection.json sits in the report folder."""
+    d = df.loc[df["split"].isin(DEV), ["image_id", "patient_id", "split", "y"]].sort_values("image_id")
+    return {"rows_sha256": hashlib.sha256(d.to_csv(index=False, lineterminator="\n").encode()).hexdigest(),
+            "image_source_sha256": source_id(cfg), "precision": precision(cfg)}
+
+
 def _git_commit() -> str:
     try:
         return subprocess.run(["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent, capture_output=True, text=True,
@@ -148,12 +160,12 @@ def _git_commit() -> str:
         return "unknown"
 
 
-def write_selection(res, cfg):
+def write_selection(res, cfg, df):
     """Fixes the CV choice on disk, with what it depends on, so holdout can check it before reading the test split."""
     out = _out(cfg)
     sel = {"selected": res["selected"], "tied_with_best": res["tied_with_best"], "selection_rule": SELECTION_RULE,
            "config_hash": config_hash(cfg), "config": selection_inputs(cfg), "split_sha256": _split_hash(cfg),
-           "git_commit": _git_commit(), "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+           "dev_inputs": dev_inputs(df, cfg), "git_commit": _git_commit(), "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
            "holdout_report_existed": (out / "fm_holdout.json").exists()}
     if sel["holdout_report_existed"]:
         print(f"WARNING: {out / 'fm_holdout.json'} already exists, so this selection was made after a test-split "
@@ -162,8 +174,9 @@ def write_selection(res, cfg):
     print(f"selected {sel['selected']}; fm_selection.json written to {out}")
 
 
-def load_selection(cfg) -> dict:
-    """The selection holdout must follow. Exits when there is none, or when it belongs to another config or split."""
+def load_selection(cfg, df) -> dict:
+    """The selection holdout must follow. Exits when there is none, or when it belongs to another config, split or
+    development data. Reads no test label: dev_inputs uses the development rows of df only."""
     f = _out(cfg) / "fm_selection.json"
     again = "run `python -m brset_fusion.probe` with this --config/--preset and no --stage"
     if not f.exists():
@@ -178,6 +191,12 @@ def load_selection(cfg) -> dict:
     if sel["split_sha256"] != _split_hash(cfg):
         raise SystemExit(f"{f} was produced with a different split.csv (--stage split ran again since the "
                          f"selection). To select on the current split, {again}.")
+    now = dev_inputs(df, cfg)
+    if sel.get("dev_inputs") != now:
+        diff = ", ".join(k for k in now if (sel.get("dev_inputs") or {}).get(k) != now[k])
+        raise SystemExit(f"{f} was produced with different development data (differs in: {diff}): the train/"
+                         "validation rows or their labels, the image folder or extension, or fp16/fp32 changed "
+                         f"since the selection. Restore them, or {again}.")
     return sel
 
 
@@ -211,8 +230,8 @@ def holdout(df, emb, cfg, sel) -> dict:
         res["pairs"][f"{a} - {b}"] = {"delta": d, "ci95": [lo, hi]}
     res["primary"] = sel["selected"]
     res["secondary_not_used_for_selection"] = [n for n in prob if n != sel["selected"]]
-    res["selection"] = {k: sel[k] for k in ("selected", "config_hash", "split_sha256", "git_commit", "created_utc",
-                                            "holdout_report_existed")}
+    res["selection"] = {k: sel[k] for k in ("selected", "config_hash", "split_sha256", "dev_inputs", "git_commit",
+                                            "created_utc", "holdout_report_existed")}
     res["git_commit"] = _git_commit()
     return res
 
@@ -229,6 +248,8 @@ def results_md(mode, res) -> str:
                   "behind; not a result to claim.", ""]
     lines += ["| split | images | patients | positives |", "|---|---|---|---|"]
     lines += [f"| {s} | {c['images']} | {c['patients']} | {c['positives']} |" for s, c in h["counts"].items()]
+    if "test" not in h["counts"]:
+        lines += ["", "The test split is not read at this stage; its counts are in the holdout report."]
     lines += ["", f"Input {h['image_size']} px. Bootstrap {h['n_bootstrap']} patient resamples.", "",
               "Embeddings of this run: reused from the cache / newly extracted (time and GPU memory are for the "
               "newly extracted ones).", "",
@@ -294,17 +315,17 @@ def main(argv=None):
     a = ap.parse_args(argv)
     cfg = load_config(a.config, preset=a.preset)
     df = _with_split(cfg)
-    checks = check_split(df)  # labels only: counts and class presence per split
-    sel = load_selection(cfg) if a.stage == "holdout" else None  # refuses before any test image is embedded
-    rows = df if sel else df[df["split"].isin(DEV)].reset_index(drop=True)
+    sel = load_selection(cfg, df) if a.stage == "holdout" else None  # refuses before a test label or image is read
+    checks = check_split(df, SPLITS if sel else DEV)
+    rows = df if sel else df[df["split"].isin(DEV)].reset_index(drop=True)  # before holdout: no test row below here
     emb = {name: extract(name, rows["image_id"], cfg) for name in cfg["fm"]["backbones"]}
     if a.stage == "embed":
         return
     print(f"== {a.stage} ==", flush=True)
     res = holdout(rows, emb, cfg, sel) if sel else cv(rows, emb, cfg)
-    write(a.stage, res, df, emb, cfg, checks)
+    write(a.stage, res, rows, emb, cfg, checks)
     if not sel:
-        write_selection(res, cfg)
+        write_selection(res, cfg, rows)
 
 
 if __name__ == "__main__":

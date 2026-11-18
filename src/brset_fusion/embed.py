@@ -4,6 +4,7 @@ All three load through timm. The DINOv2 weights are timm's port of Meta's releas
 same CLS output as torch.hub facebookresearch/dinov2 (checked once, max abs diff 0), and at 392 px they differ only
 by the position-embedding interpolation. RETFound-Green follows its README (github.com/justinengelmann/RETFound_Green,
 weights v0.1, non-commercial research licence): 392 px squash resize, mean/std 0.5, average of the patch tokens."""
+import hashlib
 import os
 import time
 from pathlib import Path
@@ -65,11 +66,31 @@ class Images(Dataset):
         return TF.normalize(TF.to_tensor(img), self.spec["mean"], self.spec["std"])
 
 
-def cache_file(cfg, name: str, fp16: bool) -> Path:
-    """One file per backbone + input size + precision + preprocessing version; its rows are keyed by image_id.
-    In paths.embed_cache when set (shared by pilot and full runs), otherwise in run_dir/embeddings (this run only)."""
+def precision(cfg) -> str:
+    """fp16 under autocast on CUDA, fp32 on CPU. Part of the cache key and of the selection fingerprint."""
+    return "fp16" if device_of(cfg).type == "cuda" else "fp32"
+
+
+def source_id(cfg) -> str:
+    """Identifies the image files. image_id alone does not: another folder or extension holds other pixels."""
+    p = cfg["paths"]
+    return hashlib.sha256(f"{Path(p['image_dir']).resolve()}|{p['image_ext']}".encode()).hexdigest()
+
+
+def embed_dir(cfg, name: str) -> Path:
+    """One folder per backbone + input size + precision + preprocessing version + image source (folder and
+    extension), holding one <image_id>.npy per image. In paths.embed_cache when set (shared by pilot and full
+    runs), otherwise in run_dir/embeddings (this run only)."""
     root = cfg["paths"].get("embed_cache") or Path(cfg["paths"]["run_dir"]) / "embeddings"
-    return Path(root) / f"{name}_{cfg['fm']['image_size']}px_{'fp16' if fp16 else 'fp32'}_v{PREPROC_VERSION}.npz"
+    return Path(root) / (f"{name}_{cfg['fm']['image_size']}px_{precision(cfg)}_v{PREPROC_VERSION}_"
+                         f"{source_id(cfg)[:12]}")
+
+
+def read_row(d: Path, image_id: str) -> np.ndarray:
+    """The only place cached embeddings are read: one image at a time, so ids that were not asked for stay unread."""
+    # ponytail: one small file per image (about 7 ms per read measured on Windows); a memory-mapped matrix with an
+    # id index would be faster if full-cohort reads get slow
+    return np.load(d / f"{image_id}.npy")
 
 
 def check_embeddings(E: np.ndarray, n: int, dim: int, name: str):
@@ -82,23 +103,16 @@ def check_embeddings(E: np.ndarray, n: int, dim: int, name: str):
 
 
 def extract(name: str, image_ids, cfg) -> tuple[np.ndarray, dict]:
-    """Embeddings for image_ids (row order kept). Ids already in the cache file are reused; only the missing ones
-    are extracted and appended to it."""
+    """Embeddings for image_ids (row order kept). Ids with a file in the cache folder are read from it; only the
+    missing ones are extracted and saved. Files of other ids are neither read nor rewritten."""
     fm, ids = cfg["fm"], [str(i) for i in image_ids]
     spec, size = BACKBONES[name], fm["image_size"]
     device = device_of(cfg)
     cuda = device.type == "cuda"
-    f, src = cache_file(cfg, name, cuda), str(Path(cfg["paths"]["image_dir"]).resolve())
-    cached, E_all = [], np.empty((0, spec["dim"]), np.float32)
-    if f.exists():
-        with np.load(f) as z:
-            if str(z["image_dir"]) != src:  # image_id alone does not identify an image across datasets
-                raise SystemExit(f"{f} holds embeddings of images from {z['image_dir']}, not {src}: "
-                                 "set paths.embed_cache to another folder")
-            cached, E_all = z["ids"].tolist(), z["E"]
-    row = {i: k for k, i in enumerate(cached)}
-    new = [i for i in dict.fromkeys(ids) if i not in row]
-    secs, peak = 0.0, None
+    d = embed_dir(cfg, name)
+    have = {f.name[:-4] for f in os.scandir(d) if f.name.endswith(".npy")} if d.is_dir() else set()  # names only
+    new = [i for i in dict.fromkeys(ids) if i not in have]
+    secs, peak, fresh = 0.0, None, {}
     if new:
         model = load_backbone(name, size).to(device)
         dl = DataLoader(Images(new, cfg, spec, size), batch_size=fm["batch_size"], num_workers=fm["num_workers"],
@@ -118,22 +132,24 @@ def extract(name: str, image_ids, cfg) -> tuple[np.ndarray, dict]:
         secs = round(time.perf_counter() - t0, 1)
         E_new = torch.cat(out).numpy().astype(np.float32)
         check_embeddings(E_new, len(new), spec["dim"], name)  # nothing broken enters the cache
-        row.update({i: len(cached) + k for k, i in enumerate(new)})
-        cached, E_all = cached + new, np.concatenate([E_all, E_new])
-        # ponytail: saved once per backbone, so an interrupted extraction starts over; save in chunks if that hurts
-        f.parent.mkdir(parents=True, exist_ok=True)
-        tmp = f.with_suffix(".tmp.npz")
-        np.savez(tmp, E=E_all, ids=np.array(cached), image_dir=np.array(src))  # per-image: run dir / embed cache only
-        os.replace(tmp, f)
+        # ponytail: saved after the whole backbone pass, so an interrupted extraction starts over; save per batch
+        # if that hurts
+        d.mkdir(parents=True, exist_ok=True)
+        for i, row in zip(new, E_new):  # per-image: run dir / embed cache only
+            tmp = d / f"{i}.tmp"
+            with open(tmp, "wb") as fh:
+                np.save(fh, row)
+            os.replace(tmp, d / f"{i}.npy")
+        fresh = dict(zip(new, E_new))
         del model
         if cuda:
             torch.cuda.empty_cache()
-    E = E_all[[row[i] for i in ids]]
+    E = np.stack([fresh[i] if i in fresh else read_row(d, i) for i in ids])
     check_embeddings(E, len(ids), spec["dim"], name)
     meta = {"backbone": name, "timm_model": spec["timm"], "dim": spec["dim"], "image_size": size,
             "params_m": spec["params_m"], "device": str(device), "fp16": cuda, "batch_size": fm["batch_size"],
             "n_images": len(ids), "n_reused": len(ids) - len(new), "n_extracted": len(new),
             "extract_seconds": secs, "peak_gpu_mb": peak}  # time and memory of this run's extraction only
-    print(f"{name}: {len(ids)} embeddings, {meta['n_reused']} reused from {f}, {len(new)} extracted in {secs} s, "
+    print(f"{name}: {len(ids)} embeddings, {meta['n_reused']} reused from {d}, {len(new)} extracted in {secs} s, "
           f"peak GPU {peak} MB")
     return E, meta
