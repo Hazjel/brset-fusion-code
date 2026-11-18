@@ -65,6 +65,23 @@ The ImageNet EfficientNet-B0 weights (20 MB) download once on the first real run
    Expected runtime on an RTX 3060 6 GB is a rough estimate, not a measurement. Each run trains 6 networks (image-only and intermediate fusion × 3 seeds) at 512 px, for up to 20 epochs with early stopping. The diabetes cohort should take roughly 2–5 h per run. The full cohort should take roughly 3× that. The first epoch is slower while the cache builds. On CUDA out-of-memory errors, set `train.batch_size: 8`.
 6. Send back the `reports/` folder only (`reports/diabetes_icdr2/`, `reports/diabetes_icdr1/`, `reports/all_icdr2/`). Look through `results.md` first. Do not send `runs/`.
 
+## Frozen foundation-model pilot (DINOv2-S/14, DINOv2-B/14, RETFound-Green + logistic regression)
+
+Frozen backbones (eval mode, no gradients, fp16 on CUDA, 392 px), loaded through timm (`timm==1.0.15`; run `pip install -r requirements.txt` again). Weights download once to the torch/HF cache on first use: DINOv2 is timm's port of Meta's weights (same CLS output as `torch.hub` facebookresearch/dinov2 at 518 px), and RETFound-Green comes from its GitHub release v0.1 (non-commercial research licence). The embedding is the CLS token for DINOv2 and the patch-token average for RETFound-Green. Embeddings are saved once per backbone in `runs/<run>/embeddings/` (local only) and reused.
+
+The presets have their own run and report folders (`*_fm_smoke`, `*_fm_pilot`), so schema and split run again with the preset. Each run checks the per-split counts, patient overlap between splits and CV folds, class balance, embedding shape and NaN values.
+
+1. Smoke (about 200 patients; only checks that everything runs; reports stay in `runs/`):
+   ```sh
+   python -m brset_fusion.run   --config config.local.yaml --preset configs/fm_smoke.yaml --stage schema
+   python -m brset_fusion.run   --config config.local.yaml --preset configs/fm_smoke.yaml --stage split
+   python -m brset_fusion.probe --config config.local.yaml --preset configs/fm_smoke.yaml
+   ```
+2. Pilot (diabetes cohort, 600 patients, one seed). Use the same three commands with `configs/fm_pilot.yaml`. To add the EfficientNet-B0 baseline on the same split, run `python -m brset_fusion.run --config config.local.yaml --preset configs/fm_pilot.yaml --stage train` before the probe command (one seed, 512 px).
+3. Model selection: read `reports/diabetes_icdr2_fm_pilot/fm_cv.md`. It is a 5-fold CV grouped by patient on train + validation, and the test split is not used. The paired patient bootstrap of the mean fold ΔAUROC applies a rule fixed in advance: the highest CV AUROC wins, unless its CI against another backbone includes 0, in which case the lighter one is chosen (DINOv2-S / RETFound-Green before DINOv2-B). `fm_holdout.md` reports the test split (fit on train, threshold on val_b), evaluated once. Do not use it to choose a model. A pilot result is only a check of the pipeline. Use it to drop backbones that lag far behind, not as a claim. `--stage embed|cv|holdout` runs one part.
+
+Send back only `reports/diabetes_icdr2_fm_pilot/` (`fm_cv.*`, `fm_holdout.*`, `schema_report.json`).
+
 ## What the pipeline does
 
 - Cohort: `diabetes` = yes (primary), or everyone (`--cohort all`). Target: `DR_ICDR >= 2` (secondary `>= 1`).
@@ -85,4 +102,4 @@ The ImageNet EfficientNet-B0 weights (20 MB) download once on the first real run
   - Subgroups by sex, age band (<50, 50–64, ≥65) and camera.
   - Grad-CAM for the top 8 test images, saved to `runs/<run>/gradcam_LOCAL_ONLY/` only.
 
-Layout: `src/brset_fusion/{config,data,split,models,train,evaluate,report,run}.py`, `configs/default.yaml`, `tests/`.
+Layout: `src/brset_fusion/{config,data,split,models,train,evaluate,report,run}.py`, frozen-embedding probes in `embed.py` and `probe.py`, `configs/{default,fm_pilot,fm_smoke}.yaml`, `tests/`.

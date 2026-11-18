@@ -51,6 +51,17 @@ eval:
   min_cell: 10            # subgroup cells with n < min_cell are suppressed
   gradcam_n: 8            # written to run_dir only
 
+# Frozen foundation-model probes (python -m brset_fusion.probe). Used with configs/fm_pilot.yaml or fm_smoke.yaml.
+fm:
+  backbones: [dinov2_s, retfound_green, dinov2_b]   # see embed.BACKBONES
+  image_size: 392         # all backbones; RETFound-Green's weights are 392 px only
+  batch_size: 32          # fp16 on CUDA; fits a 6 GB RTX 3060 for ViT-B/14 at 392 px
+  num_workers: 2
+  Cs: [0.001, 0.01, 0.1, 1.0]   # logistic-regression C grid, picked by grouped inner CV on the fitting rows
+  inner_folds: 3
+  n_folds: 5              # cv mode: grouped folds on train + val_a + val_b
+  export: true            # false: reports stay in run_dir (smoke, small cells)
+
 # Merged over everything above when --smoke is passed.
 smoke:
   subset_patients: 1000   # enough test positives/negatives (>= min_cell) to pass the export gate

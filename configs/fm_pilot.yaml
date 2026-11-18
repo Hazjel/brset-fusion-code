@@ -1,0 +1,9 @@
+# Frozen-embedding pilot: diabetes cohort, ~600 patients, one seed. Merged between default.yaml and config.local.yaml:
+#   python -m brset_fusion.run   --config config.local.yaml --preset configs/fm_pilot.yaml --stage schema|split|train
+#   python -m brset_fusion.probe --config config.local.yaml --preset configs/fm_pilot.yaml
+cohort: diabetes
+subset_patients: 600
+paths:
+  run_dir: runs/{tag}_fm_pilot        # embeddings, split, predictions: local only
+  reports_dir: reports/{tag}_fm_pilot
+train: {seeds: [0]}                    # EfficientNet-B0 baseline on the same split (run --stage train)

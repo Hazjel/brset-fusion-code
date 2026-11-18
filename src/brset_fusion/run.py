@@ -142,17 +142,21 @@ def _notes(cfg) -> list[str]:
     return notes
 
 
+def disclosure_gate(y, min_cell, where="the test split"):
+    y = np.asarray(y)
+    for name, k in (("positives", int(y.sum())), ("negatives", int(len(y) - y.sum()))):
+        if k < min_cell:
+            raise SystemExit(f"Disclosure gate: {where} has fewer than {min_cell} {name}, so overall "
+                             "test metrics would reveal a small cell. No aggregate reports were written. "
+                             "Use more patients (for --smoke, raise subset_patients).")
+
+
 def stage_eval(cfg):
     run, e, seeds = Path(cfg["paths"]["run_dir"]), cfg["eval"], cfg["train"]["seeds"]
     preds = pd.read_csv(run / "predictions.csv", dtype={"image_id": str, "patient_id": str, "camera": str})
     # Disclosure gate: overall test sensitivity/specificity reveal the class sizes, so a small test class
     # would be recoverable from the published metrics. Refuse the whole export, before writing anything.
-    yt = preds.loc[preds["split"] == "test", "y"]
-    for name, k in (("positives", int(yt.sum())), ("negatives", int(len(yt) - yt.sum()))):
-        if k < e["min_cell"]:
-            raise SystemExit(f"Disclosure gate: the test split has fewer than {e['min_cell']} {name}, so overall "
-                             "test metrics would reveal a small cell. No aggregate reports were written. "
-                             "Use more patients (for --smoke, raise subset_patients).")
+    disclosure_gate(preds.loc[preds["split"] == "test", "y"], e["min_cell"])
     run, rep = _dirs(cfg)
     header = {"cohort": cfg["cohort"], "target": f"DR_ICDR >= {cfg['target_threshold']}", "smoke": cfg["smoke_run"],
               "seeds": seeds, "n_bootstrap": e["n_bootstrap"], "ece_bins": e["ece_bins"], "min_cell": e["min_cell"],
@@ -204,8 +208,10 @@ def main(argv=None):
     ap.add_argument("--smoke", action="store_true", help="1 epoch, patient subset, small images")
     ap.add_argument("--cohort", choices=["diabetes", "all"])
     ap.add_argument("--target-threshold", type=int, choices=[1, 2])
+    ap.add_argument("--preset", help="config merged between configs/default.yaml and --config, "
+                                     "e.g. configs/fm_pilot.yaml (own run/report folders)")
     a = ap.parse_args(argv)
-    cfg = load_config(a.config, smoke=a.smoke, cohort=a.cohort, threshold=a.target_threshold)
+    cfg = load_config(a.config, smoke=a.smoke, cohort=a.cohort, threshold=a.target_threshold, preset=a.preset)
     for stage in (STAGES if a.stage == "all" else [a.stage]):
         print(f"== {stage} ==", flush=True)
         STAGES[stage](cfg)

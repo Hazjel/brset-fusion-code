@@ -1,0 +1,11 @@
+# Error check only (~200 patients): reports stay in run_dir, nothing to send back.
+#   python -m brset_fusion.run   --config config.local.yaml --preset configs/fm_smoke.yaml --stage schema / split
+#   python -m brset_fusion.probe --config config.local.yaml --preset configs/fm_smoke.yaml
+cohort: diabetes
+subset_patients: 200
+paths:
+  run_dir: runs/{tag}_fm_smoke
+  reports_dir: reports/{tag}_fm_smoke
+train: {seeds: [0], epochs: 1, image_size: 128, batch_size: 8, num_workers: 0}
+eval: {n_bootstrap: 200}
+fm: {batch_size: 16, num_workers: 0, n_folds: 3, inner_folds: 2, export: false}

@@ -12,8 +12,10 @@ def _merge(base: dict, over: dict) -> dict:
     return out
 
 
-def load_config(path=None, smoke=False, cohort=None, threshold=None) -> dict:
+def load_config(path=None, smoke=False, cohort=None, threshold=None, preset=None) -> dict:
     cfg = yaml.safe_load(DEFAULT.read_text())
+    if preset:  # e.g. configs/fm_pilot.yaml; config.local.yaml (paths) still merges over it
+        cfg = _merge(cfg, yaml.safe_load(Path(preset).read_text()) or {})
     if path:
         cfg = _merge(cfg, yaml.safe_load(Path(path).read_text()) or {})
     if smoke:
