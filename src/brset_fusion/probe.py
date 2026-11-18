@@ -3,13 +3,14 @@
     python -m brset_fusion.probe --config config.local.yaml --preset configs/fm_pilot.yaml                  # embed + cv
     python -m brset_fusion.probe --config config.local.yaml --preset configs/fm_pilot.yaml --stage holdout  # afterwards
 
-cv (model selection, the default): grouped (patient) stratified k-fold CV on train + val_a + val_b. Of the test rows
-    only patient_id and split are used (patient disjointness); their labels, counts, images and cached embeddings
-    are not read, and the rows are dropped before anything else runs. Every backbone uses the same folds; pairs
+cv (model selection, the default): grouped (patient) stratified k-fold CV on train + val_a + val_b. The rows of
+    test-split patients (split.csv) are dropped from the raw label file before the schema check and before any
+    target is built; their images and cached embeddings are not read either. Every backbone uses the same folds; pairs
     are compared with the paired patient bootstrap of the mean fold ΔAUROC (inference.paired_patient_bootstrap),
     `select` applies the pre-specified rule, and the choice is written to fm_selection.json.
 holdout: only with an fm_selection.json made by cv with the same config, split, development rows (ids, patients,
-    labels), image source and fp16/fp32. Checks the test split's counts and classes. Fit on train, Youden threshold on
+    labels), image source and fp16/fp32; this is checked on the development rows before the test rows are loaded.
+    Then validates the test rows and checks the test split's counts and classes. Fit on train, Youden threshold on
     val_b, evaluated once on test (evaluate.metrics, paired_bootstrap_delta). The selected backbone is the primary
     result; the other backbones, and the EfficientNet-B0 image-only baseline when `brset_fusion.run --stage train`
     ran with the same preset, are secondary rows that played no part in the selection.
@@ -44,8 +45,8 @@ SELECTION_RULE = ("Fixed before any result: the highest mean CV AUROC wins, unle
 
 def check_split(df, splits=SPLITS, tol=0.10) -> dict:
     """Hard failures exit. Per-split counts are printed locally; the report gets suppressed counts via _counts.
-    Patient disjointness uses patient_id + split of every row. Labels are read for `splits` only: before holdout
-    these are the development splits, so no test label is touched."""
+    Labels are read for `splits` only. Before holdout df holds the development rows only (split.csv lists each
+    patient once, so the test patients are disjoint from them by construction)."""
     if df.groupby("patient_id")["split"].nunique().max() > 1:
         raise SystemExit("a patient_id appears in more than one split")
     overall, warnings = df.loc[df["split"].isin(splits), "y"].mean(), []
@@ -314,10 +315,13 @@ def main(argv=None):
                          "cv wrote fm_selection.json with the same config. embed: train/validation embeddings only")
     a = ap.parse_args(argv)
     cfg = load_config(a.config, preset=a.preset)
-    df = _with_split(cfg)
-    sel = load_selection(cfg, df) if a.stage == "holdout" else None  # refuses before a test label or image is read
-    checks = check_split(df, SPLITS if sel else DEV)
-    rows = df if sel else df[df["split"].isin(DEV)].reset_index(drop=True)  # before holdout: no test row below here
+    rows = _with_split(cfg, DEV)  # test patients' raw rows are dropped before the schema check and the targets
+    sel = load_selection(cfg, rows) if a.stage == "holdout" else None  # refuses before a test row or image is read
+    if sel:
+        rows = _with_split(cfg)  # only now: test rows validated, test targets built
+        if dev_inputs(rows, cfg) != sel["dev_inputs"]:
+            raise SystemExit("split.csv does not match this cohort/config: re-run --stage split and the selection")
+    checks = check_split(rows, SPLITS if sel else DEV)
     emb = {name: extract(name, rows["image_id"], cfg) for name in cfg["fm"]["backbones"]}
     if a.stage == "embed":
         return

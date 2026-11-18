@@ -6,6 +6,7 @@ by the position-embedding interpolation. RETFound-Green follows its README (gith
 weights v0.1, non-commercial research licence): 392 px squash resize, mean/std 0.5, average of the patch tokens."""
 import hashlib
 import os
+import re
 import time
 from pathlib import Path
 
@@ -86,8 +87,18 @@ def embed_dir(cfg, name: str) -> Path:
                          f"{source_id(cfg)[:12]}")
 
 
+def check_ids(ids):
+    """An image_id becomes a file name in the cache folder. Anything but a plain name (path separators, `..`, a
+    drive letter, empty) is refused, so no per-image file can land outside the cache, e.g. in a reports folder."""
+    n = sum(not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", i) or ".." in i for i in ids)
+    if n:
+        raise SystemExit(f"{n} image_id value(s) are not a plain file name (letters, digits, '_', '-', '.'; no "
+                         "path separators or '..'): they cannot be used as embedding cache file names")
+
+
 def read_row(d: Path, image_id: str) -> np.ndarray:
     """The only place cached embeddings are read: one image at a time, so ids that were not asked for stay unread."""
+    check_ids([image_id])
     # ponytail: one small file per image (about 7 ms per read measured on Windows); a memory-mapped matrix with an
     # id index would be faster if full-cohort reads get slow
     return np.load(d / f"{image_id}.npy")
@@ -109,6 +120,7 @@ def extract(name: str, image_ids, cfg) -> tuple[np.ndarray, dict]:
     spec, size = BACKBONES[name], fm["image_size"]
     device = device_of(cfg)
     cuda = device.type == "cuda"
+    check_ids(ids)  # before any file is listed, read or created
     d = embed_dir(cfg, name)
     have = {f.name[:-4] for f in os.scandir(d) if f.name.endswith(".npy")} if d.is_dir() else set()  # names only
     new = [i for i in dict.fromkeys(ids) if i not in have]

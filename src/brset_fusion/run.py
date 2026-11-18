@@ -47,8 +47,13 @@ def stage_schema(cfg):
     print("Schema OK")
 
 
-def _cohort(cfg) -> pd.DataFrame:
+def _cohort(cfg, patients=None) -> pd.DataFrame:
+    """patients (probe): keep only these patients' raw rows, before any value is checked or any target is built."""
     raw = read_labels(cfg["paths"]["labels_csv"], cfg)
+    if patients is not None:
+        if "patient_id" not in raw.columns:
+            raise SystemExit("the label file has no patient_id column: run --stage schema")
+        raw = raw[raw["patient_id"].str.strip().isin(patients)]
     _, errors = schema_report(raw, cfg)
     if errors:
         raise SystemExit("Schema check failed; run --stage schema for details:\n  - " + "\n  - ".join(errors))
@@ -62,7 +67,7 @@ def _cohort(cfg) -> pd.DataFrame:
         print(f"note: {unreadable} not found, so no unreadable-image check applies to this run; run --stage schema "
               "with the same --cohort/--target-threshold/--smoke flags first to exclude undecodable images")
     n, pats = cfg.get("subset_patients"), np.sort(df["patient_id"].unique())
-    if n and n < len(pats):
+    if patients is None and n and n < len(pats):  # a patient list from split.csv is already the subset
         keep = np.random.default_rng(cfg["split"]["seed"]).choice(pats, n, replace=False)
         df = df[df["patient_id"].isin(keep)].reset_index(drop=True)
     return df
@@ -78,11 +83,15 @@ def stage_split(cfg):
         print(f"{name}: {len(d)} images, {d['patient_id'].nunique()} patients, prevalence {d['y'].mean():.3f}")
 
 
-def _with_split(cfg) -> pd.DataFrame:
-    df, path = _cohort(cfg), Path(cfg["paths"]["run_dir"]) / "split.csv"
+def _with_split(cfg, splits=None) -> pd.DataFrame:
+    """splits (probe, before holdout): only the rows of patients that split.csv puts in these splits. The other
+    patients' rows are dropped from the raw label file first, so none of their values is checked or made a target."""
+    path = Path(cfg["paths"]["run_dir"]) / "split.csv"
     if not path.exists():
         raise SystemExit(f"{path} not found: run --stage split first")
     s = pd.read_csv(path, dtype=str).set_index("patient_id")["split"]
+    want = None if splits is None else set(s.index[s.isin(splits)])
+    df = _cohort(cfg, want)
     df["split"] = df["patient_id"].map(s)
     if df["split"].isna().any():
         raise SystemExit("split.csv does not match this cohort/config: re-run --stage split")

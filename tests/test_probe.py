@@ -12,6 +12,7 @@ import yaml
 from PIL import UnidentifiedImageError
 
 from brset_fusion import embed, probe
+from brset_fusion import run as run_mod
 from brset_fusion.config import load_config
 from brset_fusion.run import main as run_main
 from synth import make_labels, write_images
@@ -349,35 +350,91 @@ def test_cache_not_reused_for_other_size_backbone_or_preprocessing(tmp_path, moc
 
 
 def test_default_stage_never_reads_test_labels(tmp_path, mock, monkeypatch, capsys):
-    args, run = synth_run(tmp_path)
-    real = probe._with_split
+    args, run = synth_run(tmp_path)  # schema + split: the owner's preflight, before the poisoning
+    split = pd.read_csv(run / "split.csv", dtype=str)
+    test_patients = set(split.loc[split["split"] == "test", "patient_id"])
+    labels = tmp_path / "labels.csv"
+    original = labels.read_bytes()
+    lab = pd.read_csv(labels, dtype=str, keep_default_na=False)
+    # raw values of the test patients: the schema check fails on them and no target can be built from them
+    lab.loc[lab["patient_id"].isin(test_patients), ["DR_ICDR", "patient_age"]] = "TEST_READ_SENTINEL"
+    lab.to_csv(labels, index=False)
 
-    def poisoned(cfg):  # test-split labels are unusable: a check on them fails, a count of them shows up
-        df = real(cfg)
-        df["y"] = df["y"].astype(float)
-        df.loc[df["split"] == "test", "y"] = np.nan
-        return df
+    seen = []  # patient ids handed to the schema check and to target construction
+    for fn in ("schema_report", "prepare"):
+        def spy(raw, cfg, real=getattr(run_mod, fn)):
+            seen.append(set(raw["patient_id"]))
+            return real(raw, cfg)
 
-    monkeypatch.setattr(probe, "_with_split", poisoned)
+        monkeypatch.setattr(run_mod, fn, spy)
     capsys.readouterr()
     probe.main(args)
     out = capsys.readouterr().out
+    assert len(seen) == 2 and not (seen[0] | seen[1]) & test_patients  # only development patients' rows
     assert re.search(r"^train: ", out, re.M) and not re.search(r"^test: ", out, re.M)  # no label check on test
     cvr = json.loads((run / "fm_cv.json").read_text())
     assert list(cvr["header"]["counts"]) == list(probe.DEV)  # development counts only
     assert cvr["header"]["checks"]["splits_checked"] == list(probe.DEV)
     md = (run / "fm_cv.md").read_text(encoding="utf-8")
     assert "| test |" not in md and "test split is not read at this stage" in md
-    with pytest.raises(SystemExit, match="split test does not contain both classes"):  # holdout does check them
-        probe.main([*args, "--stage", "holdout"])
-    assert not (run / "fm_holdout.json").exists()
 
-    monkeypatch.setattr(probe, "_with_split", real)  # with real labels the holdout report has all four splits
-    probe.main(args)
+    seen.clear()
+    with pytest.raises(SystemExit, match=r"(?s)DR_ICDR has values outside 0-4.*patient_age has non-numeric values"):
+        probe.main([*args, "--stage", "holdout"])  # holdout does read them
+    assert not (run / "fm_holdout.json").exists()
+    assert not seen[0] & test_patients and seen[-1] & test_patients  # selection accepted on development rows first
+
+    labels.write_bytes(original)  # with the real labels the holdout report has all four splits
     probe.main([*args, "--stage", "holdout"])
     ho = json.loads((run / "fm_holdout.json").read_text())
     assert list(ho["header"]["counts"]) == list(probe.SPLITS)
     assert ho["header"]["checks"]["splits_checked"] == list(probe.SPLITS)
+
+
+def test_holdout_uses_the_development_rows_the_selection_was_checked_on(tmp_path, mock, monkeypatch):
+    args, run = synth_run(tmp_path)
+    cfg = load_config(args[1], preset=args[3])
+    real = probe._with_split
+    full = real(cfg)
+    dev = full[full["split"] != "test"].reset_index(drop=True)
+    pd.testing.assert_frame_equal(real(cfg, probe.DEV), dev)  # the development loader gives the full loader's rows
+    probe.main(args)
+
+    def other_rows(cfg, splits=None):  # the full loader returns one development row less than the selection saw
+        return real(cfg, splits) if splits else full.drop(index=full.index[full["split"] == "train"][0]).reset_index(drop=True)
+
+    monkeypatch.setattr(probe, "_with_split", other_rows)
+    with pytest.raises(SystemExit, match="split.csv does not match"):
+        probe.main([*args, "--stage", "holdout"])
+    assert not (run / "fm_holdout.json").exists()
+
+
+def test_image_ids_that_are_not_plain_names_never_become_cache_paths(tmp_path, mock):
+    lab = make_labels(4, seed=1)
+    write_images(lab, tmp_path / "data" / "img", size=40)
+    good = list(lab["image_id"][:3])
+    (tmp_path / "reports").mkdir()
+    # the image an unguarded run would open for the traversal id, so it would get as far as writing the embedding
+    shutil.copy(tmp_path / "data" / "img" / f"{good[0]}.jpg", tmp_path / "reports" / "synthetic_leak.jpg")
+    (tmp_path / "c.yaml").write_text(yaml.safe_dump({
+        "paths": {"image_dir": str(tmp_path / "data" / "img"), "embed_cache": str(tmp_path / "embed_cache")},
+        "train": {"device": "cpu"}, "fm": {"image_size": 28}}))
+    cfg = load_config(tmp_path / "c.yaml", preset=ROOT / "configs" / "fm_smoke.yaml")
+    d = embed.embed_dir(cfg, "dinov2_s")
+    assert (d / "../../reports/synthetic_leak.npy").resolve() == tmp_path / "reports" / "synthetic_leak.npy"
+
+    before = set(tmp_path.rglob("*"))
+    for bad in ["../../reports/synthetic_leak", "..\\..\\reports\\synthetic_leak", str(tmp_path / "reports" / "abs"),
+                "/abs", "C:evil", "a/b", "a\\b", "a..b", "..", ".", ".hidden", "", " "]:
+        with pytest.raises(SystemExit, match="not a plain file name"):
+            embed.extract("dinov2_s", [*good, bad], cfg)
+        with pytest.raises(SystemExit, match="not a plain file name"):
+            embed.read_row(d, bad)
+    assert set(tmp_path.rglob("*")) == before and mock["images"] == 0  # refused before anything was created
+
+    embed.extract("dinov2_s", good, cfg)
+    new = {f for f in set(tmp_path.rglob("*")) - before if f.is_file()}
+    assert new == {d / f"{i}.npy" for i in good}  # every written file is in the cache folder
 
 
 def test_holdout_refuses_when_development_inputs_changed(tmp_path, mock, monkeypatch):
