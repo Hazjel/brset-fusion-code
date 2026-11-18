@@ -6,6 +6,24 @@ Results so far (aggregate CV reports only): [`notebooks/fm_results.ipynb`](noteb
 
 Status: restarted on 2026-11-17. Earlier work (phase-2 SAP, literature review, S1 simulation outputs, first full-run reports) is archived in branch and tag `arsip-2026-11-17`.
 
+## Isi repositori
+
+Mulai baca dari [`docs/STATUS.md`](docs/STATUS.md) (progres dan langkah berikutnya), lalu [`notebooks/fm_results.ipynb`](notebooks/fm_results.ipynb) (hasil).
+
+| Folder / file | Isi |
+|---|---|
+| [`docs/STATUS.md`](docs/STATUS.md) | Ringkasan progres, lokasi semua bagian, urutan run berikutnya |
+| [`docs/literature/`](docs/literature/) | Literature review BRSET 2023–2026: laporan, tabel bahasa Indonesia, 90 studi (CSV), studi yang dikeluarkan, search log |
+| [`notebooks/`](notebooks/) | Penyajian hasil (tabel dan grafik), hanya membaca laporan agregat di `reports/` |
+| [`reports/`](reports/) | Hasil agregat per run (AUROC/AUPRC per fold, perbandingan berpasangan, backbone terpilih, ringkasan kolom data) |
+| [`src/brset_fusion/`](src/brset_fusion/) | Kode pipeline: data dan split per pasien, ekstraksi embedding foundation model, probe regresi logistik, evaluasi |
+| [`configs/`](configs/) | Pengaturan run: `default.yaml` dan preset smoke, pilot, data penuh pasien diabetes, data penuh semua pasien |
+| [`tests/`](tests/) | Test dengan data sintetis (`python -m pytest`); data BRSET asli tidak pernah dipakai di test |
+| `requirements.txt`, `pyproject.toml`, `config.local.example.yaml` | Setup environment dan contoh config lokal |
+| [`LICENSE`](LICENSE) | Lisensi kode (MIT). Data BRSET tidak termasuk dan tetap di bawah lisensi PhysioNet |
+
+Tidak ada di repo (dijaga `.gitignore` dan test): data BRSET, `config.local.yaml`, `runs/` (data per gambar), cache embedding, dan PDF paper.
+
 Data notes for v1.0.2: three headers differ from the documented names and are mapped in `configs/default.yaml`; the extra `quality` column is listed by name only; decimal-comma values in `diabetes_time` are parsed, and 3 non-numeric values are treated as missing.
 
 ## Data rules
