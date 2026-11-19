@@ -1,6 +1,6 @@
 # Status proyek brset-fusion
 
-Terakhir diperbarui: 2026-11-18. File ini adalah satu-satunya ringkasan progres. Perbarui setiap ada langkah baru.
+Terakhir diperbarui: 2026-11-19. File ini adalah satu-satunya ringkasan progres. Perbarui setiap ada langkah baru.
 
 ## Tujuan
 
@@ -31,6 +31,7 @@ Dokumen di `docs/literature/` menyebut beberapa file lama (`docs/literature-revi
 | Pilot (600 pasien diabetes, 5-fold CV, data uji tidak dipakai) | Lulus 2026-11-19. AUROC CV: DINOv2-S 0,936 ± 0,030; RETFound-Green 0,940 ± 0,024; DINOv2-B 0,948 ± 0,024. Semua CI selisih berpasangan melewati 0, jadi terpilih RETFound-Green (aturan: yang lebih ringan). Ekstraksi sekitar 32-42 s per 970 gambar per backbone. Hasil pilot, belum untuk klaim. Laporan: `reports/diabetes_icdr2_fm_pilot/fm_cv.md` |
 | Data penuh pasien diabetes (1.144 pasien pengembangan, 2.189 gambar, 5-fold CV) | Selesai 2026-11-19. AUROC CV: DINOv2-S 0,949 ± 0,013; RETFound-Green 0,958 ± 0,008; DINOv2-B 0,959 ± 0,013. DINOv2-S lebih rendah secara bermakna dari keduanya; RETFound-Green vs DINOv2-B setara (ΔAUROC −0,000 [−0,008; +0,008]). Terpilih RETFound-Green (lebih ringan). Laporan: `reports/diabetes_icdr2_fm_full/fm_cv.md` |
 | Data penuh semua pasien (7.245 pasien pengembangan, 13.830 gambar, 788 positif, 5-fold CV) | Selesai 2026-11-19. AUROC CV: DINOv2-S 0,964 ± 0,007; RETFound-Green 0,968 ± 0,011; DINOv2-B 0,971 ± 0,010 (AUPRC 0,795 / 0,817 / 0,826). Hanya DINOv2-S − DINOv2-B bermakna (−0,006 [−0,012; −0,001]); RETFound-Green vs DINOv2-B setara. Terpilih RETFound-Green. Tahap 3 selesai: RETFound-Green terpilih di kedua kelompok pasien. Laporan: `reports/all_icdr2_fm_full/fm_cv.md` |
+| Sampel foto fundus (permintaan Pak Rifki) | Kode ekspor selesai dan di `main` (2026-11-19). Lulus Reviewer dan QA dengan 107 tes, setelah 2 putaran perbaikan. Fotonya belum ada: pemilik menjalankan ekspor, memeriksa setiap foto, lalu commit `figures/samples/` |
 | Tahap 4 (fusi kedua mata, label kualitas) | Belum; spec ke Engineer setelah run semua pasien |
 | Holdout | Sekali di akhir, setelah tahap 4, untuk daftar model final yang ditulis sebelumnya |
 
@@ -48,6 +49,12 @@ Semua dijalankan dari `C:\brset-fusion` setelah `pip install -r requirements.txt
 3. Data penuh, pasien diabetes: `configs/fm_diabetes_full.yaml` (seleksi model dengan 5-fold CV per pasien).
 4. Data penuh, semua pasien: `configs/fm_all_full.yaml`.
 5. Data uji, sekali saja di akhir, untuk model terpilih: perintah probe yang sama dengan `--stage holdout`.
+
+Sampel foto fundus (satu per grade ICDR, dari data latih saja):
+```sh
+python -m brset_fusion.samples --config config.local.yaml --preset configs/fm_all_full.yaml
+```
+Buka setiap foto di `figures\samples\`. Commit hanya bila tidak ada teks tercetak (nama, tanggal, id) atau ciri lain yang bisa mengenali orang. Kalau ada yang tidak lolos, jalankan ulang dengan `--overwrite --seed <angka lain>`. Peta sampel → image_id ada di `runs/<run>/samples_map.txt` (lokal saja, jangan di-commit).
 
 Detail ada di README, bagian "Frozen foundation-model probes". Yang dikirim balik untuk dibahas hanya folder `reports/<run>/` (agregat).
 
