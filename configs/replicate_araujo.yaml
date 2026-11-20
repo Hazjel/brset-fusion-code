@@ -1,0 +1,24 @@
+# Replication of Araujo & Navaux 2026 (MobileNet, experiment 2). See README, "Replication: Araujo & Navaux 2026".
+#   python -m brset_fusion.replicate.araujo labels|tfrecords|train|aggregate --config config.local.yaml
+# This file is always read first; configs/replicate_araujo_smoke.yaml and config.local.yaml merge over it.
+cohort: diabetes
+paths:
+  run_dir: runs/araujo_replication          # local only: patient split, TFRecords, upstream outputs
+  reports_dir: reports/araujo_replication   # aggregate only: araujo_labels.json, araujo_replication.json/.md
+replicate:
+  # Definition of "referable": icdr2 | sdrg2 | dr_flag | icdr2_or_edema. Run the `labels` stage, compare its counts
+  # with the paper (2,579 images / 1,252 patients / 550 positive) and write the chosen name here.
+  label: null
+  n_runs: 10
+  split_seed: null       # null = a new patient split per run (seed = run id); a number = one split for all runs
+  test_fraction: 0.30    # of patients
+  jpeg_quality: 95       # TFRecord images: centre crop to a square, resize to image_size, JPEG
+  # Upstream experiment 2 (collect_power_and_run.sh). Any other value makes the report "not a result".
+  model: MobileNet
+  epochs: 200
+  batch_size: 576
+  image_size: 299
+  pretrained: true       # ImageNet weights; false only in tests (no download)
+  # Pass rule, to be confirmed by the supervisor: |our mean AUC - target_auc| <= tolerance.
+  target_auc: 0.923
+  tolerance: 0.02

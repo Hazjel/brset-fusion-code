@@ -18,6 +18,9 @@ runs/
 *.ckpt
 *.onnx
 *.npy
+*.tfrec
+*.keras
+*.h5
 embed_cache/
 __pycache__/
 .venv/

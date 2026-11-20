@@ -1,6 +1,6 @@
 # Status proyek brset-fusion
 
-Terakhir diperbarui: 2026-11-19. File ini adalah satu-satunya ringkasan progres. Perbarui setiap ada langkah baru.
+Terakhir diperbarui: 2026-11-20. File ini adalah satu-satunya ringkasan progres. Perbarui setiap ada langkah baru.
 
 ## Tujuan
 
@@ -32,6 +32,7 @@ Dokumen di `docs/literature/` menyebut beberapa file lama (`docs/literature-revi
 | Data penuh pasien diabetes (1.144 pasien pengembangan, 2.189 gambar, 5-fold CV) | Selesai 2026-11-19. AUROC CV: DINOv2-S 0,949 ± 0,013; RETFound-Green 0,958 ± 0,008; DINOv2-B 0,959 ± 0,013. DINOv2-S lebih rendah secara bermakna dari keduanya; RETFound-Green vs DINOv2-B setara (ΔAUROC −0,000 [−0,008; +0,008]). Terpilih RETFound-Green (lebih ringan). Laporan: `reports/diabetes_icdr2_fm_full/fm_cv.md` |
 | Data penuh semua pasien (7.245 pasien pengembangan, 13.830 gambar, 788 positif, 5-fold CV) | Selesai 2026-11-19. AUROC CV: DINOv2-S 0,964 ± 0,007; RETFound-Green 0,968 ± 0,011; DINOv2-B 0,971 ± 0,010 (AUPRC 0,795 / 0,817 / 0,826). Hanya DINOv2-S − DINOv2-B bermakna (−0,006 [−0,012; −0,001]); RETFound-Green vs DINOv2-B setara. Terpilih RETFound-Green. Tahap 3 selesai: RETFound-Green terpilih di kedua kelompok pasien. Laporan: `reports/all_icdr2_fm_full/fm_cv.md` |
 | Sampel foto fundus (permintaan Pak Rifki) | Kode ekspor selesai dan di `main` (2026-11-19). Lulus Reviewer dan QA dengan 107 tes, setelah 2 putaran perbaikan. 5 foto (satu per grade ICDR 0–4) sudah diekspor dan diperiksa pemilik, lalu di-commit ke `figures/samples/` (2026-11-19) |
+| Replikasi Araújo & Navaux 2026 (MobileNet, pasien diabetes; arahan Pak Rifki 2026-11-20: hasil paper yang ditantang direproduksi dulu) | Kode selesai 2026-11-20 di branch `Hazjel/replicate-araujo`, diuji dengan data sintetis saja; belum dijalankan pada data asli. Target: rata-rata AUC 0,923 ± 0,02 (0,903–0,943). Skrip penulis dipakai tanpa perubahan (`third_party/sbac-pad2025/`). Temuan: di TF 2.21/Keras 3 skrip itu diam-diam hanya melatih lapisan terakhir, jadi `araujo_shim.py` mengembalikan perilaku TF 2.13. Urutan untuk pemilik (labels → smoke → 3 run → aggregate) ada di README, bagian "Replication: Araújo & Navaux 2026"; perkiraan 5–6 jam per run |
 | Tahap 4 (fusi kedua mata, label kualitas) | Belum; spec ke Engineer setelah run semua pasien |
 | Holdout | Sekali di akhir, setelah tahap 4, untuk daftar model final yang ditulis sebelumnya |
 
