@@ -69,7 +69,14 @@ def test_smoke_config_runs_end_to_end(e2e):
     assert res["recipe"] == {**A.RECIPE, "batch_size": 32, "pretrained": False, "stop_epoch": 2}  # --epochs stays 200
     assert res["data_settings"]["subset_patients"] == 200 and res["label"] == {"name": "icdr2", "rule": "DR_ICDR >= 2"}
     assert res["verdict"] == "not_applicable" and not res["full_recipe"] and res["sklearn_in_band"] is None
+    assert res["reason"] == "subset_patients is 200, not None; batch_size is 32, not 576; pretrained is False, not True"
+    assert res["validity"] == "not_applicable" and res["counts_match"] is False
     (r,) = res["runs"]
+    assert res["counts"] == {"ours": r["total"], "paper": {"images": 2579, "patients": 1252, "positives": 550}}
+    for side in ("train", "test"):  # the split proportions that were really obtained
+        assert r["split_percent"][side]["images"] == pytest.approx(
+            100 * r["counts"][side]["images"] / r["total"]["images"], abs=0.01)
+    assert r["split_percent"]["test"]["patients"] == 30.0
     assert r["epochs"] == 2  # the vendored script was started with --epochs 200 and stopped after exactly 2
     log = pd.read_csv(e2e.run / "run_01" / "results" / "MobileNet-1.csv")
     assert list(log["epoch"]) == [0, 1] and r["auc_keras"] == pytest.approx(log["val_AUC"].iloc[-1])
@@ -78,7 +85,8 @@ def test_smoke_config_runs_end_to_end(e2e):
     assert res["split"] == {"mode": "fixed", "seed": 42}
     assert res["auc_keras"] == {"n": 1, "mean": r["auc_keras"], "sd": None, "ci95": None}
     assert r["total"]["patients"] == 200 and r["counts"]["train"]["patients"] + r["counts"]["test"]["patients"] == 200
-    assert "NOT A RESULT" in (e2e.rep / "araujo_replication.md").read_text(encoding="utf-8")
+    md = (e2e.rep / "araujo_replication.md").read_text(encoding="utf-8")
+    assert md.startswith("# NOT A RESULT: Replication") and "**Verdict: NOT A RESULT**" in md
     assert set(res["environment"]) >= {"tensorflow", "keras"}
 
 
@@ -297,14 +305,17 @@ def test_stop_callback_ends_after_epoch_n_and_keeps_the_200_epoch_schedule(monke
     assert lr[10] == pytest.approx(0.009995002, abs=1e-8) and lr[11] == pytest.approx(0.009989508, abs=1e-8)
 
 
-def fake_run(cfg, run_id, auc_keras, auc_sklearn=0.9, rows=None, test_positives=165, **recipe):
-    """What tfrecords + train leave in a run folder, with synthetic numbers."""
+def fake_run(cfg, run_id, auc_keras, auc_sklearn=0.9, rows=None, test_positives=165, train_positives=385, **recipe):
+    """What tfrecords + train leave in a run folder, with synthetic numbers. By default the paper's cohort
+    (2,579 images / 1,252 patients / 550 positive), split the way upstream's logs show (1,804 / 775 images)."""
     epochs = rows or {**A._recipe(cfg), **recipe}["stop_epoch"]
     d = A._run_dir(cfg, run_id)
     (d / "results").mkdir(parents=True)
-    cell = {"images": 775, "patients": 376, "positives": test_positives}
-    (d / "data.json").write_text(json.dumps({"settings": A._data_settings(cfg, run_id), "total": cell,
-                                             "counts": {"train": cell, "test": cell}}))
+    train = {"images": 1804, "patients": 876, "positives": train_positives}
+    test = {"images": 775, "patients": 376, "positives": test_positives}
+    total = {k: train[k] + test[k] for k in train} if isinstance(test_positives, int) else test
+    (d / "data.json").write_text(json.dumps({"settings": A._data_settings(cfg, run_id), "total": total,
+                                             "counts": {"train": train, "test": test}}))
     (d / "train.json").write_text(json.dumps({"recipe": {**A._recipe(cfg), **recipe}, "wall_seconds": 1.0,
                                               "environment": {"tensorflow": "x", "keras": "y"}}))
     pd.DataFrame({"epoch": range(epochs), "val_AUC": [0.5] * (epochs - 1) + [auc_keras],
@@ -313,9 +324,9 @@ def fake_run(cfg, run_id, auc_keras, auc_sklearn=0.9, rows=None, test_positives=
         d / "results" / f"unifesp-{run_id}-thresholds.csv", index=False)  # area = auc_sklearn
 
 
-def aggregate(tmp_path, aucs, replicate=None, **kw) -> dict:
+def aggregate(tmp_path, aucs, replicate=None, top=None, **kw) -> dict:
     conf = {"paths": {"run_dir": str(tmp_path / "runs"), "reports_dir": str(tmp_path / "reports")},
-            "replicate": {"label": "icdr2", "n_runs": 10, **(replicate or {})}}
+            "replicate": {"label": "icdr2", "n_runs": 10, **(replicate or {})}, **(top or {})}
     (tmp_path / "c.yaml").write_text(yaml.safe_dump(conf))
     cfg = A.load(tmp_path / "c.yaml")
     for i, a in enumerate(aucs, 1):
@@ -328,7 +339,7 @@ def aggregate(tmp_path, aucs, replicate=None, **kw) -> dict:
                                           ([0.90, 0.90, 0.905], "fail"), ([0.95, 0.94, 0.945], "fail")])
 def test_aggregate_pass_fail_on_synthetic_aucs(tmp_path, aucs, verdict):
     res = aggregate(tmp_path, aucs)
-    assert res["verdict"] == verdict and res["full_recipe"]
+    assert res["verdict"] == verdict and res["full_recipe"] and res["reason"] is None
     assert res["target"]["auc"] == 0.9226 and res["target"]["band"] == [0.9026, 0.9426]  # upstream after epoch 100
     assert res["target"]["upstream_at_same_epoch"] == A.upstream_target(100)
     assert {r["epochs"] for r in res["runs"]} == {100} and res["recipe"] == {**A.RECIPE, "stop_epoch": 100}
@@ -348,6 +359,86 @@ def test_aggregate_pass_fail_on_synthetic_aucs(tmp_path, aucs, verdict):
     assert "One fixed 70/30 patient split for all runs (split seed 42)" in md
     assert "one fixed 70/30 patient split (replicate.split_seed = 42) is used by every run" in md
     assert not any("patient split per run" in a for a in res["assumptions"])
+
+
+def report(tmp_path) -> str:
+    return (tmp_path / "reports" / "araujo_replication.md").read_text(encoding="utf-8")
+
+
+def test_matching_counts_and_protocol_give_a_valid_verdict(tmp_path):
+    res = aggregate(tmp_path, [0.9226])
+    assert res["verdict"] == "pass" and res["reason"] is None and res["validity"] == "valid"
+    assert res["counts_match"] is True and res["count_mismatch_note"] is None
+    assert res["counts"] == {"ours": {"images": 2579, "patients": 1252, "positives": 550},
+                             "paper": {"images": 2579, "patients": 1252, "positives": 550}}
+    assert list(res)[:6] == ["paper", "verdict", "reason", "validity", "counts_match", "counts"]  # at the top
+    md = report(tmp_path)
+    assert md.startswith("# Replication: Araújo & Navaux 2026")  # no warning in the first line
+    top = md[:md.index("Target:")]  # verdict, validity and both sets of counts come before everything else
+    assert "**Verdict: PASS**" in top and "**Validity: valid**" in top
+    assert "| 2579 | 1252 | 550 |" in top and "| equal | yes | yes | yes |" in top
+    # the split proportions that were obtained, per run
+    assert res["runs"][0]["split_percent"] == {"train": {"images": 69.95, "patients": 69.97, "positives": 70.0},
+                                               "test": {"images": 30.05, "patients": 30.03, "positives": 30.0}}
+    assert "| 1804 (69.95%) / 876 (69.97%) / 385 (70.00%) | 775 (30.05%) / 376 (30.03%) / 165 (30.00%) |" in md
+    assert res["data_settings"]["test_fraction"] == 0.3 and "the split asks for 70/30 of patients" in md
+
+
+def test_other_cohort_is_never_a_result(tmp_path):
+    res = aggregate(tmp_path, [0.9226], top={"cohort": "all"})  # e.g. left in config.local.yaml by another experiment
+    assert res["verdict"] == "not_applicable" and not res["full_recipe"] and res["sklearn_in_band"] is None
+    assert res["reason"] == "cohort is 'all', not 'diabetes'" and res["validity"] == "not_applicable"
+    md = report(tmp_path)
+    assert md.startswith("# NOT A RESULT: Replication")
+    assert "**Verdict: NOT A RESULT**" in md and "Not the replication protocol: cohort is 'all', not 'diabetes'." in md
+    assert "**Validity: not_applicable**" in md
+
+
+def test_other_test_fraction_is_never_a_result(tmp_path):
+    res = aggregate(tmp_path, [0.9226], replicate={"test_fraction": 0.50})
+    assert res["verdict"] == "not_applicable" and res["reason"] == "test_fraction is 0.5, not 0.3"
+    md = report(tmp_path)
+    assert md.startswith("# NOT A RESULT: Replication") and "70/30" not in md  # the text names the split that was made
+    assert "One fixed 50/50 patient split for all runs" in md and "one fixed 50/50 patient split" in md
+
+
+def test_every_failed_condition_is_named(tmp_path):
+    res = aggregate(tmp_path, [0.9226], replicate={"test_fraction": 0.25}, top={"cohort": "all", "subset_patients": 500},
+                    batch_size=64, pretrained=False)
+    assert res["verdict"] == "not_applicable"
+    assert res["reason"].split("; ") == ["cohort is 'all', not 'diabetes'", "test_fraction is 0.25, not 0.3",
+                                         "subset_patients is 500, not None", "batch_size is 64, not 576",
+                                         "pretrained is False, not True"]
+
+
+def test_other_counts_than_the_paper_are_flagged_unvalidated(tmp_path):
+    res = aggregate(tmp_path, [0.9226], train_positives=410, test_positives=175)  # 585 positives: our DR_ICDR >= 2 count
+    assert res["counts"]["ours"] == {"images": 2579, "patients": 1252, "positives": 585}
+    assert res["counts_match"] is False
+    assert res["validity"] == "unvalidated: cohort/label counts differ from the paper"
+    assert res["verdict"] == "pass" and res["reason"] is None and res["full_recipe"]  # the computed verdict stays
+    md = report(tmp_path)
+    assert md.startswith("# UNVALIDATED (cohort/label counts differ from the paper): Replication")
+    top = md[:md.index("Target:")]
+    assert "**Validity: unvalidated: cohort/label counts differ from the paper**" in top
+    assert "| 2579 | 1252 | 585 |" in top and "| 2579 | 1252 | 550 |" in top and "| equal | yes | yes | NO |" in top
+
+
+def test_owner_note_justifies_a_count_mismatch_without_hiding_it(tmp_path):
+    note = "35 images the paper excluded for image quality"
+    res = aggregate(tmp_path, [0.9226], replicate={"count_mismatch_note": note}, train_positives=410, test_positives=175)
+    assert res["validity"] == f"counts differ, justified: {note}" and res["count_mismatch_note"] == note
+    assert res["counts_match"] is False and res["verdict"] == "pass"
+    md = report(tmp_path)
+    assert md.startswith("# COUNTS DIFFER FROM THE PAPER (justified by the owner): Replication")
+    top = md[:md.index("Target:")]
+    assert f"Owner's note on the difference (replicate.count_mismatch_note): {note}" in top
+    assert "| 2579 | 1252 | 585 |" in top and "| equal | yes | yes | NO |" in top
+
+
+def test_note_is_ignored_when_the_counts_match(tmp_path):
+    res = aggregate(tmp_path, [0.9226], replicate={"count_mismatch_note": "not needed"})
+    assert res["validity"] == "valid" and res["count_mismatch_note"] is None and "not needed" not in report(tmp_path)
 
 
 def test_full_length_run_is_compared_with_the_published_number(tmp_path):

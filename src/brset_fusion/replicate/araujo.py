@@ -49,6 +49,8 @@ UPSTREAM_RESULT = {"mean_auc": 0.9229, "sd_auc": 0.0075, "n_runs": 10, "epochs":
                    "train_images": 1804, "train_positives": 385, "test_images": 775, "test_positives": 165}
 # Experiment 2's arguments. replicate.stop_epoch is not listed: the target follows it (upstream_target).
 RECIPE = {"model": "MobileNet", "epochs": 200, "batch_size": 576, "image_size": 299, "pretrained": True}
+PROTOCOL = {"cohort": "diabetes", "test_fraction": 0.30, "subset_patients": None}  # data side of the same rule
+UNVALIDATED = "unvalidated: cohort/label counts differ from the paper"
 
 LABELS = {  # name -> (columns read, rule as text, rule)
     "icdr2": (("DR_ICDR",), "DR_ICDR >= 2", lambda d: d["DR_ICDR"] >= 2),
@@ -76,7 +78,7 @@ DEVIATIONS = [  # upstream code vs paper text; the code is what we run
     "775 test images (385 and 165 positive). Their SD of 0.0075 is therefore training noise on one split.",
 ]
 ASSUMPTIONS = [  # ours, where neither paper nor repo decides; split_note() is put in front of these
-    "Split unit and stratification: by patient, stratified on the patient's maximum label, test fraction 0.30 "
+    "Split unit and stratification: by patient, stratified on the patient's maximum label; the fraction is taken "
     "of patients (upstream: 775 of 2,579 images = 30.05% in test).",
     "Image preparation: the TFRecord builder is not in the upstream repo. We crop the centre square, resize to "
     "299 x 299 (bilinear, Pillow) and store JPEG quality 95.",
@@ -92,13 +94,25 @@ SHIM_PATCHES = [  # araujo_shim.py; the vendored script itself is byte-identical
 ]
 
 
-def split_note(seed) -> str:
+def _ratio(test_fraction: float) -> str:
+    return f"{round(100 * (1 - test_fraction))}/{round(100 * test_fraction)}"
+
+
+def protocol_failures(recipe: dict, settings: dict) -> list[str]:
+    """Every way a run differs from the replication protocol. Empty = a pass/fail verdict may be given."""
+    same = lambda a, b: abs(a - b) < 1e-9 if isinstance(a, float) and isinstance(b, (int, float)) else a == b  # noqa: E731
+    return ([f"{k} is {settings[k]!r}, not {v!r}" for k, v in PROTOCOL.items() if not same(v, settings[k])]
+            + [f"{k} is {recipe[k]!r}, not {v!r}" for k, v in RECIPE.items() if recipe[k] != v])
+
+
+def split_note(seed, test_fraction=0.30) -> str:
     """The split paragraph of the report. seed = replicate.split_seed: a number (one split) or None (one per run)."""
+    ratio = _ratio(test_fraction)
     if seed is None:
-        return ("Split: a new 70/30 patient split per run (seed = run id; replicate.split_seed is null). Upstream "
+        return (f"Split: a new {ratio} patient split per run (seed = run id; replicate.split_seed is null). Upstream "
                 "used one fixed split, so our SD also contains split-to-split variation and is expected to be "
                 "larger than the upstream 0.0075.")
-    return (f"Split: one fixed 70/30 patient split (replicate.split_seed = {seed}) is used by every run, as upstream "
+    return (f"Split: one fixed {ratio} patient split (replicate.split_seed = {seed}) is used by every run, as upstream "
             "does. The run id only numbers the repetition: runs differ in training randomness alone (initial weights "
             "of the last layer, shuffling). Upstream sets no random seed, so neither do we, and a run cannot be "
             "repeated bit for bit. The split is our own draw: upstream's patient lists are not public, so our test "
@@ -370,17 +384,29 @@ def stage_aggregate(cfg):
         runs.append({"run": run_id, "split_seed": data["settings"]["split_seed"], "epochs": len(log),
                      "auc_keras": float(log["val_AUC"].iloc[-1]), "auc_sklearn": float(auc(roc["fpr"], roc["tpr"])),
                      "training_seconds": round(float(log["time_elapsed"].sum()), 1), "counts": data["counts"],
-                     "total": data["total"]})
+                     "split_percent": _split_percent(data["counts"]), "total": data["total"]})
     if not runs:
         raise SystemExit("no finished run found: run the `tfrecords` and `train` stages first")
     recipe, settings, environment = first
-    full = all(recipe[key] == RECIPE[key] for key in RECIPE) and settings["subset_patients"] is None
+    # A verdict needs the paper's population and protocol: another cohort, split fraction, patient subset, batch
+    # size, epoch schedule or random weights is never a result, and each such difference is named.
+    failures = protocol_failures(recipe, settings)
+    full = not failures
     k, s = summarize([x["auc_keras"] for x in runs]), summarize([x["auc_sklearn"] for x in runs])
     up = upstream_target(recipe["stop_epoch"])  # the same epoch of upstream's own logs
     target, tol = round(up["mean"], 4), r["tolerance"]
+    # The same patients and labels as the paper? Counted on the whole cohort (the same for every run).
+    ours, note = runs[0]["total"], r.get("count_mismatch_note")
+    counts_match = ours == PAPER
+    validity = ("not_applicable" if failures else "valid" if counts_match
+                else f"counts differ, justified: {note}" if note else UNVALIDATED)
     res = {
         "paper": "Araujo & Navaux 2026, SBCAS, https://doi.org/10.5753/sbcas_estendido.2026.21203",
-        "upstream": UPSTREAM, "paper_counts": PAPER, "upstream_result": UPSTREAM_RESULT,
+        "verdict": verdict(k["mean"], target, tol) if full else "not_applicable",
+        "reason": "; ".join(failures) or None,  # why the verdict is not_applicable
+        "validity": validity, "counts_match": counts_match, "counts": {"ours": ours, "paper": PAPER},
+        "count_mismatch_note": None if counts_match else note,
+        "upstream": UPSTREAM, "upstream_result": UPSTREAM_RESULT,
         "cohort": settings["cohort"], "label": {"name": settings["label"], "rule": LABELS[settings["label"]][1]},
         "split": {"mode": "per_run" if r["split_seed"] is None else "fixed", "seed": r["split_seed"]},
         "data_settings": settings, "recipe": recipe, "full_recipe": full, "environment": environment,
@@ -389,10 +415,9 @@ def stage_aggregate(cfg):
         "n_runs_done": len(runs), "n_runs_planned": r["n_runs"], "complete": len(runs) >= r["n_runs"],
         "runs": runs, "auc_keras": k, "auc_sklearn": s,
         "mean_training_seconds": float(np.mean([x["training_seconds"] for x in runs])),
-        # A subset, fewer epochs, another batch size or random weights is a bug check, never a result.
-        "verdict": verdict(k["mean"], target, tol) if full else "not_applicable",
         "sklearn_in_band": verdict(s["mean"], target, tol) == "pass" if full else None,
-        "deviations_code_vs_paper": DEVIATIONS, "assumptions": [n for n in (stop_note(recipe), split_note(r["split_seed"]), *ASSUMPTIONS) if n],
+        "deviations_code_vs_paper": DEVIATIONS, "assumptions": [n for n in (stop_note(recipe), split_note(r["split_seed"], settings["test_fraction"]),
+                                    *ASSUMPTIONS) if n],
         "shim_patches": SHIM_PATCHES + (["Training is stopped by a callback after epoch "
                                          f"{recipe['stop_epoch']} (--stop-epoch); upstream's arguments are unchanged."]
                                         if stop_note(recipe) else []),
@@ -400,25 +425,58 @@ def stage_aggregate(cfg):
     _, rep = _dirs(cfg)
     (rep / "araujo_replication.json").write_text(json.dumps(res, indent=2))
     (rep / "araujo_replication.md").write_text(report_md(res), encoding="utf-8")
-    print(f"{len(runs)} run(s): Keras val_AUC {_pm(k, '+/-')}, sklearn AUC {_pm(s, '+/-')}, verdict {res['verdict']}")
+    print(f"{len(runs)} run(s): Keras val_AUC {_pm(k, '+/-')}, sklearn AUC {_pm(s, '+/-')}, verdict {res['verdict']}"
+          + (f" ({res['reason']})" if failures else f", validity: {validity}"))
     print(f"aggregate report written to {rep}")
+
+
+def _split_percent(counts: dict) -> dict:
+    """Share of each side in images, patients and positives, in percent (None where a count is suppressed)."""
+    out = {"train": {}, "test": {}}
+    for key in ("images", "patients", "positives"):
+        a, b = counts["train"][key], counts["test"][key]
+        known = isinstance(a, int) and isinstance(b, int) and a + b > 0
+        out["train"][key] = round(100 * a / (a + b), 2) if known else None
+        out["test"][key] = round(100 * b / (a + b), 2) if known else None
+    return out
 
 
 def _pm(s: dict, pm="±") -> str:  # the console gets "+/-": not every Windows code page has the sign
     return f"{s['mean']:.4f}" + (f" {pm} {s['sd']:.4f}" if s["sd"] is not None else "")
 
 
+def _yes(flag: bool) -> str:
+    return "yes" if flag else "NO"
+
+
 def report_md(res: dict) -> str:
     t, k, s, rec = res["target"], res["auc_keras"], res["auc_sklearn"], res["recipe"]
     up, u, early = t["upstream_at_same_epoch"], res["upstream_result"], rec["stop_epoch"] < rec["epochs"]
+    ratio = _ratio(res["data_settings"]["test_fraction"])
     ci = lambda x: "n/a (one run)" if x["ci95"] is None else f"[{x['ci95'][0]:.4f}; {x['ci95'][1]:.4f}]"  # noqa: E731
-    status = {"pass": "PASS", "fail": "FAIL", "not_applicable": "NOT A RESULT (bug check: subset or changed recipe)"}
+    status = {"pass": "PASS", "fail": "FAIL", "not_applicable": "NOT A RESULT"}
+    ours, p, valid = res["counts"]["ours"], res["counts"]["paper"], res["validity"]
+    flag = ("NOT A RESULT: " if res["verdict"] == "not_applicable" else "" if res["counts_match"] else
+            "UNVALIDATED (cohort/label counts differ from the paper): " if valid == UNVALIDATED else
+            "COUNTS DIFFER FROM THE PAPER (justified by the owner): ")
     lines = [
-        "# Replication: Araújo & Navaux 2026 (MobileNet, referable DR, BRSET diabetes patients)", "",
+        f"# {flag}Replication: Araújo & Navaux 2026 (MobileNet, referable DR, BRSET diabetes patients)", "",
         f"Upstream code: {res['upstream']['repo']} @ `{res['upstream']['commit'][:7]}`, `diabetic_retinopathy.py` "
         "run unmodified (byte-identical; started through `araujo_shim.py`).", "",
         f"**Verdict: {status[res['verdict']]}**"
-        + ("" if res["complete"] else f" (interim: {res['n_runs_done']} of {res['n_runs_planned']} runs)"), "",
+        + ("" if res["complete"] else f" (interim: {res['n_runs_done']} of {res['n_runs_planned']} runs)")
+        + (f". Not the replication protocol: {res['reason']}." if res["reason"] else ""), "",
+        f"**Validity: {valid}**" + ("" if res["counts_match"] else
+                                    ". The numbers below are not those of the paper's cohort and label, so the "
+                                    "verdict compares another population with the paper's result."), "",
+        "| | images | patients | positives |", "|---|---|---|---|",
+        f"| this run: cohort `{res['cohort']}`, label `{res['label']['name']}` ({res['label']['rule']}) | "
+        f"{ours['images']} | {ours['patients']} | {ours['positives']} |",
+        f"| paper, section 3.1 | {p['images']} | {p['patients']} | {p['positives']} |",
+        f"| equal | {_yes(ours['images'] == p['images'])} | {_yes(ours['patients'] == p['patients'])} | "
+        f"{_yes(ours['positives'] == p['positives'])} |", "",
+        *([f"Owner's note on the difference (replicate.count_mismatch_note): {res['count_mismatch_note']}", ""]
+          if res["count_mismatch_note"] else []),
         f"Target: mean AUC {t['auc']} ± {t['tolerance']}, i.e. {t['band'][0]}–{t['band'][1]}. The compared number is "
         f"the Keras `val_AUC` after epoch {up['epoch']}, where training {'stops' if early else 'ends'}. Upstream's 10 "
         f"public MobileNet logs give {up['mean']:.4f} ± {up['sd']:.4f} at that epoch (row index {up['log_row_index']}; "
@@ -436,8 +494,8 @@ def report_md(res: dict) -> str:
         f"Cohort `{res['cohort']}`, label `{res['label']['name']}` ({res['label']['rule']}). Recipe: {rec['model']}, "
         f"{rec['stop_epoch']} epochs trained (learning-rate schedule of {rec['epochs']}), batch {rec['batch_size']}, {rec['image_size']} px, ImageNet weights: "
         f"{'yes' if rec['pretrained'] else 'NO'}. Patient subset: {res['data_settings']['subset_patients'] or 'none'}. "
-        + (f"One fixed 70/30 patient split for all runs (split seed {res['split']['seed']}). "
-           if res["split"]["mode"] == "fixed" else "A new 70/30 patient split per run (split seed = run id). ") +
+        + (f"One fixed {ratio} patient split for all runs (split seed {res['split']['seed']}). "
+           if res["split"]["mode"] == "fixed" else f"A new {ratio} patient split per run (split seed = run id). ") +
         f"Mean training time {res['mean_training_seconds']:.0f} s per run "
         f"(upstream {u['mean_seconds_per_run']} s for {u['epochs']} epochs).", "",
         "Environment: " + ", ".join(f"{a} {b}" for a, b in res["environment"].items()) + ".", "",
@@ -445,15 +503,20 @@ def report_md(res: dict) -> str:
         "| run | split seed | epochs | Keras val_AUC | sklearn AUC | train images / patients / positives | "
         "test images / patients / positives | training (s) |", "|---|---|---|---|---|---|---|---|",
     ]
-    cell = lambda c: f"{c['images']} / {c['patients']} / {c['positives']}"  # noqa: E731
+
+    def cell(x, side):  # count (share of train + test) per column
+        pct = x["split_percent"][side]
+        return " / ".join(f"{x['counts'][side][c]}" + ("" if pct[c] is None else f" ({pct[c]:.2f}%)")
+                          for c in ("images", "patients", "positives"))
+
     for x in res["runs"]:
         lines.append(f"| {x['run']} | {x['split_seed']} | {x['epochs']} | {x['auc_keras']:.4f} | {x['auc_sklearn']:.4f} "
-                     f"| {cell(x['counts']['train'])} | {cell(x['counts']['test'])} | {x['training_seconds']:.0f} |")
-    p = res["paper_counts"]
-    lines += ["", f"Cohort used: {cell(res['runs'][0]['total'])} images / patients / positives. Paper: "
-              f"{p['images']} / {p['patients']} / {p['positives']}; upstream split: {u['train_images']} training "
-              f"({u['train_positives']} positive) and {u['test_images']} test images ({u['test_positives']} positive).",
-              "", "This 70/30 split exists for the replication only. Its results are never used to select or tune "
+                     f"| {cell(x, 'train')} | {cell(x, 'test')} | {x['training_seconds']:.0f} |")
+    lines += ["", f"Percentages are each side's share of train + test; the split asks for {ratio} of patients. "
+              f"Upstream's split: {u['train_images']} training ({u['train_positives']} positive) and "
+              f"{u['test_images']} test images ({u['test_positives']} positive), i.e. 69.95% / 30.05% of images and "
+              "70.00% / 30.00% of positives.",
+              "", "This split exists for the replication only. Its results are never used to select or tune "
               "our own models, which keep the 70/15/15 split and the holdout protocol."]
     for title, items in (("Differences between the upstream code and the paper (the code is followed)",
                           res["deviations_code_vs_paper"]), ("Our assumptions", res["assumptions"]),
