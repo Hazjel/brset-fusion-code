@@ -8,11 +8,14 @@ paths:
 replicate:
   # Definition of "referable": icdr2 | sdrg2 | dr_flag | icdr2_or_edema. Run the `labels` stage, compare its counts
   # with the paper (2,579 images / 1,252 patients / 550 positive) and write the chosen name here.
-  label: null
+  label: icdr2           # chosen 2026-11-20: closest to 550 of the four candidates (585); none matches exactly
   # The report compares the cohort counts under that label with the paper's. If they differ, the result is marked
   # "unvalidated". A short reason written here is printed next to the two sets of numbers and changes the mark to
   # "counts differ, justified: <reason>"; the difference itself is always shown.
-  count_mismatch_note: null
+  count_mismatch_note: >-
+    Same 2,579 images, but BRSET v1.0.2 gives 1,346 patients (paper 1,252) and no candidate label gives 550
+    positives; icdr2 (DR_ICDR >= 2, 585) is the closest and the standard referable definition. The authors'
+    label-building script is not public, so the cause cannot be checked.
   n_runs: 1              # first stage: one run (--runs 1). Raise it for more repetitions.
   # One fixed 70/30 patient split for all runs, as upstream (its 10 runs read one TFRecord set: 775 test images,
   # 165 positive, in every log). Runs then differ in training randomness only. null = a new split per run

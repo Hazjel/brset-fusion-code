@@ -1,0 +1,43 @@
+{
+  "cohort": "diabetes",
+  "subset_patients": null,
+  "paper": {
+    "images": 2579,
+    "patients": 1252,
+    "positives": 550
+  },
+  "definitions": {
+    "icdr2": {
+      "rule": "DR_ICDR >= 2",
+      "images": 2579,
+      "patients": 1346,
+      "positives": 585,
+      "n_missing_label": 0,
+      "matches_paper": false
+    },
+    "sdrg2": {
+      "rule": "DR_SDRG >= 2",
+      "images": 2579,
+      "patients": 1346,
+      "positives": 498,
+      "n_missing_label": 0,
+      "matches_paper": false
+    },
+    "dr_flag": {
+      "rule": "diabetic_retinopathy == 1",
+      "images": 2579,
+      "patients": 1346,
+      "positives": 681,
+      "n_missing_label": 0,
+      "matches_paper": false
+    },
+    "icdr2_or_edema": {
+      "rule": "DR_ICDR >= 2 or macular_edema == 1",
+      "images": 2579,
+      "patients": 1346,
+      "positives": 617,
+      "n_missing_label": 0,
+      "matches_paper": false
+    }
+  }
+}

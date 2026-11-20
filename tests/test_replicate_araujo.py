@@ -223,7 +223,7 @@ def test_small_cells_are_suppressed():
 
 
 def test_label_must_be_chosen_before_tfrecords(tmp_path):
-    cfg = A.load(local_config(tmp_path))
+    cfg = A.load(local_config(tmp_path, label=None))  # the shipped config now names the owner's choice
     assert cfg["replicate"]["label"] is None and cfg["replicate"]["n_runs"] == 1
     assert A._recipe(cfg) == {**A.RECIPE, "stop_epoch": 100}  # --epochs 200, stopped after epoch 100
     assert cfg["replicate"]["tolerance"] == 0.02 and "target_auc" not in cfg["replicate"]  # the target follows stop_epoch
@@ -412,7 +412,8 @@ def test_every_failed_condition_is_named(tmp_path):
 
 
 def test_other_counts_than_the_paper_are_flagged_unvalidated(tmp_path):
-    res = aggregate(tmp_path, [0.9226], train_positives=410, test_positives=175)  # 585 positives: our DR_ICDR >= 2 count
+    res = aggregate(tmp_path, [0.9226], replicate={"count_mismatch_note": None},  # no owner note: unvalidated
+                    train_positives=410, test_positives=175)  # 585 positives: our DR_ICDR >= 2 count
     assert res["counts"]["ours"] == {"images": 2579, "patients": 1252, "positives": 585}
     assert res["counts_match"] is False
     assert res["validity"] == "unvalidated: cohort/label counts differ from the paper"
