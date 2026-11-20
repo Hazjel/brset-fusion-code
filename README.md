@@ -124,9 +124,11 @@ Send back only `reports/diabetes_icdr2_fm_pilot/`, `reports/diabetes_icdr2_fm_fu
 
 ## Replication: Araújo & Navaux 2026
 
-Before our own method is compared with it, the paper we challenge is reproduced: Araújo & Navaux 2026, SBCAS ([doi:10.5753/sbcas_estendido.2026.21203](https://doi.org/10.5753/sbcas_estendido.2026.21203)), MobileNet, experiment 2, referable DR in the BRSET diabetes patients (2,579 images / 1,252 patients / 550 positive, 70/30 patient split, 10 runs). Target: mean AUC 0.923 ± 0.008 (`experiment_2/results.csv` of the authors' repository). Pass rule, to be confirmed by the supervisor: our mean AUC over all runs lies within ± 0.02 of 0.923 (0.903–0.943).
+Before our own method is compared with it, the paper we challenge is reproduced: Araújo & Navaux 2026, SBCAS ([doi:10.5753/sbcas_estendido.2026.21203](https://doi.org/10.5753/sbcas_estendido.2026.21203)), MobileNet, experiment 2, referable DR in the BRSET diabetes patients (2,579 images / 1,252 patients / 550 positive, 70/30 patient split, 10 runs of 200 epochs; published mean AUC 0.9229 ± 0.0075 in `experiment_2/results.csv` of the authors' repository).
 
-Training is done by the authors' own script, vendored unmodified in [`third_party/sbac-pad2025/`](third_party/sbac-pad2025/UPSTREAM.md) (commit `8597843`, MIT) and started as a subprocess: TensorFlow/Keras MobileNet with ImageNet weights, 299 px, raw 0–255 input, Adam (lr 0.01, epsilon 0.1), 200 epochs, batch 576, CPU. Where the code and the paper text differ, the code is followed; every difference is listed in the report. `src/brset_fusion/replicate/araujo_shim.py` holds the two changes needed to run the script here and documents them; the main one restores TF 2.13's handling of `layer.trainable = True`, without which Keras 3 silently trains only the last layer (1,025 of 3,208,001 weights).
+By the owner's decision the first stage is one run that stops after epoch 100 (`replicate.stop_epoch: 100`, `replicate.n_runs: 1`). The target is then the authors' own value at the same epoch, read from their 10 public MobileNet logs: `val_AUC` 0.9226 ± 0.0083 after epoch 100 (log row index 99, where the `epoch` column, which counts from 0, reads 99; [`experiment_2_mobilenet_val_auc.json`](third_party/sbac-pad2025/experiment_2_mobilenet_val_auc.json)). Pass rule, to be confirmed by the supervisor: our mean AUC over all runs lies within ± 0.02 of that value (0.9026–0.9426). With `replicate.stop_epoch: null` a run trains all 200 epochs and is compared with 0.9229.
+
+Training is done by the authors' own script, vendored unmodified in [`third_party/sbac-pad2025/`](third_party/sbac-pad2025/UPSTREAM.md) (commit `8597843`, MIT) and started as a subprocess: TensorFlow/Keras MobileNet with ImageNet weights, 299 px, raw 0–255 input, Adam (lr 0.01, epsilon 0.1), `--epochs 200`, batch 576, CPU. Where the code and the paper text differ, the code is followed; every difference is listed in the report. `src/brset_fusion/replicate/araujo_shim.py` holds the changes needed to run the script here and documents them. The main one restores TF 2.13's handling of `layer.trainable = True`, without which Keras 3 silently trains only the last layer (1,025 of 3,208,001 weights). The stop after epoch 100 is also the shim's: a callback sets `model.stop_training`, while the script still gets `--epochs 200`, so the learning-rate schedule (decay = lr/200) is that of the full run.
 
 Needs `tensorflow==2.21.0` (`pip install -r requirements.txt`). Run from the repo root, in this order:
 
@@ -135,26 +137,23 @@ Needs `tensorflow==2.21.0` (`pip install -r requirements.txt`). Run from the rep
 #    then write the chosen name to replicate.label in configs/replicate_araujo.yaml.
 python -m brset_fusion.replicate.araujo labels --config config.local.yaml
 
-# 2. Bug check: 200 patients, 1 run, 2 epochs, a few minutes. Not a result.
+# 2. Bug check: 200 patients, 1 run, stopped after 2 epochs, a few minutes. Not a result.
 python -m brset_fusion.replicate.araujo tfrecords --config config.local.yaml --preset configs/replicate_araujo_smoke.yaml
 python -m brset_fusion.replicate.araujo train     --config config.local.yaml --preset configs/replicate_araujo_smoke.yaml
 python -m brset_fusion.replicate.araujo aggregate --config config.local.yaml --preset configs/replicate_araujo_smoke.yaml
 
-# 3. Three full runs first, then the report.
-python -m brset_fusion.replicate.araujo tfrecords --config config.local.yaml --runs 1 2 3
-python -m brset_fusion.replicate.araujo train     --config config.local.yaml --runs 1 2 3
-python -m brset_fusion.replicate.araujo aggregate --config config.local.yaml
-
-# 4. If the mean is inside the band: the remaining runs (finished runs are skipped), then the report again.
-python -m brset_fusion.replicate.araujo tfrecords --config config.local.yaml
-python -m brset_fusion.replicate.araujo train     --config config.local.yaml
+# 3. One run on the whole cohort (100 epochs), then the report.
+python -m brset_fusion.replicate.araujo tfrecords --config config.local.yaml --runs 1
+python -m brset_fusion.replicate.araujo train     --config config.local.yaml --runs 1
 python -m brset_fusion.replicate.araujo aggregate --config config.local.yaml
 ```
 
+More repetitions later: run `tfrecords` and `train` with `--runs 2 3` (finished runs are skipped), set `replicate.n_runs` to the number planned, and run `aggregate` again.
+
 - `labels` prints images, patients and positives of the diabetes cohort for `icdr2` (`DR_ICDR >= 2`), `sdrg2` (`DR_SDRG >= 2`), `dr_flag` (`diabetic_retinopathy == 1`) and `icdr2_or_edema`, and saves them to `reports/araujo_replication/araujo_labels.json`. The later stages refuse to start until `replicate.label` is set.
-- `tfrecords` makes one 70/30 patient split per run (stratified on the patient's maximum label, seed = run id; set `replicate.split_seed` for one fixed split, which is what the authors' logs show) and writes `runs/araujo_replication/run_NN/tfrec/{train,test}-<n>.tfrec` with the keys `imagem` (JPEG: centre crop to a square, resize to 299 px) and `retinopatia`.
-- `train` runs the vendored script once per run with experiment 2's arguments. Expect roughly 5–6 hours per run on the i7-12700H (about 100 s per epoch, extrapolated from a synthetic run at batch 32; batch 576 was not measured) and up to about 20 GB of memory, as the authors measured. If a run fails, for example out of memory, everything stops: report it and do not lower `replicate.batch_size`.
-- `aggregate` writes `reports/araujo_replication/araujo_replication.json` and `.md`: AUC per run, mean ± SD, 95% CI of the mean, pass/fail, the counts and all differences between code and paper. The compared number is the last-epoch Keras `val_AUC`, the one the authors' `results.csv` averages; the sklearn AUC of the same model is reported next to it. A run with a patient subset or a changed recipe is reported as "not a result".
+- `tfrecords` makes one fixed 70/30 patient split (stratified on the patient's maximum label, `replicate.split_seed: 42`) and uses it for every run, as the authors did: their 10 runs read one TFRecord set, with 775 test images (165 positive) in every log. The run id only numbers the repetition; runs differ in training randomness alone, and the authors' script sets no random seed. `replicate.split_seed: null` gives a new split per run (seed = run id) instead; the two kinds of run cannot be mixed in one report. The stage writes `runs/araujo_replication/run_NN/tfrec/{train,test}-<n>.tfrec` with the keys `imagem` (JPEG: centre crop to a square, resize to 299 px) and `retinopatia`.
+- `train` runs the vendored script once per run with experiment 2's arguments and stops it after `replicate.stop_epoch` epochs. Expect roughly 3 hours for the 100 epochs on the i7-12700H (about 100 s per epoch, extrapolated from a synthetic run at batch 32; batch 576 was not measured) and up to about 20 GB of memory, as the authors measured. If a run fails, for example out of memory, everything stops: report it and do not lower `replicate.batch_size`.
+- `aggregate` writes `reports/araujo_replication/araujo_replication.json` and `.md`: AUC per run, mean ± SD, 95% CI of the mean, pass/fail, the counts, the split used (fixed, with its seed) and all differences between code and paper. The compared number is the Keras `val_AUC` of the epoch where training stops (the metric the authors' `results.csv` averages), against the authors' value at the same epoch; the sklearn AUC of the same model is reported next to it. A run whose log does not hold exactly `stop_epoch` epochs is refused. A run with a patient subset or a changed recipe is reported as "not a result".
 
 Send back only `reports/araujo_replication/`. The split, TFRecords, checkpoints and ROC points stay in `runs/`.
 

@@ -1,5 +1,5 @@
-"""Araújo & Navaux 2026 replication on synthetic data. The full upstream training (200 epochs, batch 576) is not a
-test; the smoke config runs the vendored script for 2 epochs on synthetic TFRecords, without ImageNet weights."""
+"""Araújo & Navaux 2026 replication on synthetic data. The full upstream training (batch 576, 100 or 200 epochs) is
+not a test; the smoke config runs the vendored script for 2 epochs on synthetic TFRecords, without ImageNet weights."""
 import contextlib
 import hashlib
 import importlib.util
@@ -31,6 +31,14 @@ def local_config(tmp, **replicate) -> Path:
     return tmp / "c.yaml"
 
 
+def load_upstream():
+    """The vendored script as a module (not __main__: its functions only)."""
+    spec = importlib.util.spec_from_file_location("upstream_dr", THIRD / "diabetic_retinopathy.py")
+    up = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(up)
+    return up
+
+
 def diabetic(labels: pd.DataFrame) -> pd.DataFrame:
     return labels[labels["diabetes"] == "yes"]
 
@@ -58,11 +66,16 @@ def e2e(tmp_path_factory):
 def test_smoke_config_runs_end_to_end(e2e):
     res = e2e.result
     assert res["n_runs_done"] == res["n_runs_planned"] == 1 and res["complete"]
-    assert res["recipe"] == {**A.RECIPE, "epochs": 2, "batch_size": 32, "pretrained": False}
+    assert res["recipe"] == {**A.RECIPE, "batch_size": 32, "pretrained": False, "stop_epoch": 2}  # --epochs stays 200
     assert res["data_settings"]["subset_patients"] == 200 and res["label"] == {"name": "icdr2", "rule": "DR_ICDR >= 2"}
     assert res["verdict"] == "not_applicable" and not res["full_recipe"] and res["sklearn_in_band"] is None
     (r,) = res["runs"]
-    assert r["epochs"] == 2 and r["split_seed"] == 1 and 0 <= r["auc_keras"] <= 1 and 0 <= r["auc_sklearn"] <= 1
+    assert r["epochs"] == 2  # the vendored script was started with --epochs 200 and stopped after exactly 2
+    log = pd.read_csv(e2e.run / "run_01" / "results" / "MobileNet-1.csv")
+    assert list(log["epoch"]) == [0, 1] and r["auc_keras"] == pytest.approx(log["val_AUC"].iloc[-1])
+    assert r["split_seed"] == 42 and 0 <= r["auc_keras"] <= 1 and 0 <= r["auc_sklearn"] <= 1
+    assert res["target"]["upstream_at_same_epoch"]["epoch"] == 2  # compared with the same epoch of upstream's logs
+    assert res["split"] == {"mode": "fixed", "seed": 42}
     assert res["auc_keras"] == {"n": 1, "mean": r["auc_keras"], "sd": None, "ci95": None}
     assert r["total"]["patients"] == 200 and r["counts"]["train"]["patients"] + r["counts"]["test"]["patients"] == 200
     assert "NOT A RESULT" in (e2e.rep / "araujo_replication.md").read_text(encoding="utf-8")
@@ -95,9 +108,7 @@ def test_reports_are_aggregate_and_everything_else_stays_in_runs(e2e):
 def test_tfrecords_are_read_by_the_vendored_reader(e2e):
     import tensorflow as tf
 
-    spec = importlib.util.spec_from_file_location("upstream_dr", THIRD / "diabetic_retinopathy.py")
-    up = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(up)  # not __main__: defines the functions only
+    up = load_upstream()
     up.IMAGE_SIZE = [299, 299]  # upstream sets this global from --img_sizes
     d = e2e.run / "run_01"
     counts = json.loads((d / "data.json").read_text())["counts"]
@@ -147,6 +158,29 @@ def test_split_70_30_keeps_patients_apart_and_is_stratified():
     assert s.equals(A.split_patients_70_30(df, seed=1)) and not s.equals(A.split_patients_70_30(df, seed=2))
 
 
+def test_default_is_one_fixed_split_and_per_run_split_stays_an_option(tmp_path, monkeypatch):
+    labels = make_labels(80, seed=2)
+    labels.to_csv(tmp_path / "labels.csv", index=False)
+    write_images(labels, tmp_path / "img", size=32)
+    monkeypatch.chdir(tmp_path)
+
+    def splits(run_dir, **replicate):
+        conf = {"paths": {"labels_csv": "labels.csv", "image_dir": "img", "run_dir": run_dir},
+                "replicate": {"label": "icdr2", "image_size": 32, **replicate}}
+        (tmp_path / "c.yaml").write_text(yaml.safe_dump(conf))
+        cfg = A.load(tmp_path / "c.yaml")
+        A.stage_tfrecords(cfg, [1, 2])
+        runs = [tmp_path / run_dir / f"run_0{i}" for i in (1, 2)]
+        seeds = [json.loads((d / "data.json").read_text())["settings"]["split_seed"] for d in runs]
+        return seeds, [(d / "split.csv").read_text() for d in runs], [sorted(f.name for f in (d / "tfrec").iterdir())
+                                                                      for d in runs]
+
+    seeds, (a, b), (files_a, files_b) = splits("runs/fixed")  # configs/replicate_araujo.yaml as it is
+    assert seeds == [42, 42] and a == b and files_a == files_b  # the same patients in train and test for every run
+    seeds, (a, b), _ = splits("runs/per_run", split_seed=None)
+    assert seeds == [1, 2] and a != b
+
+
 def test_labels_stage_gives_counts_only(tmp_path, monkeypatch, capsys):
     labels = make_labels(150, seed=5)
     labels.to_csv(tmp_path / "labels.csv", index=False)
@@ -182,8 +216,14 @@ def test_small_cells_are_suppressed():
 
 def test_label_must_be_chosen_before_tfrecords(tmp_path):
     cfg = A.load(local_config(tmp_path))
-    assert cfg["replicate"]["label"] is None and A._recipe(cfg) == A.RECIPE and cfg["replicate"]["n_runs"] == 10
-    assert (cfg["replicate"]["target_auc"], cfg["replicate"]["tolerance"]) == (0.923, 0.02)
+    assert cfg["replicate"]["label"] is None and cfg["replicate"]["n_runs"] == 1
+    assert A._recipe(cfg) == {**A.RECIPE, "stop_epoch": 100}  # --epochs 200, stopped after epoch 100
+    assert cfg["replicate"]["tolerance"] == 0.02 and "target_auc" not in cfg["replicate"]  # the target follows stop_epoch
+    full = {**cfg, "replicate": {**cfg["replicate"], "stop_epoch": None}}
+    assert A._recipe(full)["stop_epoch"] == 200
+    with pytest.raises(SystemExit, match="stop_epoch"):
+        A._recipe({**cfg, "replicate": {**cfg["replicate"], "stop_epoch": 201}})
+    assert cfg["replicate"]["split_seed"] == 42  # default: one fixed split for all runs
     with pytest.raises(SystemExit, match="labels"):
         A.labelled(pd.DataFrame({"DR_ICDR": [0.0, 2.0]}), cfg["replicate"]["label"])
     smoke = A.load(local_config(tmp_path), SMOKE)
@@ -212,12 +252,54 @@ def test_summary_and_pass_rule():
     assert round(s["mean"], 4) == 0.9229 and round(s["sd"], 4) == 0.0075 and s["n"] == 10
     assert s["ci95"][0] < s["mean"] < s["ci95"][1] and round(s["ci95"][1] - s["mean"], 4) == 0.0054  # 2.262*SD/sqrt(10)
     assert A.summarize([0.9]) == {"n": 1, "mean": 0.9, "sd": None, "ci95": None}
-    verdicts = {m: A.verdict(m, 0.923, 0.02) for m in (0.9029, 0.903, 0.923, 0.943, 0.9431)}
-    assert verdicts == {0.9029: "fail", 0.903: "pass", 0.923: "pass", 0.943: "pass", 0.9431: "fail"}
+    verdicts = {m: A.verdict(m, 0.9226, 0.02) for m in (0.9025, 0.9026, 0.9226, 0.9426, 0.9427)}
+    assert verdicts == {0.9025: "fail", 0.9026: "pass", 0.9226: "pass", 0.9426: "pass", 0.9427: "fail"}
 
 
-def fake_run(cfg, run_id, auc_keras, auc_sklearn=0.9, epochs=200, test_positives=165, **recipe):
+def test_upstream_target_is_read_at_the_same_epoch():
+    """Epoch n (counted from 1) is list position n-1, the log row whose `epoch` column reads n-1."""
+    table = json.loads(A.UPSTREAM_VAL_AUC.read_text())
+    assert sorted(table["val_auc"], key=int) == [str(i) for i in range(1, 11)] == sorted(table["git_blobs"], key=int)
+    assert all(len(v) == 200 for v in table["val_auc"].values())
+    assert [table["val_auc"][str(i)][199] for i in range(1, 11)] == UPSTREAM_AUCS
+    t = A.upstream_target(100)
+    assert (t["epoch"], t["log_row_index"], t["n_runs"]) == (100, 99, 10)
+    assert (round(t["mean"], 4), round(t["sd"], 4)) == (0.9226, 0.0083)
+    assert t["mean"] == pytest.approx(sum(table["val_auc"][str(i)][99] for i in range(1, 11)) / 10)
+    assert round(A.upstream_target(101)["mean"], 4) == 0.9238  # one row further is another number
+    assert round(A.upstream_target(99)["mean"], 4) == 0.9221
+    last = A.upstream_target(200)  # the pair upstream publishes in experiment_2/results.csv
+    assert last["mean"] == pytest.approx(0.9228951573371887, abs=1e-12)
+    assert last["sd"] == pytest.approx(0.007544094505876736, abs=1e-12)
+
+
+def test_stop_callback_ends_after_epoch_n_and_keeps_the_200_epoch_schedule(monkeypatch):
+    import numpy as np
+    import tensorflow as tf
+
+    from brset_fusion.replicate import araujo_shim
+
+    up = load_upstream()
+    up.wait_epochs, up.decay = 10, 0.01 / 200  # what upstream derives from --lrate 0.01 --epochs 200
+    monkeypatch.setattr(tf.keras.Model, "fit", tf.keras.Model.fit)  # the shim patches fit(); undone after the test
+    araujo_shim.stop_after_epoch(tf, 12)
+    model = tf.keras.Sequential([tf.keras.layers.Input((4,)), tf.keras.layers.Dense(1, activation="sigmoid")])
+    model.compile(optimizer=tf.keras.optimizers.Adam(0.01), loss="binary_crossentropy")
+    x = np.random.default_rng(0).normal(size=(16, 4)).astype("float32")
+    seen = []
+    history = model.fit(x, (x[:, 0] > 0).astype("float32"), epochs=200, verbose=0, callbacks=[
+        tf.keras.callbacks.LearningRateScheduler(up.lr_time_based_decay),  # upstream's schedule function
+        tf.keras.callbacks.LambdaCallback(on_epoch_end=lambda epoch, logs: seen.append(epoch))])
+    assert history.epoch == seen == list(range(12))  # exactly 12 epochs, and the 12th was logged before the stop
+    lr = history.history["learning_rate"]
+    assert lr[:10] == pytest.approx([0.01] * 10)
+    # the values of upstream's own 200-epoch logs at `epoch` 10 and 11; with decay = lr/12 they would be 0.00992, 0.00983
+    assert lr[10] == pytest.approx(0.009995002, abs=1e-8) and lr[11] == pytest.approx(0.009989508, abs=1e-8)
+
+
+def fake_run(cfg, run_id, auc_keras, auc_sklearn=0.9, rows=None, test_positives=165, **recipe):
     """What tfrecords + train leave in a run folder, with synthetic numbers."""
+    epochs = rows or {**A._recipe(cfg), **recipe}["stop_epoch"]
     d = A._run_dir(cfg, run_id)
     (d / "results").mkdir(parents=True)
     cell = {"images": 775, "patients": 376, "positives": test_positives}
@@ -231,9 +313,9 @@ def fake_run(cfg, run_id, auc_keras, auc_sklearn=0.9, epochs=200, test_positives
         d / "results" / f"unifesp-{run_id}-thresholds.csv", index=False)  # area = auc_sklearn
 
 
-def aggregate(tmp_path, aucs, **kw) -> dict:
+def aggregate(tmp_path, aucs, replicate=None, **kw) -> dict:
     conf = {"paths": {"run_dir": str(tmp_path / "runs"), "reports_dir": str(tmp_path / "reports")},
-            "replicate": {"label": "icdr2"}}
+            "replicate": {"label": "icdr2", "n_runs": 10, **(replicate or {})}}
     (tmp_path / "c.yaml").write_text(yaml.safe_dump(conf))
     cfg = A.load(tmp_path / "c.yaml")
     for i, a in enumerate(aucs, 1):
@@ -246,19 +328,57 @@ def aggregate(tmp_path, aucs, **kw) -> dict:
                                           ([0.90, 0.90, 0.905], "fail"), ([0.95, 0.94, 0.945], "fail")])
 def test_aggregate_pass_fail_on_synthetic_aucs(tmp_path, aucs, verdict):
     res = aggregate(tmp_path, aucs)
-    assert res["verdict"] == verdict and res["full_recipe"] and res["target"]["band"] == [0.903, 0.943]
+    assert res["verdict"] == verdict and res["full_recipe"]
+    assert res["target"]["auc"] == 0.9226 and res["target"]["band"] == [0.9026, 0.9426]  # upstream after epoch 100
+    assert res["target"]["upstream_at_same_epoch"] == A.upstream_target(100)
+    assert {r["epochs"] for r in res["runs"]} == {100} and res["recipe"] == {**A.RECIPE, "stop_epoch": 100}
     assert res["n_runs_done"] == len(aucs) and res["complete"] == (len(aucs) == 10)
     assert res["auc_keras"]["mean"] == pytest.approx(sum(aucs) / len(aucs))
     assert [r["auc_keras"] for r in res["runs"]] == pytest.approx(aucs)
-    assert res["sklearn_in_band"] is False  # 0.9 is under 0.903
-    assert res["auc_sklearn"]["mean"] == pytest.approx(0.9) and res["mean_training_seconds"] == 2000
+    assert res["sklearn_in_band"] is False  # 0.9 is under 0.9026
+    assert res["auc_sklearn"]["mean"] == pytest.approx(0.9) and res["mean_training_seconds"] == 1000
     md = (tmp_path / "reports" / "araujo_replication.md").read_text(encoding="utf-8")
     assert f"**Verdict: {verdict.upper()}**" in md and ("interim" in md) == (len(aucs) < 10)
-    assert len(res["deviations_code_vs_paper"]) == 7 and res["shim_patches"] and res["assumptions"]
+    assert len(res["deviations_code_vs_paper"]) == 7 and len(res["shim_patches"]) == 3
+    assert res["assumptions"][0].startswith("Early stop: training ends after epoch 100 of 200")
+    assert "row index 99 (`epoch` column 99" in res["assumptions"][0]
+    assert "after epoch 100, where training stops" in md and "0.9226 ± 0.0083 at that epoch (row index 99;" in md
+    assert "100 epochs trained (learning-rate schedule of 200)" in md
+    assert res["split"] == {"mode": "fixed", "seed": 42} and {r["split_seed"] for r in res["runs"]} == {42}
+    assert "One fixed 70/30 patient split for all runs (split seed 42)" in md
+    assert "one fixed 70/30 patient split (replicate.split_seed = 42) is used by every run" in md
+    assert not any("patient split per run" in a for a in res["assumptions"])
+
+
+def test_full_length_run_is_compared_with_the_published_number(tmp_path):
+    res = aggregate(tmp_path, UPSTREAM_AUCS, replicate={"stop_epoch": None})
+    assert res["verdict"] == "pass" and res["complete"] and res["full_recipe"]
+    assert res["target"]["auc"] == 0.9229 and res["target"]["band"] == [0.9029, 0.9429]
+    assert res["target"]["upstream_at_same_epoch"]["log_row_index"] == 199 and {r["epochs"] for r in res["runs"]} == {200}
+    assert len(res["shim_patches"]) == 2 and not any(a.startswith("Early stop") for a in res["assumptions"])
+    md = (tmp_path / "reports" / "araujo_replication.md").read_text(encoding="utf-8")
+    assert "after epoch 200, where training ends" in md and "This is the number upstream's `results.csv` averages." in md
+
+
+def test_per_run_split_is_reported_as_such_and_never_mixed_with_a_fixed_one(tmp_path):
+    conf = {"paths": {"run_dir": str(tmp_path / "runs"), "reports_dir": str(tmp_path / "reports")},
+            "replicate": {"label": "icdr2", "split_seed": None}}
+    (tmp_path / "c.yaml").write_text(yaml.safe_dump(conf))
+    cfg = A.load(tmp_path / "c.yaml")
+    for i in (1, 2):
+        fake_run(cfg, i, 0.92)
+    A.stage_aggregate(cfg)
+    res = json.loads((tmp_path / "reports" / "araujo_replication.json").read_text())
+    assert res["split"] == {"mode": "per_run", "seed": None} and [r["split_seed"] for r in res["runs"]] == [1, 2]
+    md = (tmp_path / "reports" / "araujo_replication.md").read_text(encoding="utf-8")
+    assert "A new 70/30 patient split per run (split seed = run id)" in md and "fixed 70/30" not in md
+    fixed = {**cfg, "replicate": {**cfg["replicate"], "split_seed": 42}}  # the runs on disk were split per run
+    with pytest.raises(SystemExit, match="cannot be averaged"):
+        A.stage_aggregate(fixed)
 
 
 def test_changed_recipe_is_never_a_result(tmp_path):
-    assert aggregate(tmp_path, [0.92, 0.93], epochs=5, batch_size=64)["verdict"] == "not_applicable"
+    assert aggregate(tmp_path, [0.92, 0.93], batch_size=64)["verdict"] == "not_applicable"
 
 
 def test_aggregate_refuses_mixed_recipes_and_small_test_cells(tmp_path):
@@ -273,6 +393,10 @@ def test_aggregate_refuses_mixed_recipes_and_small_test_cells(tmp_path):
     shutil.rmtree(A._run_dir(cfg, 2))
     fake_run(cfg, 3, 0.92, test_positives="suppressed")
     with pytest.raises(SystemExit, match="Disclosure gate"):
+        A.stage_aggregate(cfg)
+    shutil.rmtree(A._run_dir(cfg, 3))
+    fake_run(cfg, 4, 0.92, rows=101)  # one epoch too many: not the model the target describes
+    with pytest.raises(SystemExit, match="the log holds 101 epochs, not 100"):
         A.stage_aggregate(cfg)
     assert not (tmp_path / "reports" / "araujo_replication.json").exists()
 
@@ -296,7 +420,11 @@ def test_failed_training_stops_without_retry(tmp_path, monkeypatch):
         A.stage_train(cfg, [1, 2])
     ((cmd, env),) = calls  # run 2 was not started, nothing was retried
     assert not (A._run_dir(cfg, 1) / "train.json").exists() and A.RANDOM_INIT_ENV not in env
-    assert cmd[1:3] == [str(A.SHIM), str(A.VENDORED)]
-    args = dict(zip(cmd[3::2], cmd[4::2]))  # upstream experiment 2: --epochs 200 --batch_size 576 --model MobileNet
+    assert cmd[1:5] == [str(A.SHIM), "--stop-epoch", "100", str(A.VENDORED)]  # the stop is the shim's, not upstream's
+    args = dict(zip(cmd[5::2], cmd[6::2]))  # upstream experiment 2: --epochs 200 --batch_size 576 --model MobileNet
     assert (args["--epochs"], args["--batch_size"], args["--img_sizes"], args["--model"], args["--dataset"],
             args["--exec"]) == ("200", "576", "299", "MobileNet", "unifesp", "1")
+    calls.clear()
+    with pytest.raises(SystemExit):
+        A.stage_train({**cfg, "replicate": {**cfg["replicate"], "stop_epoch": None}}, [1])
+    assert calls[0][0][1:3] == [str(A.SHIM), str(A.VENDORED)] and "--stop-epoch" not in calls[0][0]  # full length

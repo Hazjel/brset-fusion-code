@@ -37,6 +37,7 @@ from .araujo_shim import RANDOM_INIT_ENV
 ROOT = Path(__file__).resolve().parents[3]
 PRESET = ROOT / "configs" / "replicate_araujo.yaml"
 VENDORED = ROOT / "third_party" / "sbac-pad2025" / "diabetic_retinopathy.py"
+UPSTREAM_VAL_AUC = VENDORED.with_name("experiment_2_mobilenet_val_auc.json")  # per-epoch val_AUC of upstream's 10 logs
 SHIM = Path(__file__).with_name("araujo_shim.py")
 DATASET = "unifesp"  # upstream's --dataset value in experiment_2/collect_power_and_run.sh; only names output files
 
@@ -44,8 +45,9 @@ UPSTREAM = {"repo": "https://github.com/tsilvaaraujo/sbac-pad2025", "commit": "8
             "script_git_blob": "50efaae91e99c57e747d4bd03520b87b358ab6d3"}
 # Paper section 3.1, and what the 10 MobileNet logs of experiment_2 in the upstream repo show.
 PAPER = {"images": 2579, "patients": 1252, "positives": 550}
-UPSTREAM_RESULT = {"mean_auc": 0.9229, "sd_auc": 0.0075, "n_runs": 10, "mean_seconds_per_run": 3665,
+UPSTREAM_RESULT = {"mean_auc": 0.9229, "sd_auc": 0.0075, "n_runs": 10, "epochs": 200, "mean_seconds_per_run": 3665,
                    "train_images": 1804, "train_positives": 385, "test_images": 775, "test_positives": 165}
+# Experiment 2's arguments. replicate.stop_epoch is not listed: the target follows it (upstream_target).
 RECIPE = {"model": "MobileNet", "epochs": 200, "batch_size": 576, "image_size": 299, "pretrained": True}
 
 LABELS = {  # name -> (columns read, rule as text, rule)
@@ -73,10 +75,7 @@ DEVIATIONS = [  # upstream code vs paper text; the code is what we run
     "Split: all 10 upstream runs read one fixed TFRecord folder; every run log shows the same 1,804 training and "
     "775 test images (385 and 165 positive). Their SD of 0.0075 is therefore training noise on one split.",
 ]
-ASSUMPTIONS = [  # ours, where neither paper nor repo decides
-    "Split per run: a new 70/30 patient split per run (seed = run id) unless replicate.split_seed is set, because "
-    "the paper does not say the split is fixed. Our SD then also contains split-to-split variation and is "
-    "expected to be larger than the upstream 0.0075.",
+ASSUMPTIONS = [  # ours, where neither paper nor repo decides; split_note() is put in front of these
     "Split unit and stratification: by patient, stratified on the patient's maximum label, test fraction 0.30 "
     "of patients (upstream: 775 of 2,579 images = 30.05% in test).",
     "Image preparation: the TFRecord builder is not in the upstream repo. We crop the centre square, resize to "
@@ -85,12 +84,46 @@ ASSUMPTIONS = [  # ours, where neither paper nor repo decides
     "under environment, on x86. The learning-rate series and log columns of a 200-epoch synthetic run on "
     "TF 2.21 match the upstream logs (max difference 5e-10).",
 ]
-SHIM_PATCHES = [  # araujo_shim.py; the vendored script itself is byte-identical to upstream
+SHIM_PATCHES = [  # araujo_shim.py; the vendored script itself is byte-identical to upstream; + the stop patch
     "`layer.trainable = True` always runs the Keras setter, as in TF 2.13. Without it Keras 3 leaves the base "
     "network frozen (1,025 trainable weights instead of 3,208,001); the run stops if any layer is frozen at compile().",
     "Only the requested model is built; upstream builds all 38 keras.applications networks (and downloads their "
     "ImageNet weights) before selecting one.",
 ]
+
+
+def split_note(seed) -> str:
+    """The split paragraph of the report. seed = replicate.split_seed: a number (one split) or None (one per run)."""
+    if seed is None:
+        return ("Split: a new 70/30 patient split per run (seed = run id; replicate.split_seed is null). Upstream "
+                "used one fixed split, so our SD also contains split-to-split variation and is expected to be "
+                "larger than the upstream 0.0075.")
+    return (f"Split: one fixed 70/30 patient split (replicate.split_seed = {seed}) is used by every run, as upstream "
+            "does. The run id only numbers the repetition: runs differ in training randomness alone (initial weights "
+            "of the last layer, shuffling). Upstream sets no random seed, so neither do we, and a run cannot be "
+            "repeated bit for bit. The split is our own draw: upstream's patient lists are not public, so our test "
+            "images are not theirs.")
+
+
+def stop_note(recipe: dict) -> str | None:
+    """The early-stop paragraph of the report, or None for a full-length run."""
+    n, e = recipe["stop_epoch"], recipe["epochs"]
+    if n >= e:
+        return None
+    return (f"Early stop: training ends after epoch {n} of {e} (owner's decision, to save time; upstream trains {e}). "
+            f"Upstream still gets --epochs {e}, so the learning-rate decay is lr/{e} as in the full run, and a shim "
+            f"callback sets model.stop_training once epoch {n} is over. Both AUCs describe the model after epoch {n}. "
+            f"The target is upstream's own value at that point: row index {n - 1} (`epoch` column {n - 1}, Keras "
+            f"counts from 0) of its 10 public MobileNet logs, not the published {e}-epoch number.")
+
+
+def upstream_target(n_epochs: int) -> dict:
+    """Upstream's val_AUC after n_epochs epochs, over its 10 public MobileNet logs: list position n_epochs-1, which
+    is the log row whose `epoch` column reads n_epochs-1 (Keras counts epochs from 0)."""
+    values = [v[n_epochs - 1] for v in json.loads(UPSTREAM_VAL_AUC.read_text())["val_auc"].values()]
+    s = summarize(values)
+    return {"epoch": n_epochs, "log_row_index": n_epochs - 1, "n_runs": s["n"], "mean": s["mean"], "sd": s["sd"],
+            "min": min(values), "max": max(values)}
 
 
 def load(config, preset=None) -> dict:
@@ -231,8 +264,8 @@ def stage_tfrecords(cfg, runs):
         (d / "tfrec").mkdir(parents=True)
         split.to_csv(d / "split.csv")  # patient ids: run dir only
         print(f"run {run_id}: cropping and writing {len(part)} images ...", flush=True)
-        # ponytail: every run decodes every source image again (a few minutes per run on the full cohort);
-        # cache the 299 px JPEGs per image if that ever matters.
+        # ponytail: every run decodes every source image again (a few minutes per run on the full cohort), and
+        # with a fixed split the files of all runs are the same; share one folder if that ever matters.
         for name in ("train", "test"):
             rows = part[part["split"] == name]
             bad = write_tfrecord(d / "tfrec" / f"{name}-{len(rows)}.tfrec", rows["image_id"], rows["y"], cfg)
@@ -247,7 +280,12 @@ def stage_tfrecords(cfg, runs):
 
 
 def _recipe(cfg) -> dict:
-    return {k: cfg["replicate"][k] for k in RECIPE}
+    """Upstream arguments + the epoch training stops after (replicate.stop_epoch; null = all epochs)."""
+    r = cfg["replicate"]
+    stop = r["epochs"] if r["stop_epoch"] is None else r["stop_epoch"]
+    if not 1 <= stop <= r["epochs"]:
+        raise SystemExit(f"replicate.stop_epoch must lie between 1 and replicate.epochs ({r['epochs']}), got {stop}")
+    return {**{k: r[k] for k in RECIPE}, "stop_epoch": stop}
 
 
 def stage_train(cfg, runs):
@@ -265,7 +303,8 @@ def stage_train(cfg, runs):
         shutil.rmtree(results, ignore_errors=True)  # upstream also empties its results folder before each run
         (d / "train.json").unlink(missing_ok=True)
         results.mkdir()
-        cmd = [sys.executable, str(SHIM), str(VENDORED), "--tfrec_dir", (d / "tfrec").as_posix(),
+        stop = ["--stop-epoch", str(recipe["stop_epoch"])] if recipe["stop_epoch"] < recipe["epochs"] else []
+        cmd = [sys.executable, str(SHIM), *stop, str(VENDORED), "--tfrec_dir", (d / "tfrec").as_posix(),
                "--dataset", DATASET, "--results", results.as_posix(), "--epochs", str(recipe["epochs"]),
                "--batch_size", str(recipe["batch_size"]), "--img_sizes", str(recipe["image_size"]),
                "--exec", str(run_id), "--verbose", "2", "--model", recipe["model"]]
@@ -277,6 +316,9 @@ def stage_train(cfg, runs):
         t0 = time.time()
         rc = subprocess.run(cmd, env=env).returncode
         outputs = [results / f"{recipe['model']}-{run_id}.csv", results / f"{DATASET}-{run_id}-thresholds.csv"]
+        if not rc and all(f.exists() for f in outputs) and len(pd.read_csv(outputs[0])) != recipe["stop_epoch"]:
+            raise SystemExit(f"run {run_id}: the log holds {len(pd.read_csv(outputs[0]))} epochs, not "
+                             f"{recipe['stop_epoch']}. Stopped.")
         if rc or not all(f.exists() for f in outputs):
             raise SystemExit(f"upstream training failed for run {run_id} (exit code {rc}). Stopped; no other run "
                              f"was started. If it ran out of memory (batch {recipe['batch_size']} needed about "
@@ -313,11 +355,17 @@ def stage_aggregate(cfg):
         if key != first:
             raise SystemExit(f"{d} was made with another recipe, label or environment than the first run; "
                              "runs that differ cannot be averaged. Rebuild or remove it.")
+        if data["settings"]["split_seed"] != _data_settings(cfg, run_id)["split_seed"]:
+            raise SystemExit(f"{d} was split with seed {data['settings']['split_seed']}, but replicate.split_seed now "
+                             f"asks for {_data_settings(cfg, run_id)['split_seed']}. Runs on a fixed split and runs "
+                             "on per-run splits cannot be averaged. Rebuild or remove it.")
         if "suppressed" in data["counts"]["test"].values():  # same rule as run.disclosure_gate
             raise SystemExit(f"Disclosure gate: the test split of run {run_id} has a cell under "
                              f"{cfg['eval']['min_cell']}, so its AUC would describe a small cell. No report was "
                              "written. Use more patients (raise subset_patients).")
         log = pd.read_csv(d / "results" / f"{train['recipe']['model']}-{run_id}.csv")
+        if len(log) != train["recipe"]["stop_epoch"]:
+            raise SystemExit(f"{d}: the log holds {len(log)} epochs, not {train['recipe']['stop_epoch']}. Train it again.")
         roc = pd.read_csv(d / "results" / f"{DATASET}-{run_id}-thresholds.csv")
         runs.append({"run": run_id, "split_seed": data["settings"]["split_seed"], "epochs": len(log),
                      "auc_keras": float(log["val_AUC"].iloc[-1]), "auc_sklearn": float(auc(roc["fpr"], roc["tpr"])),
@@ -326,23 +374,28 @@ def stage_aggregate(cfg):
     if not runs:
         raise SystemExit("no finished run found: run the `tfrecords` and `train` stages first")
     recipe, settings, environment = first
-    full = recipe == RECIPE and settings["subset_patients"] is None
+    full = all(recipe[key] == RECIPE[key] for key in RECIPE) and settings["subset_patients"] is None
     k, s = summarize([x["auc_keras"] for x in runs]), summarize([x["auc_sklearn"] for x in runs])
-    target, tol = r["target_auc"], r["tolerance"]
+    up = upstream_target(recipe["stop_epoch"])  # the same epoch of upstream's own logs
+    target, tol = round(up["mean"], 4), r["tolerance"]
     res = {
         "paper": "Araujo & Navaux 2026, SBCAS, https://doi.org/10.5753/sbcas_estendido.2026.21203",
         "upstream": UPSTREAM, "paper_counts": PAPER, "upstream_result": UPSTREAM_RESULT,
         "cohort": settings["cohort"], "label": {"name": settings["label"], "rule": LABELS[settings["label"]][1]},
+        "split": {"mode": "per_run" if r["split_seed"] is None else "fixed", "seed": r["split_seed"]},
         "data_settings": settings, "recipe": recipe, "full_recipe": full, "environment": environment,
         "target": {"auc": target, "tolerance": tol, "band": [round(target - tol, 6), round(target + tol, 6)],
-                   "metric": "auc_keras"},
+                   "metric": "auc_keras", "upstream_at_same_epoch": up},
         "n_runs_done": len(runs), "n_runs_planned": r["n_runs"], "complete": len(runs) >= r["n_runs"],
         "runs": runs, "auc_keras": k, "auc_sklearn": s,
         "mean_training_seconds": float(np.mean([x["training_seconds"] for x in runs])),
         # A subset, fewer epochs, another batch size or random weights is a bug check, never a result.
         "verdict": verdict(k["mean"], target, tol) if full else "not_applicable",
         "sklearn_in_band": verdict(s["mean"], target, tol) == "pass" if full else None,
-        "deviations_code_vs_paper": DEVIATIONS, "assumptions": ASSUMPTIONS, "shim_patches": SHIM_PATCHES,
+        "deviations_code_vs_paper": DEVIATIONS, "assumptions": [n for n in (stop_note(recipe), split_note(r["split_seed"]), *ASSUMPTIONS) if n],
+        "shim_patches": SHIM_PATCHES + (["Training is stopped by a callback after epoch "
+                                         f"{recipe['stop_epoch']} (--stop-epoch); upstream's arguments are unchanged."]
+                                        if stop_note(recipe) else []),
     }
     _, rep = _dirs(cfg)
     (rep / "araujo_replication.json").write_text(json.dumps(res, indent=2))
@@ -357,6 +410,7 @@ def _pm(s: dict, pm="±") -> str:  # the console gets "+/-": not every Windows c
 
 def report_md(res: dict) -> str:
     t, k, s, rec = res["target"], res["auc_keras"], res["auc_sklearn"], res["recipe"]
+    up, u, early = t["upstream_at_same_epoch"], res["upstream_result"], rec["stop_epoch"] < rec["epochs"]
     ci = lambda x: "n/a (one run)" if x["ci95"] is None else f"[{x['ci95'][0]:.4f}; {x['ci95'][1]:.4f}]"  # noqa: E731
     status = {"pass": "PASS", "fail": "FAIL", "not_applicable": "NOT A RESULT (bug check: subset or changed recipe)"}
     lines = [
@@ -366,19 +420,26 @@ def report_md(res: dict) -> str:
         f"**Verdict: {status[res['verdict']]}**"
         + ("" if res["complete"] else f" (interim: {res['n_runs_done']} of {res['n_runs_planned']} runs)"), "",
         f"Target: mean AUC {t['auc']} ± {t['tolerance']}, i.e. {t['band'][0]}–{t['band'][1]}. The compared number is "
-        "the last-epoch Keras `val_AUC`, the one upstream's `results.csv` averages "
-        f"({res['upstream_result']['mean_auc']} ± {res['upstream_result']['sd_auc']}, "
-        f"{res['upstream_result']['n_runs']} runs).", "",
+        f"the Keras `val_AUC` after epoch {up['epoch']}, where training {'stops' if early else 'ends'}. Upstream's 10 "
+        f"public MobileNet logs give {up['mean']:.4f} ± {up['sd']:.4f} at that epoch (row index {up['log_row_index']}; "
+        f"the `epoch` column counts from 0 and reads {up['log_row_index']})."
+        + (f" Upstream's published result, after {u['epochs']} epochs, is {u['mean_auc']} ± {u['sd_auc']} "
+           "(`results.csv`); that is not the number compared here." if early else
+           " This is the number upstream's `results.csv` averages.")
+        + (f" With one run, the mean is that run's value; upstream's single runs at this epoch lie between "
+           f"{up['min']:.4f} and {up['max']:.4f}." if k["n"] == 1 else ""), "",
         "| metric | runs | mean ± SD | 95% CI of the mean | in band |", "|---|---|---|---|---|",
-        f"| Keras `val_AUC`, last epoch (compared) | {k['n']} | {_pm(k)} | {ci(k)} | "
+        f"| Keras `val_AUC` after epoch {up['epoch']} (compared) | {k['n']} | {_pm(k)} | {ci(k)} | "
         f"{ {'pass': 'yes', 'fail': 'no'}.get(res['verdict'], 'n/a')} |",
-        f"| sklearn roc_curve/auc, last-epoch model | {s['n']} | {_pm(s)} | {ci(s)} | "
+        f"| sklearn roc_curve/auc, same model | {s['n']} | {_pm(s)} | {ci(s)} | "
         f"{ {True: 'yes', False: 'no'}.get(res['sklearn_in_band'], 'n/a')} |", "",
         f"Cohort `{res['cohort']}`, label `{res['label']['name']}` ({res['label']['rule']}). Recipe: {rec['model']}, "
-        f"{rec['epochs']} epochs, batch {rec['batch_size']}, {rec['image_size']} px, ImageNet weights: "
+        f"{rec['stop_epoch']} epochs trained (learning-rate schedule of {rec['epochs']}), batch {rec['batch_size']}, {rec['image_size']} px, ImageNet weights: "
         f"{'yes' if rec['pretrained'] else 'NO'}. Patient subset: {res['data_settings']['subset_patients'] or 'none'}. "
+        + (f"One fixed 70/30 patient split for all runs (split seed {res['split']['seed']}). "
+           if res["split"]["mode"] == "fixed" else "A new 70/30 patient split per run (split seed = run id). ") +
         f"Mean training time {res['mean_training_seconds']:.0f} s per run "
-        f"(upstream {res['upstream_result']['mean_seconds_per_run']} s).", "",
+        f"(upstream {u['mean_seconds_per_run']} s for {u['epochs']} epochs).", "",
         "Environment: " + ", ".join(f"{a} {b}" for a, b in res["environment"].items()) + ".", "",
         "## Runs", "",
         "| run | split seed | epochs | Keras val_AUC | sklearn AUC | train images / patients / positives | "
@@ -388,7 +449,7 @@ def report_md(res: dict) -> str:
     for x in res["runs"]:
         lines.append(f"| {x['run']} | {x['split_seed']} | {x['epochs']} | {x['auc_keras']:.4f} | {x['auc_sklearn']:.4f} "
                      f"| {cell(x['counts']['train'])} | {cell(x['counts']['test'])} | {x['training_seconds']:.0f} |")
-    u, p = res["upstream_result"], res["paper_counts"]
+    p = res["paper_counts"]
     lines += ["", f"Cohort used: {cell(res['runs'][0]['total'])} images / patients / positives. Paper: "
               f"{p['images']} / {p['patients']} / {p['positives']}; upstream split: {u['train_images']} training "
               f"({u['train_positives']} positive) and {u['test_images']} test images ({u['test_positives']} positive).",
