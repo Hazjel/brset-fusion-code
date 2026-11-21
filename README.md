@@ -60,7 +60,7 @@ Python 3.12. Install the CUDA build of PyTorch first, then the rest:
 pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121
 pip install -r requirements.txt
 pip install -e .
-python -m pytest            # synthetic data, CPU, about 3 minutes
+python -m pytest            # synthetic data, CPU, about 4 minutes
 ```
 
 The ImageNet EfficientNet-B0 weights (20 MB) download once on the first real run. The tests don't download anything.
@@ -121,6 +121,29 @@ The smoke and pilot results only check the pipeline (the pilot can also show a b
 
 Send back only `reports/diabetes_icdr2_fm_pilot/`, `reports/diabetes_icdr2_fm_full/` and `reports/all_icdr2_fm_full/` (each holds `fm_cv.*`, `fm_selection.json`, `fm_holdout.*`, `schema_report.json`). Do not send `runs/` or the embedding cache.
 
+## Tahap 4 (stage 4): image-quality labels (K1) and two-eye fusion (K2)
+
+Two contributions are tested on the cached frozen embeddings of one backbone, `stage4.backbone: dinov2_b`. The backbone is a supervisor decision (Pak Rifki, 2026-11-21) made before the test split was used; the stage-3 rule had selected RETFound-Green (CV AUROC not different, lighter). Every stage-4 report says so.
+
+Run it after stage 3 of the same preset, so `runs/<run>/split.csv` and the embedding cache exist. No image is embedded again and no test-split row is read:
+
+```sh
+python -m brset_fusion.stage4 --config config.local.yaml --preset configs/fm_diabetes_full.yaml   # primary: diabetes cohort
+python -m brset_fusion.stage4 --config config.local.yaml --preset configs/fm_all_full.yaml        # all patients
+```
+
+- Data: train + val_a + val_b only. The rows of test-split patients are dropped from the label file before the schema check, and their quality labels, eyes and cached embeddings are not read. 5-fold CV grouped by patient with the folds of stage 3, so the reference row `S3` (stage-3 settings) must equal the DINOv2-B row of `fm_cv.json` (0.959 diabetes, 0.971 all patients).
+- Tuning: C in `stage4.Cs`, `class_weight` in `[null, balanced]` and the Q2 weight are picked inside every fold by grouped inner CV on that fold's fitting rows (unweighted AUROC). The grid is fixed in `configs/default.yaml` before the run. `Q0 - S3` is the effect of the tuning alone.
+- K1, per image. Quality flags: one "not adequate" flag for each of focus, illumination, image_field and artifacts (adequate = `schema.quality_adequate`; any other value, including the undocumented `focus = 0`, is not adequate) and one flag for `focus == 0`. `Q0` embedding only (baseline), `Q1` embedding + the 5 flags as features, `Q2` smaller sample weight for images with an inadequate label, `Q3` trained on adequate images only (what the literature does). All four are scored on every image; the report also gives the AUROC among adequate and among inadequate images.
+- K2, per patient (referable when any image is). `F0` max of the patient's `Q0` image probabilities (baseline), `F1` their mean, `F2` logistic regression on [right-eye mean embedding, left-eye mean embedding, missing-eye indicators] (a missing eye is filled with the other eye; eyes from `exam_eye`, mapped in `schema.exam_eye`), `F3` attention pooling over the patient's images (PyTorch, 3 seeds, fixed hyperparameters `stage4.f3`; secondary).
+- `QF`: the best of `Q1`-`Q3` combined with the best of `F1`/`F2`, per patient, against `F0`. Both are picked on the same folds, so the row is optimistic; it is reported only.
+- Metrics: AUROC (mean ± SD over folds), AUPRC, sensitivity at 90% specificity, and ΔAUROC against the baseline with the paired patient bootstrap of stage 3 (2,000 resamples).
+- Decision rule, fixed before any result, for K1 and K2 separately: the variant with the highest mean CV AUROC enters the final model list only if the 95% CI of its ΔAUROC against the baseline (`Q0` / `F0`) lies above 0; otherwise the baseline enters. `F3` and `QF` take no part. The list is written to `stage4_selection.json` with hashes of the config (stage-3 keys + the `stage4` block), `split.csv` and the development data (rows and labels, quality flags and eyes, image source, fp16/fp32). That list is what the holdout will evaluate, once.
+- Output, aggregates only: `reports/<run>/stage4_cv.json`, `stage4_cv.md`, `stage4_selection.json`. Counts under 10 (and counts that would reveal one by subtraction) are written as `suppressed`. Nothing per image or per patient is written, not even to `runs/`.
+- Expected run time, measured on synthetic data of the same size (768-d, CPU): about 1 minute for the diabetes cohort and about 10 minutes for all patients. Real embeddings can take longer to converge; one line is printed per finished fold.
+
+Send back `reports/diabetes_icdr2_fm_full/` and `reports/all_icdr2_fm_full/` only.
+
 ## What the pipeline does
 
 - Cohort: `diabetes` = yes (primary), or everyone (`--cohort all`). Target: `DR_ICDR >= 2` (secondary `>= 1`).
@@ -141,4 +164,4 @@ Send back only `reports/diabetes_icdr2_fm_pilot/`, `reports/diabetes_icdr2_fm_fu
   - Subgroups by sex, age band (<50, 50–64, ≥65) and camera.
   - Grad-CAM for the top 8 test images, saved to `runs/<run>/gradcam_LOCAL_ONLY/` only.
 
-Layout: `src/brset_fusion/{config,data,split,models,train,evaluate,report,run}.py`, frozen-embedding probes in `embed.py` and `probe.py`, `configs/{default,fm_smoke,fm_pilot,fm_diabetes_full,fm_all_full}.yaml`, `tests/`.
+Layout: `src/brset_fusion/{config,data,split,models,train,evaluate,report,run}.py`, frozen-embedding probes in `embed.py` and `probe.py`, stage 4 in `stage4.py`, `configs/{default,fm_smoke,fm_pilot,fm_diabetes_full,fm_all_full}.yaml`, `tests/`.

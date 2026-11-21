@@ -27,6 +27,7 @@ schema:
   insulin_use: {positive: ["yes"], negative: ["no"]}
   patient_sex: {male: ["1"], female: ["2"]}
   quality_adequate: ["1"]     # focus / illumination / image_field / artifacts: value meaning adequate (samples.py)
+  exam_eye:    {right: ["1"], left: ["2"]}   # stage 4 (F2); any other value stops the run
   numeric: [patient_age, diabetes_time]
   numeric_unparseable: fail   # fail | missing  (missing = treat unparseable text as missing)
   low_cardinality_max: 20     # schema report lists distinct values only up to this many
@@ -64,6 +65,21 @@ fm:
   inner_folds: 3
   n_folds: 5              # cv mode: grouped folds on train + val_a + val_b
   export: true            # false: reports stay in run_dir (smoke, small cells)
+
+# Stage 4 (python -m brset_fusion.stage4): quality labels (K1) and two-eye fusion (K2) on one backbone's embeddings.
+# Everything here is fixed before the run. Folds, inner folds, bootstrap and export come from fm / eval above.
+stage4:
+  backbone: dinov2_b      # supervisor decision 2026-11-21; the stage-3 rule selected retfound_green
+  Cs: [0.0001, 0.001, 0.01, 0.1, 1.0, 10.0]   # picked with class_weight by grouped inner CV inside every fold
+  class_weight: [null, balanced]
+  quality_weights: [1.0, 0.5, 0.25]   # Q2: sample weight of images with an inadequate quality label
+  f3:                     # attention pooling (secondary); not tuned
+    n_seeds: 3
+    attn_dim: 64
+    epochs: 30
+    lr: 1.0e-3
+    weight_decay: 0.1     # L2 penalty (torch.optim.Adam)
+    batch_size: 32
 
 # Merged over everything above when --smoke is passed.
 smoke:
