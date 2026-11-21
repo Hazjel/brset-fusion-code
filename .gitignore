@@ -10,6 +10,7 @@ data/
 !reports/*/subgroups.png
 # De-identified example photos, exported and checked by the owner (README, Data rules)
 !figures/samples/*.png
+!figures/diagrams/*.png
 reports/*_smoke/
 config.local.yaml
 checkpoints/
