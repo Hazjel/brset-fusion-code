@@ -9,6 +9,3 @@ pyyaml==6.0.3
 matplotlib==3.11.2
 pillow==12.3.0
 pytest==9.1.1
-# Replication of Araujo & Navaux 2026 only (third_party/sbac-pad2025 runs on TensorFlow/Keras, CPU)
-tensorflow==2.21.0
-keras==3.15.1

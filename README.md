@@ -18,8 +18,7 @@ Mulai baca dari [`docs/STATUS.md`](docs/STATUS.md) (progres dan langkah berikutn
 | [`reports/`](reports/) | Hasil agregat per run (AUROC/AUPRC per fold, perbandingan berpasangan, backbone terpilih, ringkasan kolom data) |
 | [`figures/samples/`](figures/samples/) | Contoh foto fundus BRSET, satu per derajat ICDR 0–4, tanpa identitas (diperkecil, tanpa metadata, diperiksa pemilik data); satu-satunya pengecualian dari aturan data, lihat "Data rules" |
 | [`src/brset_fusion/`](src/brset_fusion/) | Kode pipeline: data dan split per pasien, ekstraksi embedding foundation model, probe regresi logistik, evaluasi |
-| [`configs/`](configs/) | Pengaturan run: `default.yaml` dan preset smoke, pilot, data penuh pasien diabetes, data penuh semua pasien, replikasi Araújo & Navaux 2026 |
-| [`third_party/sbac-pad2025/`](third_party/sbac-pad2025/) | Skrip training Araújo & Navaux 2026, disalin tanpa perubahan (MIT), untuk replikasi; lihat "Replication: Araújo & Navaux 2026" |
+| [`configs/`](configs/) | Pengaturan run: `default.yaml` dan preset smoke, pilot, data penuh pasien diabetes, data penuh semua pasien |
 | [`tests/`](tests/) | Test dengan data sintetis (`python -m pytest`); data BRSET asli tidak pernah dipakai di test |
 | `requirements.txt`, `pyproject.toml`, `config.local.example.yaml` | Setup environment dan contoh config lokal |
 | [`LICENSE`](LICENSE) | Lisensi kode (MIT). Data BRSET tidak termasuk dan tetap di bawah lisensi PhysioNet |
@@ -61,7 +60,7 @@ Python 3.12. Install the CUDA build of PyTorch first, then the rest:
 pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121
 pip install -r requirements.txt
 pip install -e .
-python -m pytest            # synthetic data, CPU, about 5 minutes
+python -m pytest            # synthetic data, CPU, about 3 minutes
 ```
 
 The ImageNet EfficientNet-B0 weights (20 MB) download once on the first real run. The tests don't download anything.
@@ -122,46 +121,6 @@ The smoke and pilot results only check the pipeline (the pilot can also show a b
 
 Send back only `reports/diabetes_icdr2_fm_pilot/`, `reports/diabetes_icdr2_fm_full/` and `reports/all_icdr2_fm_full/` (each holds `fm_cv.*`, `fm_selection.json`, `fm_holdout.*`, `schema_report.json`). Do not send `runs/` or the embedding cache.
 
-## Replication: Araújo & Navaux 2026
-
-Before our own method is compared with it, the paper we challenge is reproduced: Araújo & Navaux 2026, SBCAS ([doi:10.5753/sbcas_estendido.2026.21203](https://doi.org/10.5753/sbcas_estendido.2026.21203)), MobileNet, experiment 2, referable DR in the BRSET diabetes patients (2,579 images / 1,252 patients / 550 positive, 70/30 patient split, 10 runs of 200 epochs; published mean AUC 0.9229 ± 0.0075 in `experiment_2/results.csv` of the authors' repository).
-
-By the owner's decision the first stage is one run that stops after epoch 100 (`replicate.stop_epoch: 100`, `replicate.n_runs: 1`). The target is then the authors' own value at the same epoch, read from their 10 public MobileNet logs: `val_AUC` 0.9226 ± 0.0083 after epoch 100 (log row index 99, where the `epoch` column, which counts from 0, reads 99; [`experiment_2_mobilenet_val_auc.json`](third_party/sbac-pad2025/experiment_2_mobilenet_val_auc.json)). Pass rule, to be confirmed by the supervisor: our mean AUC over all runs lies within ± 0.02 of that value (0.9026–0.9426). With `replicate.stop_epoch: null` a run trains all 200 epochs and is compared with 0.9229.
-
-Training is done by the authors' own script, vendored unmodified in [`third_party/sbac-pad2025/`](third_party/sbac-pad2025/UPSTREAM.md) (commit `8597843`, MIT) and started as a subprocess: TensorFlow/Keras MobileNet with ImageNet weights, 299 px, raw 0–255 input, Adam (lr 0.01, epsilon 0.1), `--epochs 200`, batch 576, CPU. Where the code and the paper text differ, the code is followed; every difference is listed in the report. `src/brset_fusion/replicate/araujo_shim.py` holds the changes needed to run the script here and documents them. The main one restores TF 2.13's handling of `layer.trainable = True`, without which Keras 3 silently trains only the last layer (1,025 of 3,208,001 weights). The stop after epoch 100 is also the shim's: a callback sets `model.stop_training`, while the script still gets `--epochs 200`, so the learning-rate schedule (decay = lr/200) is that of the full run.
-
-Needs `tensorflow==2.21.0` (`pip install -r requirements.txt`). Run from the repo root, in this order:
-
-```sh
-# 1. Counts per candidate definition of "referable" (aggregates only). Compare with 2,579 / 1,252 / 550,
-#    then write the chosen name to replicate.label in configs/replicate_araujo.yaml.
-python -m brset_fusion.replicate.araujo labels --config config.local.yaml
-
-# 2. Bug check: 200 patients, 1 run, stopped after 2 epochs, a few minutes. Not a result.
-python -m brset_fusion.replicate.araujo tfrecords --config config.local.yaml --preset configs/replicate_araujo_smoke.yaml
-python -m brset_fusion.replicate.araujo train     --config config.local.yaml --preset configs/replicate_araujo_smoke.yaml
-python -m brset_fusion.replicate.araujo aggregate --config config.local.yaml --preset configs/replicate_araujo_smoke.yaml
-
-# 3. One run on the whole cohort (100 epochs), then the report.
-python -m brset_fusion.replicate.araujo tfrecords --config config.local.yaml --runs 1
-python -m brset_fusion.replicate.araujo train     --config config.local.yaml --runs 1
-python -m brset_fusion.replicate.araujo aggregate --config config.local.yaml
-```
-
-More repetitions later: run `tfrecords` and `train` with `--runs 2 3` (finished runs are skipped), set `replicate.n_runs` to the number planned, and run `aggregate` again.
-
-- `labels` prints images, patients and positives of the diabetes cohort for `icdr2` (`DR_ICDR >= 2`), `sdrg2` (`DR_SDRG >= 2`), `dr_flag` (`diabetic_retinopathy == 1`) and `icdr2_or_edema`, and saves them to `reports/araujo_replication/araujo_labels.json`. The later stages refuse to start until `replicate.label` is set.
-- `tfrecords` makes one fixed 70/30 patient split (stratified on the patient's maximum label, `replicate.split_seed: 42`) and uses it for every run, as the authors did: their 10 runs read one TFRecord set, with 775 test images (165 positive) in every log. The run id only numbers the repetition; runs differ in training randomness alone, and the authors' script sets no random seed. `replicate.split_seed: null` gives a new split per run (seed = run id) instead; the two kinds of run cannot be mixed in one report. The stage writes `runs/araujo_replication/run_NN/tfrec/{train,test}-<n>.tfrec` with the keys `imagem` (JPEG: centre crop to a square, resize to 299 px) and `retinopatia`.
-- `train` runs the vendored script once per run with experiment 2's arguments and stops it after `replicate.stop_epoch` epochs. Expect roughly 3 hours for the 100 epochs on the i7-12700H (about 100 s per epoch, extrapolated from a synthetic run at batch 32; batch 576 was not measured) and up to about 20 GB of memory, as the authors measured. If a run fails, for example out of memory, everything stops: report it and do not lower `replicate.batch_size`.
-- `aggregate` writes `reports/araujo_replication/araujo_replication.json` and `.md`: AUC per run, mean ± SD, 95% CI of the mean, pass/fail, the counts, the split used (fixed, with its seed) and all differences between code and paper. The compared number is the Keras `val_AUC` of the epoch where training stops (the metric the authors' `results.csv` averages), against the authors' value at the same epoch; the sklearn AUC of the same model is reported next to it. A run whose log does not hold exactly `stop_epoch` epochs is refused.
-  - Pass/fail is given only for the replication protocol: cohort `diabetes`, `test_fraction` 0.30, no patient subset and experiment 2's arguments. Anything else, for example a `cohort: all` left in `config.local.yaml`, is reported as "not a result", and the `reason` field names each difference.
-  - The report starts with the cohort counts next to the paper's 2,579 / 1,252 / 550 (`counts_match`). If they differ, the pass/fail stays as computed, but `validity` reads "unvalidated: cohort/label counts differ from the paper" and the first line of the report says so. A short reason in `replicate.count_mismatch_note` is printed there and turns the mark into "counts differ, justified: <reason>"; the two sets of numbers are shown either way.
-  - The runs table gives the split that was obtained: images, patients and positives per side, with their percentages.
-
-Send back only `reports/araujo_replication/`. The split, TFRecords, checkpoints and ROC points stay in `runs/`.
-
-This 70/30 split exists for the replication only. Its results are never used to select or tune our own models, which keep the 70/15/15 split and the holdout protocol above. The direct comparison (this recipe against our method on the 70/15/15 split) is a separate step.
-
 ## What the pipeline does
 
 - Cohort: `diabetes` = yes (primary), or everyone (`--cohort all`). Target: `DR_ICDR >= 2` (secondary `>= 1`).
@@ -182,4 +141,4 @@ This 70/30 split exists for the replication only. Its results are never used to 
   - Subgroups by sex, age band (<50, 50–64, ≥65) and camera.
   - Grad-CAM for the top 8 test images, saved to `runs/<run>/gradcam_LOCAL_ONLY/` only.
 
-Layout: `src/brset_fusion/{config,data,split,models,train,evaluate,report,run}.py`, frozen-embedding probes in `embed.py` and `probe.py`, the replication in `replicate/araujo.py` and `replicate/araujo_shim.py` (upstream script in `third_party/sbac-pad2025/`), `configs/{default,fm_smoke,fm_pilot,fm_diabetes_full,fm_all_full,replicate_araujo,replicate_araujo_smoke}.yaml`, `tests/`.
+Layout: `src/brset_fusion/{config,data,split,models,train,evaluate,report,run}.py`, frozen-embedding probes in `embed.py` and `probe.py`, `configs/{default,fm_smoke,fm_pilot,fm_diabetes_full,fm_all_full}.yaml`, `tests/`.

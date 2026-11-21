@@ -1,8 +1,0 @@
-# Bug check only: 1 run, stopped after 2 epochs, 200 patients. Not a result; reports/*_smoke/ is gitignored.
-#   python -m brset_fusion.replicate.araujo tfrecords|train|aggregate --config config.local.yaml --preset configs/replicate_araujo_smoke.yaml
-# The label definition and everything not listed here come from configs/replicate_araujo.yaml.
-subset_patients: 200     # 100 would leave about 12 positive test images, at the edge of the small-cell rule (10)
-paths:
-  run_dir: runs/araujo_replication_smoke
-  reports_dir: reports/araujo_replication_smoke
-replicate: {n_runs: 1, stop_epoch: 2, batch_size: 32}
