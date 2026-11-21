@@ -13,7 +13,8 @@ K1, per image:  Q0 embedding only (baseline) | Q1 + 5 quality flags as features 
 K2, per patient (label = any image referable):  F0 max of the Q0 image probabilities (baseline) | F1 their mean |
                 F2 logistic regression on per-eye mean embeddings | F3 attention pooling (secondary, several seeds).
 QF: the best non-baseline K1 variant combined with the best of F1/F2, per patient, against F0.
-C and class_weight (and the Q2 weight) are picked by unweighted AUROC over grouped inner folds of the fitting rows.
+C and class_weight (and the Q2 weight) are picked by unweighted AUROC over grouped inner folds of the fitting rows;
+the scaler and the class weights are fitted inside each inner fold. Embeddings must already be in the cache.
 `decide` applies DECISION_RULE; the final model list goes to stage4_selection.json. Only aggregates are written."""
 import argparse
 import hashlib
@@ -25,9 +26,9 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 import torch
-from sklearn.linear_model import LogisticRegression, LogisticRegressionCV
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score, roc_curve
-from sklearn.model_selection import StratifiedGroupKFold
+from sklearn.model_selection import GridSearchCV, StratifiedGroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -35,7 +36,7 @@ from . import probe
 from .config import load_config
 from .data import _lower, _norm, read_labels
 from .data import _show as _values
-from .embed import extract
+from .embed import check_ids, embed_dir, extract
 from .evaluate import suppress, suppress_margins
 from .inference import Fold, auroc, paired_patient_bootstrap
 from .probe import DEV, check_split
@@ -47,8 +48,9 @@ FLAGS = (*(f"{c}_inadequate" for c in QUALITY), "focus_zero")
 SPECIFICITY = 0.90
 K1, K2 = ("Q0", "Q1", "Q2", "Q3"), ("F0", "F1", "F2")  # baseline first; F3 is reported but takes no part in the rule
 DESCRIPTION = {
-    "S3": "embedding only with the stage-3 settings (fm.Cs, no class weights); reference, must reproduce fm_cv.json",
-    "Q0": "embedding only, tuned (baseline of K1; the tuning effect is Q0 - S3)",
+    "S3": "embedding only with the stage-3 procedure (fm.Cs, no class weights, scaler fitted before the inner folds); "
+          "reference, must reproduce fm_cv.json",
+    "Q0": "embedding only, tuned with the stage-4 procedure (baseline of K1)",
     "Q1": "embedding + 5 quality flags as features",
     "Q2": "embedding only; images with an inadequate quality label get a smaller sample weight in training",
     "Q3": "embedding only; trained on the images whose four quality labels are adequate",
@@ -119,41 +121,31 @@ def _guard(fit_groups, out_groups):
         raise SystemExit("a model would be fitted on a patient it is evaluated on")
 
 
-def candidates(X, y, g, cfg, sw=None) -> list:
-    """One fitted model per stage4.class_weight: (mean inner-fold AUROC at its best C, hyperparameters, model).
-    Standardise + L2 logistic regression, as probe.fit_predict; the inner folds are grouped by patient."""
-    s4, fm = cfg["stage4"], cfg["fm"]
-    inner = list(StratifiedGroupKFold(fm["inner_folds"], shuffle=True, random_state=cfg["split"]["seed"]).split(X, y, g))
-    out = []
-    for cw in s4["class_weight"]:
-        if sw is None:  # the estimator of probe.fit_predict, plus class_weight
-            m = make_pipeline(StandardScaler(),
-                              LogisticRegressionCV(Cs=s4["Cs"], l1_ratios=(0.0,), cv=inner, scoring="roc_auc",
-                                                   max_iter=5000, use_legacy_attributes=False, class_weight=cw)).fit(X, y)
-            score, C = float(m[-1].scores_.mean(axis=0).max()), float(m[-1].C_)
-        else:  # LogisticRegressionCV would weight its inner AUROC by sw, so this path scores every image equally
-            sc = StandardScaler().fit(X)
-            Xs = sc.transform(X)
-            scores = [np.mean([auroc(LogisticRegression(C=C, class_weight=cw, max_iter=5000)
-                                     .fit(Xs[a], y[a], sample_weight=sw[a]).decision_function(Xs[b]), y[b])
-                               for a, b in inner]) for C in s4["Cs"]]
-            score, C = float(max(scores)), float(s4["Cs"][int(np.argmax(scores))])
-            m = make_pipeline(sc, LogisticRegression(C=C, class_weight=cw, max_iter=5000).fit(Xs, y, sample_weight=sw))
-        out.append((score, {"C": C, "class_weight": cw}, m))
-    return out
+def search(X, y, g, cfg, sw=None) -> GridSearchCV:
+    """Grid search of C and class_weight for standardise + L2 logistic regression over grouped inner folds. The whole
+    pipeline is fitted inside every inner fold, so the scaler statistics and the balanced class weights come from
+    that fold's inner fitting rows only (probe.fit_predict standardises once, before its inner folds). sw is sliced
+    per inner fold and weights the fits only: the inner AUROC counts every row equally. Refitted on all rows."""
+    s4, seed = cfg["stage4"], cfg["split"]["seed"]
+    inner = list(StratifiedGroupKFold(cfg["fm"]["inner_folds"], shuffle=True, random_state=seed).split(X, y, g))
+    grid = {"logisticregression__C": s4["Cs"], "logisticregression__class_weight": s4["class_weight"]}
+    gs = GridSearchCV(make_pipeline(StandardScaler(), LogisticRegression(max_iter=5000)), grid, scoring="roc_auc", cv=inner)
+    return gs.fit(X, y, **({} if sw is None else {"logisticregression__sample_weight": sw}))
 
 
 def fit(X, y, g, X_out, g_out, cfg, bad=None) -> tuple[np.ndarray, dict]:
     """Tuned logistic regression fitted on (X, y), probabilities for X_out, and the chosen hyperparameters.
-    bad (0/1 per image, or a patient's share of such images): also try the sample weights 1 - (1 - w) * bad for w in
-    stage4.quality_weights. Ties go to the earlier grid entry (no class weights, weight 1)."""
+    bad (0/1 per image, or a patient's share of such images): one search per w in stage4.quality_weights with the
+    sample weights 1 - (1 - w) * bad, on the same inner folds; the best inner AUROC wins. Ties go to the earlier
+    grid entry (weight 1, smaller C, no class weights)."""
     _guard(g, g_out)
-    cands = []
-    for w in ([1.0] if bad is None else cfg["stage4"]["quality_weights"]):
-        cands += [(s, {**p, **({} if bad is None else {"quality_weight": w})}, m)
-                  for s, p, m in candidates(X, y, g, cfg, None if w == 1 else 1 - (1 - w) * bad)]
-    _, params, model = max(cands, key=lambda c: c[0])
-    return model.predict_proba(X_out)[:, 1], params
+    best, weight = None, None
+    for w in ([None] if bad is None else cfg["stage4"]["quality_weights"]):
+        gs = search(X, y, g, cfg, None if w is None else 1 - (1 - w) * bad)
+        if best is None or gs.best_score_ > best.best_score_:
+            best, weight = gs, w
+    params = {k.split("__")[1]: v for k, v in best.best_params_.items()}
+    return best.predict_proba(X_out)[:, 1], {**params, **({} if bad is None else {"quality_weight": weight})}
 
 
 def fit_image(name, X, Q, bad, y, g, tr, te, cfg) -> tuple[np.ndarray, dict]:
@@ -372,16 +364,31 @@ def cv(df, E, Q, eye, cfg) -> dict:
     k2["selected"], k2["reason"] = decide({n: k2["variants"][n]["auroc_mean"] for n in K2},
                                           {n: k2["deltas"][f"{n} - F0"]["ci95"] for n in K2[1:]}, "F0")
 
-    # QF: the best non-baseline K1 variant with the best of F1/F2. Not part of the rule; picked on these same folds.
+    # QF: the best non-baseline K1 variant with the best of F1/F2. Exploratory: picked on these same folds.
     q = max(K1[1:], key=lambda n: k1["variants"][n]["auroc_mean"])
     f = max(K2[1:], key=lambda n: k2["variants"][n]["auroc_mean"])
     qf, picked, how = fit_combined(q, f, X, Q, bad, eye, pidx, yp, pfolds, list(zip(img[q], pi)), cfg)
-    res["QF"] = {"k1": q, "k2": f, "description": how, **_summary(qf, yps), "chosen": picked,
+    res["QF"] = {"k1": q, "k2": f, "exploratory": True, "description": how, **_summary(qf, yps), "chosen": picked,
                  "delta_vs_F0": _delta(qf, pat["F0"], yps, ppi, n_pat, e)}
     res["K1"], res["K2"] = k1, k2
     res["final_models"] = [{"contribution": c, "variant": r["selected"], "unit": r["unit"], "reason": r["reason"]}
                            for c, r in (("K1", k1), ("K2", k2))]
     return res
+
+
+def require_cache(name, image_ids, cfg):
+    """Stage 4 runs on the embeddings stage 3 cached and extracts none: stops unless every image has a file in the
+    cache folder of the current settings (backbone, image size, fp16/fp32, preprocessing version, image source).
+    File names only; no backbone, image or embedding is read here."""
+    ids = [str(i) for i in image_ids]
+    check_ids(ids)
+    d = embed_dir(cfg, name)
+    missing = sum(not (d / f"{i}.npy").is_file() for i in ids)
+    if missing:
+        raise SystemExit(f"{missing} of {len(ids)} development images have no cached `{name}` embedding in {d} (the "
+                         "folder name carries the image size, fp16/fp32, preprocessing version and image source). "
+                         "Stage 4 does not extract embeddings: finish the stage-3 embedding run with this --config/"
+                         "--preset first (python -m brset_fusion.probe ... --stage embed).")
 
 
 def selection_inputs(cfg) -> dict:
@@ -423,7 +430,8 @@ def results_md(res) -> str:
     lines += ["", "The test split is not read at this stage. Development data only (train + val_a + val_b), "
               f"{res['n_folds']}-fold CV grouped by patient, the folds of stage 3. Bootstrap {h['n_bootstrap']} patient "
               "resamples.", "",
-              f"Hyperparameters picked inside every fold by {h['inner_folds']} grouped inner folds of its fitting rows: "
+              f"Hyperparameters picked inside every fold by {h['inner_folds']} grouped inner folds of its fitting rows "
+              "(scaler and class weights fitted on the inner fitting rows; unweighted AUROC): "
               f"C in {s4['Cs']}, class_weight in {json.dumps(s4['class_weight'])}, Q2 weight in {s4['quality_weights']}. "
               f"F3: {json.dumps(s4['f3'])}, not tuned.", "",
               f"Embeddings `{h['backbone']}`: {h['embeddings']['n_reused']} reused from the cache, "
@@ -445,8 +453,9 @@ def results_md(res) -> str:
 
     lines += ["", "## K1: quality labels, per image (baseline Q0)", "", *table]
     lines += [row(n, v, k1["deltas"].get(f"{n} - Q0")) for n, v in k1["variants"].items()]
-    lines += ["", f"Tuning effect, Q0 - S3: {_d(k1['deltas']['Q0 - S3'])}. S3 must equal the stage-3 CV AUROC of this "
-              "backbone in `fm_cv.json`.", "",
+    lines += ["", f"Q0 - S3: {_d(k1['deltas']['Q0 - S3'])}. This is the effect of the tuning procedure: the wider grid "
+              "(C, class_weight) and the scaler and class weights fitted inside each inner fold. S3 must equal the "
+              "stage-3 CV AUROC of this backbone in `fm_cv.json`.", "",
               "AUROC by image quality (mean over the test folds where the cell has both classes; every variant is "
               "scored on all images):", "",
               "| images | n | positives | folds used | " + " | ".join(k1["variants"]) + " |",
@@ -461,10 +470,10 @@ def results_md(res) -> str:
     sd = "n/a" if v["auroc_sd_seeds"] is None else f"{v['auroc_sd_seeds']:.3f}"
     lines += [f"| F3 | {v['description']} | {v['auroc_mean']:.3f} ± {sd} (SD over {v['n_seeds']} seeds) | "
               f"{v['auprc_mean']:.3f} | {v['sens_at_spec90_mean']:.3f} | {_d(k2['deltas']['F3 - F0'])} | n/a |",
-              "", f"## QF: {qf['k1']} + {qf['k2']}, per patient", "",
+              "", f"## QF (exploratory): {qf['k1']} + {qf['k2']}, per patient", "",
               f"{qf['description']}. AUROC {_pm(qf, 'auroc')}, AUPRC {_pm(qf, 'auprc')}, sensitivity at 90% specificity "
-              f"{_pm(qf, 'sens_at_spec90')}; ΔAUROC vs F0 {_d(qf['delta_vs_F0'])}. The two variants were picked on "
-              "these same folds, so this row is optimistic and is not part of the rule.",
+              f"{_pm(qf, 'sens_at_spec90')}; ΔAUROC vs F0 {_d(qf['delta_vs_F0'])}. Exploratory: the two variants were "
+              "picked on these same folds, so the row is optimistic, its CI is not a test, and it is not part of the rule.",
               "", "## Final model list (for the holdout, evaluated once)", "", res["decision_rule"], ""]
     lines += [f"- **{m['contribution']}: {m['variant']}** (per {m['unit']}): {m['reason']}." for m in res["final_models"]]
     lines += ["", "## Checks", "", f"- {json.dumps(h['checks'])}"]
@@ -519,7 +528,8 @@ def main(argv=None):
     rows = _with_split(cfg, DEV)  # test patients' raw rows are dropped before the schema check and the targets
     checks = check_split(rows, DEV)
     Q, eye = extras(rows, cfg)
-    E, meta = extract(cfg["stage4"]["backbone"], rows["image_id"], cfg)  # development images only; cached ones are read
+    require_cache(cfg["stage4"]["backbone"], rows["image_id"], cfg)  # refuses before a backbone or image is loaded
+    E, meta = extract(cfg["stage4"]["backbone"], rows["image_id"], cfg)  # development images only, all from the cache
     res = cv(rows, E, Q, eye, cfg)
     write(res, rows, Q, eye, meta, cfg, checks, time.perf_counter() - t0)
 

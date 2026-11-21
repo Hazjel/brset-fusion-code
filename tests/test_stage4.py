@@ -8,7 +8,13 @@ import pandas as pd
 import pytest
 import yaml
 
+from PIL import Image
+from sklearn.linear_model import LogisticRegression
+from sklearn.linear_model import _logistic as logistic_module
+from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedGroupKFold
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 
 from brset_fusion import embed, probe, stage4
 from brset_fusion.config import load_config
@@ -123,10 +129,14 @@ def test_folds_are_those_of_probe_cv_and_the_baseline_reproduces_the_probe(tmp_p
     assert k1["selected"] in stage4.K1 and res["K2"]["selected"] in stage4.K2  # F3 and QF never enter the list
     assert [m["variant"] for m in res["final_models"]] == [k1["selected"], res["K2"]["selected"]]
 
-    # Q0 with the stage-3 grid is the stage-3 probe: same estimator, same folds
+    assert res["QF"]["exploratory"] is True  # picked on the same folds: consumers keep the caveat
+
+    # with the stage-3 grid, Q0 differs from S3 only by where the scaler is fitted (inside each inner fold): the
+    # two stay close, and S3, not Q0, is the row that reproduces stage 3
     same = toy_cfg(tmp_path, stage4={"Cs": cfg["fm"]["Cs"], "class_weight": [None]})
     k1 = stage4.cv(df, E, Q, eye, same)["K1"]
-    assert k1["variants"]["Q0"]["auroc_folds"] == pr["auroc_folds"] and k1["deltas"]["Q0 - S3"]["delta"] == 0
+    assert k1["variants"]["S3"]["auroc_folds"] == pr["auroc_folds"]
+    assert abs(k1["variants"]["Q0"]["auroc_mean"] - pr["auroc_mean"]) < 0.02
 
 
 def test_no_patient_is_on_both_sides_of_any_fit(tmp_path, monkeypatch):
@@ -198,20 +208,95 @@ def test_q3_fits_on_adequate_images_and_is_scored_on_all(tmp_path, monkeypatch):
     assert sub["n"] == int(bad[df["split"] != "test"].sum()) and 0 < sub["auroc"]["Q3"] <= 1
 
 
-def test_q2_weights_change_the_fit_but_not_the_inner_score_weights(tmp_path):
+def _inner_folds(X, y, g, cfg):
+    return list(StratifiedGroupKFold(cfg["fm"]["inner_folds"], shuffle=True, random_state=cfg["split"]["seed"]).split(X, y, g))
+
+
+@pytest.mark.parametrize("level", ["image", "image_weighted", "patient"])
+def test_inner_cv_fits_scaler_and_class_weights_on_inner_fitting_rows_only(level, tmp_path, monkeypatch):
+    """Q0-Q3, F2 and QF all tune through stage4.fit: no statistic of an inner validation row reaches an inner fit."""
     df, E, Q, eye = toy()
-    cfg = toy_cfg(tmp_path, stage4={"quality_weights": [1.0, 0.25]})
+    cfg = toy_cfg(tmp_path)
+    y, g = df["y"].to_numpy(), df["patient_id"].to_numpy()
+    bad = Q[:, :4].any(axis=1).astype(float)
+    if level == "patient":  # the F2 inputs: one row per patient
+        pidx = pd.factorize(g)[0]
+        E, y = stage4.patient_features(E, pidx, eye, pidx.max() + 1), stage4.patient_labels(y, pidx, pidx.max() + 1)
+        g = np.arange(len(y))
+    fit_rows = pd.factorize(g)[0] < 0.7 * len(set(g))  # whole patients on either side
+    X, yf, gf = E[fit_rows], y[fit_rows], g[fit_rows]
+    weights = bad[fit_rows] if level == "image_weighted" else None
+    ids = row_ids(X)
+    scaler_rows, lr_calls, balanced_n = [], [], []
+    real_scale, real_lr, real_cw = StandardScaler.fit, LogisticRegression.fit, logistic_module.compute_class_weight
+
+    def scale(self, X, y=None, sample_weight=None):
+        scaler_rows.append(frozenset(ids(X)))
+        return real_scale(self, X, y, sample_weight)
+
+    def lr_fit(self, X, y, sample_weight=None):
+        lr_calls.append((len(y), self.class_weight, None if sample_weight is None else len(sample_weight)))
+        return real_lr(self, X, y, sample_weight)
+
+    def class_weight(class_weight, *, classes, y, **kw):
+        balanced_n.append(len(y))
+        return real_cw(class_weight, classes=classes, y=y, **kw)
+
+    monkeypatch.setattr(StandardScaler, "fit", scale)
+    monkeypatch.setattr(LogisticRegression, "fit", lr_fit)
+    monkeypatch.setattr(logistic_module, "compute_class_weight", class_weight)
+    p, chosen = stage4.fit(X, yf, gf, E[~fit_rows], g[~fit_rows], cfg, weights)
+    assert len(p) == int((~fit_rows).sum()) and chosen["C"] in cfg["stage4"]["Cs"]
+
+    inner = _inner_folds(X, yf, gf, cfg)
+    inner_fit = [frozenset(a.tolist()) for a, _ in inner]
+    everything = frozenset(range(len(X)))
+    n_w = len(cfg["stage4"]["quality_weights"]) if weights is not None else 1
+    n_grid = len(cfg["stage4"]["Cs"]) * len(cfg["stage4"]["class_weight"])
+    # every scaler fit is on the fitting rows of one inner fold, or the final refit on all fitting rows
+    assert set(scaler_rows) == {*inner_fit, everything}
+    assert scaler_rows.count(everything) == n_w and len(scaler_rows) == n_w * (n_grid * len(inner) + 1)
+    assert all(not frozenset(a.tolist()) & frozenset(b.tolist()) for a, b in inner)  # so never a validation row
+    sizes = {len(a) for a in inner_fit}
+    assert {n for n, _, _ in lr_calls} == sizes | {len(X)} and len(lr_calls) == len(scaler_rows)
+    assert all((sw is None) == (weights is None) and sw in (None, n) for n, _, sw in lr_calls)  # weights sliced per fold
+    # balanced class weights come from the labels of the rows being fitted: all rows only in a refit
+    fitted_balanced = sorted(n for n, cw, _ in lr_calls if cw == "balanced")
+    assert sum(n < len(X) for n in fitted_balanced) == n_w * (n_grid // 2) * len(inner)  # half the grid is balanced
+    assert sorted(balanced_n) == fitted_balanced and sum(n == len(X) for n in balanced_n) <= n_w
+
+
+def test_q2_weights_change_the_fit_and_the_inner_auroc_stays_unweighted(tmp_path, monkeypatch):
+    df, E, Q, eye = toy()
+    cfg = toy_cfg(tmp_path, stage4={"quality_weights": [1.0, 0.25], "Cs": [0.01], "class_weight": [None]})
     y, g, bad = df["y"].to_numpy(), df["patient_id"].to_numpy(), Q[:, :4].any(axis=1).astype(float)
-    base = stage4.candidates(E, y, g, cfg)
-    weighted = stage4.candidates(E, y, g, cfg, 1 - 0.75 * bad)
-    assert len(base) == len(weighted) == 2 and all(0.5 < s <= 1 for s, _, _ in base + weighted)
-    assert not np.allclose(base[0][2].predict_proba(E)[:, 1], weighted[0][2].predict_proba(E)[:, 1])
-    # weight 1 through the hand-fitted path gives the inner score of the LogisticRegressionCV path: both unweighted
-    assert [c[1] for c in stage4.candidates(E, y, g, cfg, np.ones(len(y)))] == [c[1] for c in base]
-    assert np.allclose([c[0] for c in stage4.candidates(E, y, g, cfg, np.ones(len(y)))], [c[0] for c in base], atol=1e-3)
+    sw = 1 - 0.75 * bad
+    base, weighted = stage4.search(E, y, g, cfg), stage4.search(E, y, g, cfg, sw)
+    assert not np.allclose(base.predict_proba(E)[:, 1], weighted.predict_proba(E)[:, 1])  # the weights reach the fits
+    for k, (a, b) in enumerate(_inner_folds(E, y, g, cfg)):  # ... but not the inner score
+        m = make_pipeline(StandardScaler(), LogisticRegression(C=0.01, max_iter=5000))
+        m.fit(E[a], y[a], logisticregression__sample_weight=sw[a])
+        score = weighted.cv_results_[f"split{k}_test_score"][0]
+        assert score == pytest.approx(roc_auc_score(y[b], m.decision_function(E[b])))
+        assert score != pytest.approx(roc_auc_score(y[b], m.decision_function(E[b]), sample_weight=sw[b]), abs=1e-9)
+    assert stage4.search(E, y, g, cfg, np.ones(len(y))).best_score_ == pytest.approx(base.best_score_)  # weight 1 = none
+
     a = pd.factorize(g)[0] < 150
+    tried, real = [], stage4.search
+
+    def spy(X, y, g, cfg, sw=None):
+        tried.append(sw)
+        return real(X, y, g, cfg, sw)
+
+    monkeypatch.setattr(stage4, "search", spy)
     p, chosen = stage4.fit(E[a], y[a], g[a], E[~a], g[~a], cfg, bad[a])
     assert chosen["quality_weight"] in (1.0, 0.25) and len(p) == int((~a).sum())
+    assert set(chosen) == {"C", "class_weight", "quality_weight"}
+    assert [sorted(set(w)) for w in tried] == [[1.0], [0.25, 1.0]]  # one search per weight, same rows
+    assert np.array_equal(tried[1] == 0.25, bad[a] == 1)  # the inadequate images are the down-weighted ones
+    tried.clear()
+    _, chosen = stage4.fit(E[a], y[a], g[a], E[~a], g[~a], cfg)
+    assert tried == [None] and set(chosen) == {"C", "class_weight"}
 
 
 def test_qf_every_combination_of_k1_and_k2_runs_without_leakage(tmp_path, monkeypatch):
@@ -341,6 +426,9 @@ def test_stage4_end_to_end_reads_no_test_patient_and_reports_aggregates_only(tmp
     for i in test_ids:
         (tmp_path / "img" / f"{i}.jpg").write_bytes(b"not an image")
         np.save(d / f"{i}.npy", np.full(768, np.nan, np.float32))
+    probe.main([*args, "--stage", "embed"])  # stage 3 fills the cache with the development embeddings
+    assert mock["loads"] == list(embed.BACKBONES)
+    n_embedded, cached = mock["images"], set(cache.rglob("*"))
 
     seen, loaded, real_load = [], [], np.load
     for fn in ("quality_flags", "eyes"):
@@ -351,14 +439,12 @@ def test_stage4_end_to_end_reads_no_test_patient_and_reports_aggregates_only(tmp
         monkeypatch.setattr(stage4, fn, spy)
     monkeypatch.setattr(np, "load", lambda f, *a, **k: (loaded.append(Path(f).stem), real_load(f, *a, **k))[1])
 
-    stage4.main(args)  # cold cache: the development images go through the (mock) backbone
-    assert mock["loads"] == ["dinov2_b"] and not loaded  # stage4.backbone only, nothing read from the sentinels
-    stage4.main(args)  # warm cache: embeddings are read, none extracted
-    assert mock["loads"] == ["dinov2_b"]
+    stage4.main(args)  # embeddings are read from the cache: no backbone is loaded, nothing is extracted or written
+    assert mock["loads"] == list(embed.BACKBONES) and mock["images"] == n_embedded and set(cache.rglob("*")) == cached
     rows = probe._with_split(cfg, probe.DEV)
     dev_ids = set(rows["image_id"])
-    assert set(loaded) == dev_ids and not set(loaded) & test_ids and mock["images"] == len(dev_ids)
-    assert len(seen) == 4 and all(s and not s & test_patients for s in seen)  # quality and eye of development rows only
+    assert set(loaded) == dev_ids and not set(loaded) & test_ids and n_embedded == 3 * len(dev_ids)
+    assert len(seen) == 2 and all(s and not s & test_patients for s in seen)  # quality and eye of development rows only
     assert all(np.isnan(real_load(d / f"{i}.npy")).all() for i in test_ids)  # the sentinels were left alone
 
     assert sorted(f.name for f in rep.rglob("*")) == ["schema_report.json", "stage4_cv.json", "stage4_cv.md",
@@ -402,3 +488,38 @@ def test_stage4_end_to_end_reads_no_test_patient_and_reports_aggregates_only(tmp
     assert not sel["fm_holdout_report_existed"] and (len(sel["git_commit"]) == 40 or sel["git_commit"] == "unknown")
     md = (rep / "stage4_cv.md").read_text(encoding="utf-8")
     assert "The test split is not read at this stage" in md and "| test |" not in md and "## Final model list" in md
+
+
+def test_stage4_stops_on_an_incomplete_cache_without_extracting(tmp_path, mock, monkeypatch):
+    args, run = synth_run(tmp_path, suffix="s4", paths={"embed_cache": str(tmp_path / "embed_cache")}, **SMALL)
+    cfg = load_config(args[1], preset=args[3])
+    opened, real_open = [], Image.open
+    monkeypatch.setattr(Image, "open", lambda f, *a, **k: (opened.append(f), real_open(f, *a, **k))[1])
+    before = set(tmp_path.rglob("*"))
+
+    def refused(n_missing):
+        with pytest.raises(SystemExit, match=rf"(?s){n_missing} of \d+ development images have no cached `dinov2_b` "
+                                             r"embedding.*Stage 4 does not extract.*--stage embed") as e:
+            stage4.main(args)
+        assert e.value.code not in (None, 0)
+
+    refused(len(probe._with_split(cfg, probe.DEV)))  # empty cache: every development image is missing
+    assert mock["loads"] == [] and mock["images"] == 0 and not opened  # no backbone loaded, no image read
+    assert set(tmp_path.rglob("*")) == before  # no cache file, no cache folder, no report
+
+    probe.main([*args, "--stage", "embed"])  # stage 3 fills the cache ...
+    d = embed.embed_dir(cfg, "dinov2_b")
+    for f in sorted(d.glob("*.npy"))[:2]:  # ... and two development embeddings go missing
+        f.unlink()
+    state = (mock["loads"].copy(), mock["images"], len(opened), set(tmp_path.rglob("*")))
+    refused(2)
+    assert (mock["loads"], mock["images"], len(opened), set(tmp_path.rglob("*"))) == state
+    assert not list(tmp_path.rglob("stage4*"))
+
+    # another image size is another cache folder: the embeddings of this one do not count
+    conf = yaml.safe_load(Path(args[1]).read_text())
+    other = tmp_path / "other_size.yaml"
+    other.write_text(yaml.safe_dump({**conf, "fm": {**conf["fm"], "image_size": 42}}))
+    with pytest.raises(SystemExit, match="have no cached `dinov2_b` embedding"):
+        stage4.main(["--config", str(other), "--preset", args[3]])
+    assert mock["loads"] == state[0] and mock["images"] == state[1]
