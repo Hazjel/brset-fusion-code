@@ -6,6 +6,30 @@ Results so far (aggregate CV reports only): [`notebooks/fm_results.ipynb`](noteb
 
 Status: restarted on 2026-11-17. Earlier work (phase-2 SAP, literature review, S1 simulation outputs, first full-run reports) is archived in branch and tag `arsip-2026-11-17`.
 
+## Metodologi
+
+![Alur penelitian dalam tujuh langkah](figures/diagrams/fig_methodology.png)
+
+Alur penelitian:
+1. Data BRSET v1.0.2.
+2. Kelompok pasien dan target referable DR (ICDR ≥ 2).
+3. Split per pasien 70/15/15; data uji dikunci.
+4. Embedding dari foundation model beku.
+5. Perbandingan backbone (tahap 3).
+6. Label kualitas dan fusi kedua mata pada DINOv2-B (tahap 4).
+7. Evaluasi sekali di data uji (direncanakan).
+
+Langkah 5–6 hanya memakai data pengembangan.
+
+![Arsitektur model final](figures/diagrams/fig_architecture.png)
+
+Arsitektur model final (Q0 + F1):
+- foto fundus dipecah menjadi patch 14 px dan masuk ke DINOv2-B (ViT-B/14) yang beku;
+- embedding [CLS] 768 dimensi menjadi input regresi logistik, yang menghasilkan probabilitas referable DR per gambar;
+- skor pasien adalah rata-rata probabilitas semua gambarnya (F1), dan pasien dirujuk bila skornya ≥ threshold dari val_b.
+
+Rincian blok Transformer ada di [`fig_encoder_block`](figures/diagrams/fig_encoder_block.png). Caption lengkap ketiga gambar ada di [`figures/diagrams/CAPTIONS.md`](figures/diagrams/CAPTIONS.md). Gambar fundus di diagram adalah skematis, bukan foto pasien.
+
 ## Isi repositori
 
 Mulai baca dari [`docs/STATUS.md`](docs/STATUS.md) (progres dan langkah berikutnya), lalu [`notebooks/fm_results.ipynb`](notebooks/fm_results.ipynb) (hasil).
@@ -17,6 +41,7 @@ Mulai baca dari [`docs/STATUS.md`](docs/STATUS.md) (progres dan langkah berikutn
 | [`notebooks/`](notebooks/) | Penyajian hasil (tabel dan grafik), hanya membaca laporan agregat di `reports/` |
 | [`reports/`](reports/) | Hasil agregat per run (AUROC/AUPRC per fold, perbandingan berpasangan, backbone terpilih, ringkasan kolom data) |
 | [`figures/samples/`](figures/samples/) | Contoh foto fundus BRSET, satu per derajat ICDR 0–4, tanpa identitas (diperkecil, tanpa metadata, diperiksa pemilik data); satu-satunya pengecualian dari aturan data, lihat "Data rules" |
+| [`figures/diagrams/`](figures/diagrams/) | Diagram metodologi, arsitektur dan blok encoder (PNG 600 dpi, PDF, SVG) beserta caption; dibuat ulang dengan `python -m brset_fusion.diagrams`, fundus skematis |
 | [`src/brset_fusion/`](src/brset_fusion/) | Kode pipeline: data dan split per pasien, ekstraksi embedding foundation model, probe regresi logistik, evaluasi |
 | [`configs/`](configs/) | Pengaturan run: `default.yaml` dan preset smoke, pilot, data penuh pasien diabetes, data penuh semua pasien |
 | [`tests/`](tests/) | Test dengan data sintetis (`python -m pytest`); data BRSET asli tidak pernah dipakai di test |
