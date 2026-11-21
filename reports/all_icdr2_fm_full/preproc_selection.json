@@ -1,0 +1,52 @@
+{
+  "selected": "crop",
+  "backbone": "dinov2_b",
+  "reason": "the baseline crop has the highest mean CV AUROC",
+  "role": "supporting",
+  "decision_rule": "Fixed before any result: the primary analysis is the whole diabetes cohort. Of squash and pad, the variant with the highest mean CV AUROC replaces crop only if the 95% CI of its \u0394AUROC against crop (paired patient bootstrap) lies above 0; otherwise crop stays. The all-patients run is supporting and decides nothing.",
+  "config_hash": "b0b945b791c3295cdbb27370113ddd2aa8e22923cc973467438b952e0e0bbdec",
+  "config": {
+    "cohort": "all",
+    "target_threshold": 2,
+    "subset_patients": null,
+    "split": {
+      "seed": 42,
+      "fractions": [
+        0.7,
+        0.15,
+        0.15
+      ],
+      "val_b_fraction": 0.5
+    },
+    "fm": {
+      "backbones": [
+        "dinov2_b_squash",
+        "dinov2_b_pad",
+        "dinov2_b"
+      ],
+      "image_size": 392,
+      "Cs": [
+        0.001,
+        0.01,
+        0.1,
+        1.0
+      ],
+      "inner_folds": 3,
+      "n_folds": 5
+    },
+    "eval": {
+      "n_bootstrap": 2000,
+      "bootstrap_seed": 0
+    },
+    "preproc_version": 1
+  },
+  "split_sha256": "b697c94272549bbb9f4b2d1bac1fceaedaafcf38651c787efece0f7f54cc90ec",
+  "dev_inputs": {
+    "rows_sha256": "1ec0abc3950cd6bca5f9eea28310cb9d7aad61deda13bc2126773f842d40557e",
+    "image_source_sha256": "947c248b6abfb06137936763374a2b01c738f3fc812a8b347a4c8f0865ff6d16",
+    "precision": "fp16"
+  },
+  "git_commit": "543220ca359d1e8816b7b2abde11f6c4c43dcb95",
+  "created_utc": "2026-11-21T10:13:42+00:00",
+  "fm_holdout_report_existed": false
+}

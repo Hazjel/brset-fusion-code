@@ -1,0 +1,164 @@
+{
+  "header": {
+    "cohort": "all",
+    "target": "DR_ICDR >= 2",
+    "subset_patients": null,
+    "image_size": 392,
+    "n_bootstrap": 2000,
+    "Cs": [
+      0.001,
+      0.01,
+      0.1,
+      1.0
+    ],
+    "counts": {
+      "train": {
+        "images": 11393,
+        "patients": 5966,
+        "positives": 647
+      },
+      "val_a": {
+        "images": 1214,
+        "patients": 639,
+        "positives": 66
+      },
+      "val_b": {
+        "images": 1223,
+        "patients": 640,
+        "positives": 75
+      }
+    },
+    "checks": {
+      "patients_disjoint_across_splits": true,
+      "both_classes_in_every_split": true,
+      "splits_checked": [
+        "train",
+        "val_a",
+        "val_b"
+      ],
+      "prevalence_warnings": []
+    },
+    "backbones": {
+      "dinov2_b_squash": {
+        "dim": 768,
+        "params_m": 86,
+        "image_size": 392,
+        "device": "cuda",
+        "fp16": true,
+        "batch_size": 32,
+        "n_reused": 1869,
+        "n_extracted": 11961,
+        "extract_seconds": 451.8,
+        "peak_gpu_mb": 1158.9
+      },
+      "dinov2_b_pad": {
+        "dim": 768,
+        "params_m": 86,
+        "image_size": 392,
+        "device": "cuda",
+        "fp16": true,
+        "batch_size": 32,
+        "n_reused": 1869,
+        "n_extracted": 11961,
+        "extract_seconds": 512.7,
+        "peak_gpu_mb": 1158.6
+      },
+      "dinov2_b": {
+        "dim": 768,
+        "params_m": 86,
+        "image_size": 392,
+        "device": "cuda",
+        "fp16": true,
+        "batch_size": 32,
+        "n_reused": 13830,
+        "n_extracted": 0,
+        "extract_seconds": 0.0,
+        "peak_gpu_mb": null
+      }
+    },
+    "stage3_auroc_mean": 0.970579618631519,
+    "crop_reproduces_stage3": true,
+    "fm_holdout_report_existed": false
+  },
+  "n_folds": 5,
+  "variants": {
+    "crop": {
+      "backbone": "dinov2_b",
+      "what": "short side to the input size, then centre square crop: the left and right edges are cut (pipeline so far)",
+      "auroc_folds": [
+        0.9710956717496882,
+        0.9708295885272166,
+        0.9551649972046785,
+        0.9822915857730838,
+        0.9735162499029277
+      ],
+      "auroc_mean": 0.970579618631519,
+      "auroc_sd": 0.00979455623103527,
+      "auprc_mean": 0.8263636764170519,
+      "auprc_sd": 0.040211240386716925
+    },
+    "squash": {
+      "backbone": "dinov2_b_squash",
+      "what": "whole photo resized to a square: nothing cut, aspect ratio not kept",
+      "auroc_folds": [
+        0.9709840813930358,
+        0.9707050330194209,
+        0.9517886395207183,
+        0.982148404131397,
+        0.9682282363904636
+      ],
+      "auroc_mean": 0.968770878891007,
+      "auroc_sd": 0.010912015326898804,
+      "auprc_mean": 0.8280296897828896,
+      "auprc_sd": 0.050585027794818375
+    },
+    "pad": {
+      "backbone": "dinov2_b_pad",
+      "what": "whole photo centred on a black square, then resized: nothing cut, aspect ratio kept",
+      "auroc_folds": [
+        0.965775722790147,
+        0.9706537454573874,
+        0.959974414874528,
+        0.979762852372447,
+        0.9648064378348994
+      ],
+      "auroc_mean": 0.9681946346658817,
+      "auroc_sd": 0.007496230930234255,
+      "auprc_mean": 0.8326287345776799,
+      "auprc_sd": 0.03624623818352878
+    }
+  },
+  "deltas": {
+    "squash - pad": {
+      "delta": 0.0005762442251254108,
+      "ci95": [
+        -0.0025848916849836993,
+        0.003635116318986256
+      ],
+      "n_skipped": 0,
+      "flagged": false
+    },
+    "squash - crop": {
+      "delta": -0.0018087397405118332,
+      "ci95": [
+        -0.005218677281090101,
+        0.0012437990878638337
+      ],
+      "n_skipped": 0,
+      "flagged": false
+    },
+    "pad - crop": {
+      "delta": -0.002384983965637244,
+      "ci95": [
+        -0.006707569653054545,
+        0.0018690152779134656
+      ],
+      "n_skipped": 0,
+      "flagged": false
+    }
+  },
+  "decision_rule": "Fixed before any result: the primary analysis is the whole diabetes cohort. Of squash and pad, the variant with the highest mean CV AUROC replaces crop only if the 95% CI of its \u0394AUROC against crop (paired patient bootstrap) lies above 0; otherwise crop stays. The all-patients run is supporting and decides nothing.",
+  "selected": "crop",
+  "reason": "the baseline crop has the highest mean CV AUROC",
+  "role": "supporting"
+}
