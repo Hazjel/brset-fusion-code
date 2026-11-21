@@ -1,0 +1,493 @@
+{
+  "header": {
+    "cohort": "all",
+    "target": "DR_ICDR >= 2",
+    "backbone": "dinov2_b",
+    "note": "This re-evaluates two evaluation choices on our own pipeline (frozen embeddings + logistic regression), changing one thing at a time. It is not a replication of the models of Ribeiro et al. 2024 or Rispoli et al. 2026, and the differences below are not estimates of the bias in their published numbers. Descriptive only: there is no selection rule, and nothing here selects or tunes our model.",
+    "subset_patients": null,
+    "n_bootstrap": 2000,
+    "min_cell": 10,
+    "inner_folds": 3,
+    "Cs": [
+      0.001,
+      0.01,
+      0.1,
+      1.0
+    ],
+    "k3": {
+      "backbone": "dinov2_b",
+      "fold_seeds": [
+        42,
+        43,
+        44,
+        45,
+        46
+      ]
+    },
+    "split_seed": 42,
+    "counts": {
+      "train": {
+        "images": 11393,
+        "patients": 5966,
+        "positives": 647
+      },
+      "val_a": {
+        "images": 1214,
+        "patients": 639,
+        "positives": 66
+      },
+      "val_b": {
+        "images": 1223,
+        "patients": 640,
+        "positives": 75
+      }
+    },
+    "stage3_auroc_mean": 0.970579618631519,
+    "p_reproduces_stage3": true,
+    "embeddings": {
+      "dim": 768,
+      "image_size": 392,
+      "device": "cuda",
+      "fp16": true,
+      "n_reused": 13830,
+      "n_extracted": 0
+    },
+    "fm_holdout_report_existed": false,
+    "git_commit": "2b3c75ea2adc39e018a4114c340af8927b507b20",
+    "seconds": 444,
+    "checks": {
+      "patients_disjoint_across_splits": true,
+      "both_classes_in_every_split": true,
+      "splits_checked": [
+        "train",
+        "val_a",
+        "val_b"
+      ],
+      "prevalence_warnings": []
+    },
+    "limitations": [
+      "The differences are descriptive estimates for this pipeline (a linear probe on frozen embeddings), with their CI and, for K3a, the range over fold seeds. Effects in other models (a fine-tuned CNN, an AutoML model) are not measured here.",
+      "K3b uses diabetes status only. Hypertension, which Rispoli et al. also use, is not a structured column of BRSET v1.0.2 (free text in `comorbidities` only); that column is excluded from every feature path and is not parsed.",
+      "In the diabetes cohort the diabetes status is constant, so its effect there is zero by construction; K3b runs on all patients only.",
+      "M1 and M2 carry a missing indicator for age; whatever that indicator encodes is part of the M1 baseline, so M2 - M1 is conditional on it. M1' / M2' drop every missing indicator (age and sex, not age alone), but the relation between a missing age and the diabetes status or the source of a patient in the real data is not known, and an imputed age may keep part of it.",
+      "The pooled AUROC puts the probabilities of the fold models on one scale; the mean over folds is given next to it.",
+      "K3c (InSight, Raghu et al. 2025) is not done: their rule for editing the diabetes field has not been confirmed from the paper or its repository."
+    ]
+  },
+  "n_folds": 5,
+  "K3a": {
+    "schemes": {
+      "P": "folds of whole patients (StratifiedGroupKFold, the folds of stage 3 for the stage-3 seed); inner folds by patient",
+      "I": "folds of single images, patients ignored (StratifiedKFold), so the two eyes of a patient can sit on both sides of a fit; inner folds per image as well"
+    },
+    "estimand": "AUROC(I) - AUROC(P) on the pooled OOF probabilities of the same images",
+    "primary_seed": 42,
+    "delta": {
+      "delta": 0.0007393139073526012,
+      "ci95": [
+        -0.0007758891028133957,
+        0.002354694352790755
+      ]
+    },
+    "per_seed": {
+      "42": {
+        "P": {
+          "auroc_oof": 0.9703864788263143,
+          "auprc_oof": 0.8221418790746347,
+          "auroc_folds": [
+            0.9710956717496882,
+            0.9708295885272166,
+            0.9551649972046785,
+            0.9822915857730838,
+            0.9735162499029277
+          ],
+          "auroc_mean": 0.970579618631519,
+          "auroc_sd": 0.00979455623103527,
+          "auprc_mean": 0.8263636764170519,
+          "auprc_sd": 0.040211240386716925
+        },
+        "I": {
+          "auroc_oof": 0.9711257927336672,
+          "auprc_oof": 0.8270973045277984,
+          "auroc_folds": [
+            0.9756501868837171,
+            0.9744734664183021,
+            0.9657092102197717,
+            0.9762609691698377,
+            0.9638332880329269
+          ],
+          "auroc_mean": 0.971185424144911,
+          "auroc_sd": 0.0059276747120714755,
+          "auprc_mean": 0.8278313185531493,
+          "auprc_sd": 0.010373595602789346
+        },
+        "patients_split": {
+          "patients": 7245,
+          "with_2_or_more_images": 6566,
+          "split": 5281,
+          "pct_of_patients": 72.89164941338855,
+          "pct_of_patients_with_2_or_more_images": 80.42948522692659
+        },
+        "delta_oof": 0.0007393139073528232
+      },
+      "43": {
+        "P": {
+          "auroc_oof": 0.9697100231427244,
+          "auprc_oof": 0.823847110789094,
+          "auroc_folds": [
+            0.9660571245590968,
+            0.9841264803607307,
+            0.9644235278027431,
+            0.9671531606740701,
+            0.9671725751339598
+          ],
+          "auroc_mean": 0.9697865737061202,
+          "auroc_sd": 0.008094316337676918,
+          "auprc_mean": 0.8240965169095424,
+          "auprc_sd": 0.027896201300714907
+        },
+        "I": {
+          "auroc_oof": 0.9723991096317481,
+          "auprc_oof": 0.8338394879121126,
+          "auroc_folds": [
+            0.9679160573516954,
+            0.9824932314159951,
+            0.9677525821231653,
+            0.9699245748233284,
+            0.9751300768812612
+          ],
+          "auroc_mean": 0.9726433045190891,
+          "auroc_sd": 0.006262240396812647,
+          "auprc_mean": 0.8352933117333101,
+          "auprc_sd": 0.02257524440184566
+        },
+        "patients_split": {
+          "patients": 7245,
+          "with_2_or_more_images": 6566,
+          "split": 5226,
+          "pct_of_patients": 72.13250517598344,
+          "pct_of_patients_with_2_or_more_images": 79.59183673469387
+        },
+        "delta_oof": 0.002689086489023773
+      },
+      "44": {
+        "P": {
+          "auroc_oof": 0.9692201960553838,
+          "auprc_oof": 0.8230015536937209,
+          "auroc_folds": [
+            0.97794015326662,
+            0.9724420336614736,
+            0.9669341760775273,
+            0.9641099440863555,
+            0.9649787411664208
+          ],
+          "auroc_mean": 0.9692810096516794,
+          "auroc_sd": 0.005825158838168215,
+          "auprc_mean": 0.8243357658148482,
+          "auprc_sd": 0.017606469395756316
+        },
+        "I": {
+          "auroc_oof": 0.9711659791832246,
+          "auprc_oof": 0.828405128747326,
+          "auroc_folds": [
+            0.9776178978694524,
+            0.9810211101698433,
+            0.9604624524345733,
+            0.9679855556418421,
+            0.9693251533742331
+          ],
+          "auroc_mean": 0.9712824338979889,
+          "auroc_sd": 0.008166276253820905,
+          "auprc_mean": 0.8299857346576349,
+          "auprc_sd": 0.029403273506323248
+        },
+        "patients_split": {
+          "patients": 7245,
+          "with_2_or_more_images": 6566,
+          "split": 5267,
+          "pct_of_patients": 72.6984126984127,
+          "pct_of_patients_with_2_or_more_images": 80.2162656107219
+        },
+        "delta_oof": 0.0019457831278407722
+      },
+      "45": {
+        "P": {
+          "auroc_oof": 0.9704442772549755,
+          "auprc_oof": 0.8259604962399894,
+          "auroc_folds": [
+            0.9614236988807002,
+            0.9775482591536087,
+            0.9703419857109575,
+            0.9730721437063765,
+            0.969829929331366
+          ],
+          "auroc_mean": 0.9704432033566018,
+          "auroc_sd": 0.005897689299078951,
+          "auprc_mean": 0.8274787653438913,
+          "auprc_sd": 0.022301229928340365
+        },
+        "I": {
+          "auroc_oof": 0.9722093673154362,
+          "auprc_oof": 0.8351499515524915,
+          "auroc_folds": [
+            0.9755061484864982,
+            0.9592322509295359,
+            0.9785543022443116,
+            0.9763895899666071,
+            0.9723028461598199
+          ],
+          "auroc_mean": 0.9723970275573544,
+          "auroc_sd": 0.007694794229062582,
+          "auprc_mean": 0.8362757642118741,
+          "auprc_sd": 0.00852212905810544
+        },
+        "patients_split": {
+          "patients": 7245,
+          "with_2_or_more_images": 6566,
+          "split": 5274,
+          "pct_of_patients": 72.79503105590062,
+          "pct_of_patients_with_2_or_more_images": 80.32287541882424
+        },
+        "delta_oof": 0.0017650900604606612
+      },
+      "46": {
+        "P": {
+          "auroc_oof": 0.9705203687890042,
+          "auprc_oof": 0.8264574511234246,
+          "auroc_folds": [
+            0.9773180470717235,
+            0.9708393575866515,
+            0.95081210801415,
+            0.9781732934689757,
+            0.9763483342393414
+          ],
+          "auroc_mean": 0.9706982280761685,
+          "auroc_sd": 0.011479329188540662,
+          "auprc_mean": 0.8278501325983723,
+          "auprc_sd": 0.02619910690441744
+        },
+        "I": {
+          "auroc_oof": 0.9721654833233045,
+          "auprc_oof": 0.8323621928020007,
+          "auroc_folds": [
+            0.9601770451621409,
+            0.9653404555031212,
+            0.9789256037897026,
+            0.985635726489089,
+            0.9713248427428749
+          ],
+          "auroc_mean": 0.9722807347373857,
+          "auroc_sd": 0.010223631890125038,
+          "auprc_mean": 0.8336275580582123,
+          "auprc_sd": 0.02493927844264433
+        },
+        "patients_split": {
+          "patients": 7245,
+          "with_2_or_more_images": 6566,
+          "split": 5244,
+          "pct_of_patients": 72.38095238095238,
+          "pct_of_patients_with_2_or_more_images": 79.86597624124276
+        },
+        "delta_oof": 0.0016451145343003848
+      }
+    },
+    "range_over_seeds": {
+      "auroc_oof_P": [
+        0.9692201960553838,
+        0.9705203687890042
+      ],
+      "auroc_oof_I": [
+        0.9711257927336672,
+        0.9723991096317481
+      ],
+      "delta_oof": [
+        0.0007393139073528232,
+        0.002689086489023773
+      ],
+      "pct_of_patients_split": [
+        72.13250517598344,
+        72.89164941338855
+      ]
+    }
+  },
+  "K3b": {
+    "run": true,
+    "estimand": "AUROC(M2) - AUROC(M1) on the pooled OOF probabilities of the same images",
+    "primary_delta": "M2 - M1",
+    "sensitivity_delta": "M2' - M1'",
+    "primary_note": "M2 - M1 is the primary difference: the pair with missing indicators was fixed before any result, and it is the usual way to give incomplete metadata to a model. It is the effect of the explicit diabetes status on top of everything M1 has, the age-missing indicator included. When that indicator carries information about the diabetes status (or about where a patient was examined), M1 already holds part of it and M2 - M1 can be smaller than against a baseline without it; the direction and the size are for the two results to show and are not assumed. M2' - M1' is the sensitivity analysis: the same images, folds and probe, with all missing indicators dropped from both models (age and sex, and diabetes status in M2'), not the age one only. It is therefore not an ablation of the age indicator alone, and a gap between the two differences cannot be put down to that indicator if another one varies. Row A shows how much the age-missing indicator knows on its own. An imputed age can still mark a missing age for a model, so M1' is not guaranteed to be free of every proxy.",
+    "fold_seed": 42,
+    "variants": {
+      "M0": {
+        "what": "embedding only (the stage-3 probe)",
+        "auroc_oof": 0.9703864788263143,
+        "auprc_oof": 0.8221418790746347,
+        "auroc_folds": [
+          0.9710956717496882,
+          0.9708295885272166,
+          0.9551649972046785,
+          0.9822915857730838,
+          0.9735162499029277
+        ],
+        "auroc_mean": 0.970579618631519,
+        "auroc_sd": 0.00979455623103527,
+        "auprc_mean": 0.8263636764170519,
+        "auprc_sd": 0.040211240386716925
+      },
+      "M1": {
+        "what": "embedding + age + sex, each with a missing indicator (no diabetes field; the age-missing indicator may still be related to the diabetes status)",
+        "auroc_oof": 0.9713020098284574,
+        "auprc_oof": 0.8250986227589577,
+        "auroc_folds": [
+          0.9721412248739757,
+          0.971200812785745,
+          0.9568226594370784,
+          0.9822212083559836,
+          0.9750766871165644
+        ],
+        "auroc_mean": 0.9714925185138694,
+        "auroc_sd": 0.009269057770442438,
+        "auprc_mean": 0.8289215262631171,
+        "auprc_sd": 0.03883035907374307
+      },
+      "M2": {
+        "what": "M1 + diabetes status",
+        "auroc_oof": 0.9807437820956426,
+        "auprc_oof": 0.8559549307555688,
+        "auroc_folds": [
+          0.9761220895536871,
+          0.9792822672033137,
+          0.9727376816653769,
+          0.9888827949056457,
+          0.9875504775957132
+        ],
+        "auroc_mean": 0.9809150621847472,
+        "auroc_sd": 0.0070714507111310785,
+        "auprc_mean": 0.8590403855945767,
+        "auprc_sd": 0.04131024156157952
+      },
+      "M1'": {
+        "what": "embedding + age + sex, no missing indicator for either (sensitivity)",
+        "auroc_oof": 0.9713683709872906,
+        "auprc_oof": 0.8243533502360096,
+        "auroc_folds": [
+          0.9722285564574429,
+          0.9719017428002032,
+          0.956837307409677,
+          0.9820294905645724,
+          0.9747757629882736
+        ],
+        "auroc_mean": 0.971554572044034,
+        "auroc_sd": 0.009182492171958599,
+        "auprc_mean": 0.8283213225361139,
+        "auprc_sd": 0.03873478036622148
+      },
+      "M2'": {
+        "what": "M1' + diabetes status, no missing indicator for any of the three (sensitivity)",
+        "auroc_oof": 0.980742809058123,
+        "auprc_oof": 0.8561405748831613,
+        "auroc_folds": [
+          0.975998369810442,
+          0.9793189011761948,
+          0.9726668831311506,
+          0.9889289042478838,
+          0.9876524035101344
+        ],
+        "auroc_mean": 0.980913092375161,
+        "auroc_sd": 0.007147857457236456,
+        "auprc_mean": 0.8591135822294966,
+        "auprc_sd": 0.041338019335402855
+      },
+      "D": {
+        "what": "diabetes status alone, no image",
+        "auroc_oof": 0.732365008558838,
+        "auprc_oof": 0.16079033383202782,
+        "auroc_folds": [
+          0.695297679405757,
+          0.7438076374506662,
+          0.7733055347364464,
+          0.7671915042323523,
+          0.7564480274908753
+        ],
+        "auroc_mean": 0.7472100766632195,
+        "auroc_sd": 0.031112873930488734,
+        "auprc_mean": 0.1623194627114829,
+        "auprc_sd": 0.021309038802473975
+      },
+      "A": {
+        "what": "age-missing indicator alone, no image and no age value",
+        "auroc_oof": 0.47544792809174885,
+        "auprc_oof": 0.05389560470423495,
+        "auroc_folds": [
+          0.46275914434455223,
+          0.4846479230979641,
+          0.4614978040247746,
+          0.4694756154383785,
+          0.5060767259454843
+        ],
+        "auroc_mean": 0.47689144257023075,
+        "auroc_sd": 0.018732486545625364,
+        "auprc_mean": 0.0548947797628083,
+        "auprc_sd": 0.0017587368488194285
+      }
+    },
+    "deltas": {
+      "M2 - M1": {
+        "role": "primary: adding diabetes status, missing indicators in both models",
+        "delta": 0.009441772267185233,
+        "ci95": [
+          0.0067732841371356016,
+          0.01239187471312217
+        ]
+      },
+      "M2' - M1'": {
+        "role": "sensitivity: the same without any missing indicator",
+        "delta": 0.009374438070832491,
+        "ci95": [
+          0.006673549960854485,
+          0.012329235942759536
+        ]
+      },
+      "M1 - M0": {
+        "role": "adding age and sex, with missing indicators",
+        "delta": 0.0009155310021429219,
+        "ci95": [
+          0.00023364719756213405,
+          0.0016428767076324124
+        ]
+      },
+      "M1' - M0": {
+        "role": "adding age and sex, without missing indicators",
+        "delta": 0.0009818921609761055,
+        "ci95": [
+          0.00029984478894270474,
+          0.0017030529407384605
+        ]
+      }
+    },
+    "images_by_diabetes_status": {
+      "yes": {
+        "n": 2205,
+        "n_pos": 493
+      },
+      "no": {
+        "n": 11625,
+        "n_pos": 295
+      }
+    },
+    "images_by_age": {
+      "recorded": {
+        "n": 9220,
+        "n_pos": 532
+      },
+      "missing": {
+        "n": 4610,
+        "n_pos": 256
+      }
+    }
+  },
+  "K3c": {
+    "run": false,
+    "reason": "their rule for editing the diabetes field has not been confirmed from the paper or its repository"
+  }
+}
