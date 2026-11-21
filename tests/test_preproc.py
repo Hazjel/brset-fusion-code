@@ -92,6 +92,49 @@ def test_variants_share_the_dinov2_b_weights_and_have_their_own_cache_folder(tmp
     assert cfg["stage4"]["backbone"] == "dinov2_b" and cfg["fm"]["backbones"] == STAGE3  # defaults untouched
 
 
+@pytest.mark.parametrize("name", ["dinov2_b", "dinov2_b_squash", "dinov2_b_pad"])
+def test_stage4_names_the_command_that_fills_a_missing_cache(name, tmp_path):
+    (tmp_path / "c.yaml").write_text(yaml.safe_dump({"paths": {"image_dir": str(tmp_path / "img"),
+                                                               "embed_cache": str(tmp_path / "cache")},
+                                                     "train": {"device": "cpu"}}))
+    cfg = load_config(tmp_path / "c.yaml", preset=Path(__file__).resolve().parents[1] / "configs" / "fm_diabetes_full.yaml")
+    with pytest.raises(SystemExit, match=rf"1 of 1 development images have no cached `{name}` embedding") as e:
+        stage4.require_cache(name, ["img00001"], cfg)
+    variant = name != "dinov2_b"  # stage 3 (probe --stage embed) extracts dinov2_b only; preproc extracts the variants
+    assert ("python -m brset_fusion.preproc" in str(e.value)) == variant
+    assert ("python -m brset_fusion.probe ... --stage embed" in str(e.value)) == (not variant)
+
+
+@pytest.mark.parametrize("reused,extracted,hidden", [(3, 9, True), (9, 404, True), (404, 9, True), (1, 412, True),
+                                                     (0, 413, False), (413, 0, False), (10, 403, False), (0, 5, False)])
+def test_cache_counts_hide_a_small_cell_and_its_complement(reused, extracted, hidden):
+    b = {"dim": 768, "n_reused": reused, "n_extracted": extracted, "extract_seconds": 1.5}
+    shown = ("suppressed", "suppressed") if hidden else (reused, extracted)  # both or neither: they add up to a total
+    assert preproc.cache_counts(b, 10) == {**b, "n_reused": shown[0], "n_extracted": shown[1]}
+    assert b["n_reused"] == reused  # the entry probe.header made is not changed in place
+
+
+def test_partial_cache_counts_under_min_cell_do_not_reach_the_reports(tmp_path, mock):
+    args, _ = synth_run(tmp_path, suffix="pc", subset_patients=None, paths={"embed_cache": str(tmp_path / "embed_cache")},
+                        fm={"export": True}, eval={"n_bootstrap": 40})
+    rep = tmp_path / "reports" / "diabetes_icdr2_pc"
+    cfg = load_config(args[1], preset=args[3])
+    ids = list(probe._with_split(cfg, probe.DEV)["image_id"])
+    n = len(ids)
+    embed.extract("dinov2_b_squash", ids[:3], cfg)  # squash: 3 reused, the rest extracted by the run
+    embed.extract("dinov2_b_pad", ids[9:], cfg)     # pad: 9 left to extract
+    embed.extract("dinov2_b", ids[:10], cfg)        # crop: 10 reused, exactly eval.min_cell, so shown
+    preproc.main(args)
+    b = json.loads((rep / "preproc_cv.json").read_text())["header"]["backbones"]
+    counts = {v: (b[name]["n_reused"], b[name]["n_extracted"]) for v, name in VARIANTS.items()}
+    assert counts == {"crop": (10, n - 10), "squash": ("suppressed",) * 2, "pad": ("suppressed",) * 2}
+    assert b["dinov2_b_pad"]["dim"] == 768 and b["dinov2_b_pad"]["extract_seconds"] >= 0  # the rest of the entry stays
+    rows = {line.split(" | ")[0]: line for line in (rep / "preproc_cv.md").read_text(encoding="utf-8").splitlines()
+            if " | dinov2_b" in line}
+    assert f"| dinov2_b | 10 | {n - 10} |" in rows["| crop"]
+    assert all(f"| {VARIANTS[v]} | suppressed | suppressed |" in rows[f"| {v}"] for v in ("squash", "pad"))
+
+
 def cv_result(crop, squash, pad, ci_squash, ci_pad) -> dict:
     """What probe.cv returns for the three backbone entries, with made-up AUROCs and CIs against crop."""
     m = lambda a: {"auroc_folds": [a], "auroc_mean": a, "auroc_sd": 0.01, "auprc_mean": 0.8, "auprc_sd": 0.02}  # noqa: E731
@@ -206,6 +249,7 @@ def test_preproc_end_to_end_same_folds_as_stage3_no_test_patient_aggregates_only
     assert {k: crop[k] for k in fm_cv["models"]["dinov2_b"]} == fm_cv["models"]["dinov2_b"]  # every fold AUROC, AUPRC
     assert h["stage3_auroc_mean"] == crop["auroc_mean"] and h["crop_reproduces_stage3"] is True
     assert h["backbones"]["dinov2_b"]["n_extracted"] == 0 and h["backbones"]["dinov2_b"]["n_reused"] == len(dev_ids)
+    assert all(c == 0 or c >= 20 for b in h["backbones"].values() for c in (b["n_reused"], b["n_extracted"]))
     assert all(h["backbones"][VARIANTS[v]]["n_extracted"] == len(dev_ids) for v in ("squash", "pad"))
     assert all(len(v["auroc_folds"]) == 3 and 0.5 < v["auroc_mean"] <= 1 for v in res["variants"].values())
     assert set(res["deltas"]) == {"squash - pad", "squash - crop", "pad - crop"}
@@ -242,4 +286,12 @@ def test_preproc_end_to_end_same_folds_as_stage3_no_test_patient_aggregates_only
     assert r4["header"]["backbone"] == "dinov2_b_squash" and r4["header"]["embeddings"]["n_extracted"] == 0
     assert r4["K1"]["variants"]["S3"]["auroc_folds"] == res["variants"]["squash"]["auroc_folds"]
     assert json.loads((rep / "stage4_selection.json").read_text())["backbone"] == "dinov2_b_squash"
+    # the report says where the variant comes from: the supervisor's DINOv2-B, then the preprocessing check
+    note = r4["header"]["backbone_note"]
+    assert json.loads((rep / "stage4_selection.json").read_text())["backbone_note"] == note
+    assert "Backbone: `dinov2_b_squash`" in note and "DINOv2-B is a supervisor decision (Pak Rifki, 2026-11-21)" in note
+    assert "`squash` input" in note and "preprocessing check, whose rule was fixed in advance" in note
+    assert f"`preproc_selection.json` (primary analysis) selected `{sel['backbone']}`" in note
+    assert f"The stage-3 selection rule chose `{fm_sel['selected']}`" in note
+    assert ("did not select `dinov2_b_squash`" in note) == (sel["backbone"] != "dinov2_b_squash")
     assert all((rep / f).read_bytes() == b for f, b in stage3.items())

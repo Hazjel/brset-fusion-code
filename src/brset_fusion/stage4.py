@@ -376,19 +376,27 @@ def cv(df, E, Q, eye, cfg) -> dict:
     return res
 
 
+def _variant(name):
+    """'squash' / 'pad' for the DINOv2-B preprocessing variants (embed.BACKBONES, preproc.py), otherwise None."""
+    return name.removeprefix("dinov2_b_") if name.startswith("dinov2_b_") else None
+
+
 def require_cache(name, image_ids, cfg):
-    """Stage 4 runs on the embeddings stage 3 cached and extracts none: stops unless every image has a file in the
-    cache folder of the current settings (backbone, image size, fp16/fp32, preprocessing version, image source).
-    File names only; no backbone, image or embedding is read here."""
+    """Stage 4 runs on the embeddings stage 3 cached (preproc, for a preprocessing variant) and extracts none: stops
+    unless every image has a file in the cache folder of the current settings (backbone, image size, fp16/fp32,
+    preprocessing version, image source). File names only; no backbone, image or embedding is read here."""
     ids = [str(i) for i in image_ids]
     check_ids(ids)
     d = embed_dir(cfg, name)
     missing = sum(not (d / f"{i}.npy").is_file() for i in ids)
     if missing:
+        first = ("run the preprocessing check, which extracts this variant, with this --config/--preset first (python "
+                 "-m brset_fusion.preproc ...)" if _variant(name) else
+                 "finish the stage-3 embedding run with this --config/--preset first (python -m brset_fusion.probe ... "
+                 "--stage embed)")
         raise SystemExit(f"{missing} of {len(ids)} development images have no cached `{name}` embedding in {d} (the "
                          "folder name carries the image size, fp16/fp32, preprocessing version and image source). "
-                         "Stage 4 does not extract embeddings: finish the stage-3 embedding run with this --config/"
-                         "--preset first (python -m brset_fusion.probe ... --stage embed).")
+                         f"Stage 4 does not extract embeddings: {first}.")
 
 
 def selection_inputs(cfg) -> dict:
@@ -485,9 +493,22 @@ def write(res, df, Q, eye, meta, cfg, checks, seconds):
     out, e, name = probe._out(cfg), cfg["eval"], cfg["stage4"]["backbone"]
     f = out / "fm_selection.json"
     stage3, held_out = json.loads(f.read_text())["selected"] if f.exists() else None, (out / "fm_holdout.json").exists()
+    s3 = (f"The stage-3 selection rule chose `{stage3}`." if stage3 else
+          "No stage-3 selection (`fm_selection.json`) is in this folder.")
     note = (f"Backbone: `{name}` (stage4.backbone), a supervisor decision (Pak Rifki, 2026-11-21) made before the test "
-            "split was used. " + (f"The stage-3 selection rule chose `{stage3}`." if stage3 else
-                                  "No stage-3 selection (`fm_selection.json`) is in this folder."))
+            "split was used. " + s3)
+    if _variant(name):  # DINOv2-B with another input than the centre crop: say where that choice comes from
+        f = out / "preproc_selection.json"
+        pre = json.loads(f.read_text()) if f.exists() else None
+        note = (f"Backbone: `{name}` (stage4.backbone). DINOv2-B is a supervisor decision (Pak Rifki, 2026-11-21) made "
+                f"before the test split was used. Its `{_variant(name)}` input (the whole photo instead of the centre "
+                "crop) is the variant chosen by the preprocessing check, whose rule was fixed in advance and is "
+                "decided on the whole diabetes cohort (`preproc_selection.json`). "
+                + (f"This folder's `preproc_selection.json` ({pre['role']} analysis) selected `{pre['backbone']}`. " if pre
+                   else "No `preproc_selection.json` is in this folder. ") + s3)
+        if pre and pre["role"] == "primary" and pre["backbone"] != name:
+            note += f" NOTE: the primary preprocessing check in this folder did not select `{name}`."
+            print(f"WARNING: {f} (primary analysis) selected `{pre['backbone']}`, not `{name}`; the reports say so")
     if held_out:
         note += " NOTE: a stage-3 holdout report (`fm_holdout.json`) exists in this folder, so the test split has been read."
         print(f"WARNING: {out / 'fm_holdout.json'} exists: the test split was read before this stage-4 selection; "

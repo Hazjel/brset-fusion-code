@@ -46,6 +46,14 @@ def summarise(raw: dict, cfg) -> dict:
             "selected": selected, "reason": reason, "role": "primary" if primary else "supporting"}
 
 
+def cache_counts(b: dict, min_cell) -> dict:
+    """One backbone's header entry with n_reused and n_extracted both hidden when either is a small cell: they add
+    up to the published image total, so one would give the other away. An empty cell (0: nothing, or everything, was
+    in the cache) is shown; it is the usual case and says nothing about a small group of images."""
+    small = 0 < min(b["n_reused"], b["n_extracted"]) < min_cell
+    return {**b, **(dict.fromkeys(("n_reused", "n_extracted"), "suppressed") if small else {})}
+
+
 def _d(p) -> str:
     return f"{p['delta']:+.4f} [{p['ci95'][0]:+.4f}, {p['ci95'][1]:+.4f}]"
 
@@ -102,8 +110,10 @@ def write(res, df, emb, cfg, checks):
     held_out = (out / "fm_holdout.json").exists()
     if same is False:
         print(f"WARNING: the crop row does not reproduce the DINOv2-B row of {f}; the report says so")
-    res = {"header": {**probe.header(df, emb, cfg, checks), "stage3_auroc_mean": stage3,
-                      "crop_reproduces_stage3": same, "fm_holdout_report_existed": held_out}, **res}
+    h = probe.header(df, emb, cfg, checks)
+    h["backbones"] = {n: cache_counts(b, cfg["eval"]["min_cell"]) for n, b in h["backbones"].items()}
+    res = {"header": {**h, "stage3_auroc_mean": stage3, "crop_reproduces_stage3": same,
+                      "fm_holdout_report_existed": held_out}, **res}
     sel = {"selected": res["selected"], "backbone": VARIANTS[res["selected"]], "reason": res["reason"],
            "role": res["role"], "decision_rule": DECISION_RULE, "config_hash": probe.config_hash(cfg),
            "config": probe.selection_inputs(cfg), "split_sha256": probe._split_hash(cfg),

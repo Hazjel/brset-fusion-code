@@ -456,6 +456,9 @@ def test_stage4_end_to_end_reads_no_test_patient_and_reports_aggregates_only(tmp
     h = res["header"]
     assert list(h["counts"]) == list(probe.DEV) and h["checks"]["splits_checked"] == list(probe.DEV)
     assert h["backbone"] == "dinov2_b" and "supervisor decision" in h["backbone_note"] and h["stage4"] == cfg["stage4"]
+    assert h["backbone_note"].startswith("Backbone: `dinov2_b` (stage4.backbone), a supervisor decision (Pak Rifki, "
+                                         "2026-11-21) made before the test split was used. ")
+    assert "preproc" not in h["backbone_note"]  # the note of the preprocessing variants is not used for dinov2_b
     assert h["embeddings"]["n_extracted"] == 0 and h["embeddings"]["n_reused"] == len(dev_ids)
     counts = list(_counts_in(res))
     assert len(counts) >= 20 and all(c == "suppressed" or (isinstance(c, int) and c >= 10) for c in counts)
