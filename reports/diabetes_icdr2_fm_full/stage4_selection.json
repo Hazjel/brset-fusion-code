@@ -1,0 +1,93 @@
+{
+  "final_models": [
+    {
+      "contribution": "K1",
+      "variant": "Q0",
+      "unit": "image",
+      "reason": "Q1 has the highest mean CV AUROC; the 95% CI of its \u0394AUROC against Q0 [-0.0004, +0.0005] does not lie above 0, so Q0 stays"
+    },
+    {
+      "contribution": "K2",
+      "variant": "F1",
+      "unit": "patient",
+      "reason": "F1 has the highest mean CV AUROC; the 95% CI of its \u0394AUROC against F0 [+0.0012, +0.0078] lies above 0"
+    }
+  ],
+  "decision_rule": "Fixed before any result, for K1 (baseline Q0, candidates Q1-Q3) and K2 (baseline F0, candidates F1-F2) separately: the variant with the highest mean CV AUROC enters the final model list only if the 95% CI of its \u0394AUROC against the baseline (paired patient bootstrap) lies above 0; otherwise the baseline enters. F3 and QF are reported and take no part in the rule.",
+  "backbone": "dinov2_b",
+  "backbone_note": "Backbone: `dinov2_b` (stage4.backbone), a supervisor decision (Pak Rifki, 2026-11-21) made before the test split was used. The stage-3 selection rule chose `retfound_green`.",
+  "config_hash": "e09243c377b9f0db3beff3dc183d9401c698536688415b91588665d3d3ca3f1d",
+  "config": {
+    "cohort": "diabetes",
+    "target_threshold": 2,
+    "subset_patients": null,
+    "split": {
+      "seed": 42,
+      "fractions": [
+        0.7,
+        0.15,
+        0.15
+      ],
+      "val_b_fraction": 0.5
+    },
+    "fm": {
+      "backbones": [
+        "dinov2_s",
+        "retfound_green",
+        "dinov2_b"
+      ],
+      "image_size": 392,
+      "Cs": [
+        0.001,
+        0.01,
+        0.1,
+        1.0
+      ],
+      "inner_folds": 3,
+      "n_folds": 5
+    },
+    "eval": {
+      "n_bootstrap": 2000,
+      "bootstrap_seed": 0
+    },
+    "preproc_version": 1,
+    "stage4": {
+      "backbone": "dinov2_b",
+      "Cs": [
+        0.0001,
+        0.001,
+        0.01,
+        0.1,
+        1.0,
+        10.0
+      ],
+      "class_weight": [
+        null,
+        "balanced"
+      ],
+      "quality_weights": [
+        1.0,
+        0.5,
+        0.25
+      ],
+      "f3": {
+        "n_seeds": 3,
+        "attn_dim": 64,
+        "epochs": 30,
+        "lr": 0.001,
+        "weight_decay": 0.1,
+        "batch_size": 32
+      }
+    }
+  },
+  "split_sha256": "f4104f8e46edc3281bc035b510f327e89858e232e6535d5fa4132771921e3c4d",
+  "dev_inputs": {
+    "rows_sha256": "f69c49192230146676fbbfb53743832ceac907fb7588a64f1350f917e1f6f2cc",
+    "image_source_sha256": "947c248b6abfb06137936763374a2b01c738f3fc812a8b347a4c8f0865ff6d16",
+    "precision": "fp16",
+    "quality_eye_sha256": "7f11b571de55accfa17e8c3dbf06fe360c0974b360f7559a20e0467a67329184"
+  },
+  "git_commit": "2c5e037bb7e87a18e810b15d723be98597388ae7",
+  "created_utc": "2026-11-21T06:13:02+00:00",
+  "fm_holdout_report_existed": false
+}

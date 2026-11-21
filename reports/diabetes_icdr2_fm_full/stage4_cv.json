@@ -1,0 +1,554 @@
+{
+  "header": {
+    "cohort": "diabetes",
+    "target": "DR_ICDR >= 2",
+    "backbone": "dinov2_b",
+    "stage3_selected": "retfound_green",
+    "backbone_note": "Backbone: `dinov2_b` (stage4.backbone), a supervisor decision (Pak Rifki, 2026-11-21) made before the test split was used. The stage-3 selection rule chose `retfound_green`.",
+    "subset_patients": null,
+    "n_bootstrap": 2000,
+    "min_cell": 10,
+    "inner_folds": 3,
+    "stage3_Cs": [
+      0.001,
+      0.01,
+      0.1,
+      1.0
+    ],
+    "stage4": {
+      "backbone": "dinov2_b",
+      "Cs": [
+        0.0001,
+        0.001,
+        0.01,
+        0.1,
+        1.0,
+        10.0
+      ],
+      "class_weight": [
+        null,
+        "balanced"
+      ],
+      "quality_weights": [
+        1.0,
+        0.5,
+        0.25
+      ],
+      "f3": {
+        "n_seeds": 3,
+        "attn_dim": 64,
+        "epochs": 30,
+        "lr": 0.001,
+        "weight_decay": 0.1,
+        "batch_size": 32
+      }
+    },
+    "counts": {
+      "train": {
+        "images": 1795,
+        "patients": 942,
+        "positives": 400
+      },
+      "val_a": {
+        "images": 198,
+        "patients": 101,
+        "positives": 50
+      },
+      "val_b": {
+        "images": 196,
+        "patients": 101,
+        "positives": 41
+      }
+    },
+    "patients": {
+      "n": 1144,
+      "positives": 297,
+      "images_per_patient": {
+        "1": 100,
+        ">=2": 1044,
+        "2": "suppressed",
+        ">2": "suppressed",
+        "both_eyes": "suppressed"
+      }
+    },
+    "quality": {
+      "focus_inadequate": 76,
+      "illumination_inadequate": "suppressed",
+      "image_field_inadequate": 93,
+      "artifacts_inadequate": "suppressed",
+      "focus_zero": "suppressed",
+      "any of the four labels inadequate": 172
+    },
+    "embeddings": {
+      "dim": 768,
+      "image_size": 392,
+      "device": "cuda",
+      "fp16": true,
+      "n_reused": 2189,
+      "n_extracted": 0
+    },
+    "seconds": 88,
+    "checks": {
+      "patients_disjoint_across_splits": true,
+      "both_classes_in_every_split": true,
+      "splits_checked": [
+        "train",
+        "val_a",
+        "val_b"
+      ],
+      "prevalence_warnings": []
+    }
+  },
+  "n_folds": 5,
+  "decision_rule": "Fixed before any result, for K1 (baseline Q0, candidates Q1-Q3) and K2 (baseline F0, candidates F1-F2) separately: the variant with the highest mean CV AUROC enters the final model list only if the 95% CI of its \u0394AUROC against the baseline (paired patient bootstrap) lies above 0; otherwise the baseline enters. F3 and QF are reported and take no part in the rule.",
+  "QF": {
+    "k1": "Q1",
+    "k2": "F1",
+    "exploratory": true,
+    "description": "mean of the patient's Q1 image probabilities",
+    "auroc_folds": [
+      0.9581787182830208,
+      0.9791625124626122,
+      0.9421104536489152,
+      0.945956607495069,
+      0.9719840478564307
+    ],
+    "auroc_mean": 0.9594784679492095,
+    "auroc_sd": 0.01604703334960036,
+    "auprc_mean": 0.9176225894204697,
+    "auprc_sd": 0.03483851662449828,
+    "sens_at_spec90_mean": 0.8790395480225989,
+    "sens_at_spec90_sd": 0.05423743526345392,
+    "chosen": [],
+    "delta_vs_F0": {
+      "delta": 0.004622522963653441,
+      "ci95": [
+        0.001524899541896231,
+        0.008277957326612025
+      ],
+      "n_skipped": 0,
+      "flagged": false
+    }
+  },
+  "K1": {
+    "unit": "image",
+    "baseline": "Q0",
+    "deltas": {
+      "Q1 - Q0": {
+        "delta": 5.411783020170535e-05,
+        "ci95": [
+          -0.0004368343337210168,
+          0.0005270246322221443
+        ],
+        "n_skipped": 0,
+        "flagged": false
+      },
+      "Q2 - Q0": {
+        "delta": -4.801920768306989e-05,
+        "ci95": [
+          -0.00029900744279708844,
+          0.00019407647004641437
+        ],
+        "n_skipped": 0,
+        "flagged": false
+      },
+      "Q3 - Q0": {
+        "delta": -0.0003669663091839137,
+        "ci95": [
+          -0.0017313670520514141,
+          0.0009397060863196732
+        ],
+        "n_skipped": 0,
+        "flagged": false
+      },
+      "Q0 - S3": {
+        "delta": 5.393540271207975e-05,
+        "ci95": [
+          -9.188725588010759e-06,
+          0.00013622468939654045
+        ],
+        "n_skipped": 0,
+        "flagged": false
+      }
+    },
+    "variants": {
+      "S3": {
+        "description": "embedding only with the stage-3 procedure (fm.Cs, no class weights, scaler fitted before the inner folds); reference, must reproduce fm_cv.json",
+        "auroc_folds": [
+          0.9600240096038415,
+          0.9703208717115165,
+          0.9462173355978666,
+          0.9443877551020409,
+          0.971608643457383
+        ],
+        "auroc_mean": 0.9585117230945297,
+        "auroc_sd": 0.01288323290469247,
+        "auprc_mean": 0.8950601794044045,
+        "auprc_sd": 0.0366310328473568,
+        "sens_at_spec90_mean": 0.8920634920634921,
+        "sens_at_spec90_sd": 0.022309975285712214
+      },
+      "Q0": {
+        "description": "embedding only, tuned with the stage-4 procedure (baseline of K1)",
+        "auroc_folds": [
+          0.9600240096038415,
+          0.9703208717115165,
+          0.9462769285778135,
+          0.9444777911164466,
+          0.9717286914765907
+        ],
+        "auroc_mean": 0.9585656584972417,
+        "auroc_sd": 0.012874957798475792,
+        "auprc_mean": 0.8952335348264802,
+        "auprc_sd": 0.03656175632749932,
+        "sens_at_spec90_mean": 0.8920634920634921,
+        "sens_at_spec90_sd": 0.022309975285712214,
+        "chosen": [
+          {
+            "C": 0.01,
+            "class_weight": null
+          },
+          {
+            "C": 0.01,
+            "class_weight": null
+          },
+          {
+            "C": 0.01,
+            "class_weight": null
+          },
+          {
+            "C": 0.01,
+            "class_weight": null
+          },
+          {
+            "C": 0.01,
+            "class_weight": null
+          }
+        ]
+      },
+      "Q1": {
+        "description": "embedding + 5 quality flags as features",
+        "auroc_folds": [
+          0.9603241296518608,
+          0.970411173318885,
+          0.9462471320878401,
+          0.9442677070828331,
+          0.9718487394957983
+        ],
+        "auroc_mean": 0.9586197763274434,
+        "auroc_sd": 0.013000111026985499,
+        "auprc_mean": 0.8948284015826126,
+        "auprc_sd": 0.03745556428288406,
+        "sens_at_spec90_mean": 0.89004329004329,
+        "sens_at_spec90_sd": 0.023112213819275598,
+        "chosen": [
+          {
+            "C": 0.01,
+            "class_weight": null
+          },
+          {
+            "C": 0.01,
+            "class_weight": null
+          },
+          {
+            "C": 0.01,
+            "class_weight": null
+          },
+          {
+            "C": 0.01,
+            "class_weight": null
+          },
+          {
+            "C": 0.01,
+            "class_weight": null
+          }
+        ]
+      },
+      "Q2": {
+        "description": "embedding only; images with an inadequate quality label get a smaller sample weight in training",
+        "auroc_folds": [
+          0.9597839135654261,
+          0.9703208717115165,
+          0.9462769285778135,
+          0.9444777911164466,
+          0.9717286914765907
+        ],
+        "auroc_mean": 0.9585176392895587,
+        "auroc_sd": 0.012868605028223087,
+        "auprc_mean": 0.8951190416310174,
+        "auprc_sd": 0.03648429523853115,
+        "sens_at_spec90_mean": 0.8879818594104307,
+        "sens_at_spec90_sd": 0.024999935726286563,
+        "chosen": [
+          {
+            "C": 0.01,
+            "class_weight": null,
+            "quality_weight": 0.5
+          },
+          {
+            "C": 0.01,
+            "class_weight": null,
+            "quality_weight": 1.0
+          },
+          {
+            "C": 0.01,
+            "class_weight": null,
+            "quality_weight": 1.0
+          },
+          {
+            "C": 0.01,
+            "class_weight": null,
+            "quality_weight": 1.0
+          },
+          {
+            "C": 0.01,
+            "class_weight": null,
+            "quality_weight": 1.0
+          }
+        ]
+      },
+      "Q3": {
+        "description": "embedding only; trained on the images whose four quality labels are adequate",
+        "auroc_folds": [
+          0.958703481392557,
+          0.9691469508157246,
+          0.946366318047734,
+          0.9441476590636254,
+          0.9726290516206483
+        ],
+        "auroc_mean": 0.9581986921880578,
+        "auroc_sd": 0.012901463697324344,
+        "auprc_mean": 0.8917915884993313,
+        "auprc_sd": 0.03819750999613583,
+        "sens_at_spec90_mean": 0.8839208410636982,
+        "sens_at_spec90_sd": 0.025544007887423247,
+        "chosen": [
+          {
+            "C": 0.01,
+            "class_weight": null
+          },
+          {
+            "C": 0.01,
+            "class_weight": null
+          },
+          {
+            "C": 0.01,
+            "class_weight": null
+          },
+          {
+            "C": 0.01,
+            "class_weight": null
+          },
+          {
+            "C": 0.01,
+            "class_weight": null
+          }
+        ]
+      }
+    },
+    "subgroups": {
+      "adequate": {
+        "n": 2017,
+        "n_pos": 467,
+        "folds_used": 5,
+        "auroc": {
+          "S3": 0.9595802241075277,
+          "Q0": 0.959608528558309,
+          "Q1": 0.9595209467545427,
+          "Q2": 0.9595621202313289,
+          "Q3": 0.9595030605945413
+        }
+      },
+      "inadequate": {
+        "n": 172,
+        "n_pos": 24,
+        "folds_used": 5,
+        "auroc": {
+          "S3": 0.9499122983870969,
+          "Q0": 0.9499122983870969,
+          "Q1": 0.9512456317204301,
+          "Q2": 0.9499122983870969,
+          "Q3": 0.9475685483870968
+        }
+      }
+    },
+    "selected": "Q0",
+    "reason": "Q1 has the highest mean CV AUROC; the 95% CI of its \u0394AUROC against Q0 [-0.0004, +0.0005] does not lie above 0, so Q0 stays"
+  },
+  "K2": {
+    "unit": "patient",
+    "baseline": "F0",
+    "deltas": {
+      "F1 - F0": {
+        "delta": 0.004265546555599497,
+        "ci95": [
+          0.0012034022472702161,
+          0.007816992517961545
+        ],
+        "n_skipped": 0,
+        "flagged": false
+      },
+      "F2 - F0": {
+        "delta": -0.01845731051421673,
+        "ci95": [
+          -0.02789520150283183,
+          -0.009043660325292588
+        ],
+        "n_skipped": 0,
+        "flagged": false
+      },
+      "F3 - F0": {
+        "delta": -0.0040052950943356555,
+        "ci95": [
+          -0.012175105431918867,
+          0.003865586283333944
+        ],
+        "n_skipped": 0,
+        "flagged": false
+      }
+    },
+    "variants": {
+      "F0": {
+        "description": "max of the patient's Q0 image probabilities (baseline of K2)",
+        "auroc_folds": [
+          0.9566743556313309,
+          0.9777666999002991,
+          0.9363905325443787,
+          0.940138067061144,
+          0.9633100697906282
+        ],
+        "auroc_mean": 0.9548559449855561,
+        "auroc_sd": 0.017009327745978887,
+        "auprc_mean": 0.9043340625211667,
+        "auprc_sd": 0.0417550772301768,
+        "sens_at_spec90_mean": 0.8722033898305085,
+        "sens_at_spec90_sd": 0.04509946943923759
+      },
+      "F1": {
+        "description": "mean of the patient's Q0 image probabilities",
+        "auroc_folds": [
+          0.9581787182830208,
+          0.978863409770688,
+          0.9423076923076923,
+          0.9448717948717948,
+          0.9713858424725823
+        ],
+        "auroc_mean": 0.9591214915411557,
+        "auroc_sd": 0.01602189252553351,
+        "auprc_mean": 0.9173367779172439,
+        "auprc_sd": 0.034397153409220435,
+        "sens_at_spec90_mean": 0.8823728813559322,
+        "sens_at_spec90_sd": 0.05507301048398418
+      },
+      "F2": {
+        "description": "logistic regression on [right-eye mean embedding, left-eye mean embedding, missing-eye indicators]",
+        "auroc_folds": [
+          0.9352121151338882,
+          0.9691924227318046,
+          0.9312623274161735,
+          0.9031558185404339,
+          0.9431704885343968
+        ],
+        "auroc_mean": 0.9363986344713394,
+        "auroc_sd": 0.0237390229645342,
+        "auprc_mean": 0.8834073566188658,
+        "auprc_sd": 0.04299995801879449,
+        "sens_at_spec90_mean": 0.8353107344632769,
+        "sens_at_spec90_sd": 0.06479218615517038,
+        "chosen": [
+          {
+            "C": 0.01,
+            "class_weight": null
+          },
+          {
+            "C": 0.01,
+            "class_weight": null
+          },
+          {
+            "C": 0.01,
+            "class_weight": null
+          },
+          {
+            "C": 0.01,
+            "class_weight": null
+          },
+          {
+            "C": 0.01,
+            "class_weight": null
+          }
+        ]
+      },
+      "F3": {
+        "description": "attention pooling over the patient's image embeddings (secondary; fixed hyperparameters, several seeds)",
+        "n_seeds": 3,
+        "per_seed": [
+          {
+            "auroc_folds": [
+              0.9606859893691706,
+              0.9679960119641077,
+              0.9474358974358974,
+              0.9244575936883629,
+              0.961714855433699
+            ],
+            "auroc_mean": 0.9524580695782474,
+            "auroc_sd": 0.017349807384617177,
+            "auprc_mean": 0.9042623025821765,
+            "auprc_sd": 0.03387882152155974,
+            "sens_at_spec90_mean": 0.8621468926553671,
+            "sens_at_spec90_sd": 0.057835835610367606
+          },
+          {
+            "auroc_folds": [
+              0.9593822084043727,
+              0.9701894317048854,
+              0.9447731755424064,
+              0.9231755424063116,
+              0.9622133599202393
+            ],
+            "auroc_mean": 0.951946743595643,
+            "auroc_sd": 0.018525167432582212,
+            "auprc_mean": 0.9043501368776626,
+            "auprc_sd": 0.03315241119637408,
+            "sens_at_spec90_mean": 0.8519774011299436,
+            "sens_at_spec90_sd": 0.045980596601317404
+          },
+          {
+            "auroc_folds": [
+              0.9570755190051148,
+              0.9681954137587239,
+              0.9453648915187377,
+              0.9172583826429981,
+              0.9528414755732801
+            ],
+            "auroc_mean": 0.9481471364997709,
+            "auroc_sd": 0.01914120069711824,
+            "auprc_mean": 0.8998468189665927,
+            "auprc_sd": 0.03538114609329779,
+            "sens_at_spec90_mean": 0.8587005649717515,
+            "sens_at_spec90_sd": 0.03801319550280216
+          }
+        ],
+        "auroc_mean": 0.9508506498912205,
+        "auprc_mean": 0.9028197528088105,
+        "sens_at_spec90_mean": 0.8576082862523541,
+        "auroc_sd_seeds": 0.002355228663725004
+      }
+    },
+    "selected": "F1",
+    "reason": "F1 has the highest mean CV AUROC; the 95% CI of its \u0394AUROC against F0 [+0.0012, +0.0078] lies above 0"
+  },
+  "final_models": [
+    {
+      "contribution": "K1",
+      "variant": "Q0",
+      "unit": "image",
+      "reason": "Q1 has the highest mean CV AUROC; the 95% CI of its \u0394AUROC against Q0 [-0.0004, +0.0005] does not lie above 0, so Q0 stays"
+    },
+    {
+      "contribution": "K2",
+      "variant": "F1",
+      "unit": "patient",
+      "reason": "F1 has the highest mean CV AUROC; the 95% CI of its \u0394AUROC against F0 [+0.0012, +0.0078] lies above 0"
+    }
+  ]
+}
