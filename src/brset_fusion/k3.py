@@ -47,7 +47,8 @@ SCHEMES = {"P": "folds of whole patients (StratifiedGroupKFold, the folds of sta
                 "both sides of a fit; inner folds per image as well"}
 # K3b, name: (embedding, metadata columns of the prepared frame, imputed values, missing indicators). diabetes_time and
 # insulin_use are left out of M1 on purpose: they are recorded for diabetic patients only, so their missing indicators
-# carry the diabetes status. The age-missing indicator may do the same; M1' / M2' drop it and A shows it alone.
+# carry the diabetes status. The age-missing indicator may do the same; M1' / M2' drop every missing indicator (age
+# and sex alike, so they are not an ablation of the age indicator alone) and A shows the age one alone.
 VARIANTS = {"M0": (True, (), True, True),
             "M1": (True, ("age", "female"), True, True), "M2": (True, ("age", "female", "diabetes"), True, True),
             "M1'": (True, ("age", "female"), True, False), "M2'": (True, ("age", "female", "diabetes"), True, False),
@@ -56,8 +57,8 @@ WHAT = {"M0": "embedding only (the stage-3 probe)",
         "M1": "embedding + age + sex, each with a missing indicator (no diabetes field; the age-missing indicator may "
               "still be related to the diabetes status)",
         "M2": "M1 + diabetes status",
-        "M1'": "embedding + age + sex, no missing indicator (sensitivity)",
-        "M2'": "M1' + diabetes status, no missing indicator (sensitivity)",
+        "M1'": "embedding + age + sex, no missing indicator for either (sensitivity)",
+        "M2'": "M1' + diabetes status, no missing indicator for any of the three (sensitivity)",
         "D": "diabetes status alone, no image",
         "A": "age-missing indicator alone, no image and no age value"}
 # difference -> its role in the report; the first is the primary one, the second its sensitivity analysis
@@ -67,10 +68,13 @@ DELTAS = {"M2 - M1": "primary: adding diabetes status, missing indicators in bot
           "M1' - M0": "adding age and sex, without missing indicators"}
 PRIMARY = ("M2 - M1 is the primary difference: the pair with missing indicators was fixed before any result, and it is "
            "the usual way to give incomplete metadata to a model. It is the effect of the explicit diabetes status on "
-           "top of everything M1 has, the age-missing indicator included. If a missing age is related to the diabetes "
-           "status or to where a patient was examined, M1 already holds part of that information and M2 - M1 is "
-           "smaller than against a baseline without it. M2' - M1' is the sensitivity analysis that removes this path: "
-           "the same images, folds and probe, no missing indicator in either model. Row A shows how much the "
+           "top of everything M1 has, the age-missing indicator included. When that indicator carries information about "
+           "the diabetes status (or about where a patient was examined), M1 already holds part of it and M2 - M1 can "
+           "be smaller than against a baseline without it; the direction and the size are for the two results to "
+           "show and are not assumed. M2' - M1' is the sensitivity analysis: the same images, folds and probe, with "
+           "all missing indicators dropped from both models (age and sex, and diabetes status in M2'), not the age "
+           "one only. It is therefore not an ablation of the age indicator alone, and a gap between the two "
+           "differences cannot be put down to that indicator if another one varies. Row A shows how much the "
            "age-missing indicator knows on its own. An imputed age can still mark a missing age for a model, so M1' "
            "is not guaranteed to be free of every proxy.")
 NOTE = ("This re-evaluates two evaluation choices on our own pipeline (frozen embeddings + logistic regression), "
@@ -87,8 +91,9 @@ LIMITATIONS = [
     "In the diabetes cohort the diabetes status is constant, so its effect there is zero by construction; K3b runs "
     "on all patients only.",
     "M1 and M2 carry a missing indicator for age; whatever that indicator encodes is part of the M1 baseline, so "
-    "M2 - M1 is conditional on it. M1' / M2' drop the indicator, but the relation between a missing age and the "
-    "diabetes status or the source of a patient in the real data is not known, and an imputed age may keep part of it.",
+    "M2 - M1 is conditional on it. M1' / M2' drop every missing indicator (age and sex, not age alone), but the "
+    "relation between a missing age and the diabetes status or the source of a patient in the real data is not known, "
+    "and an imputed age may keep part of it.",
     "The pooled AUROC puts the probabilities of the fold models on one scale; the mean over folds is given next to it.",
     f"K3c (InSight, Raghu et al. 2025) is not done: {K3C}.",
 ]
