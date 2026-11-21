@@ -105,6 +105,37 @@ def test_stage4_names_the_command_that_fills_a_missing_cache(name, tmp_path):
     assert ("python -m brset_fusion.probe ... --stage embed" in str(e.value)) == (not variant)
 
 
+@pytest.mark.parametrize("name", ["dinov2_b_squash", "dinov2_b_pad"])
+def test_stage4_note_quotes_the_preprocessing_selection_and_claims_nothing_itself(name, tmp_path, capsys):
+    how, s3 = name.removeprefix("dinov2_b_"), "The stage-3 selection rule chose `retfound_green`."
+    claim = f"selected `{name}`"  # may only appear as what preproc_selection.json says
+
+    def note(selection=None):
+        f = tmp_path / "preproc_selection.json"
+        f.unlink(missing_ok=True)
+        if selection:
+            f.write_text(json.dumps(selection))
+        capsys.readouterr()
+        text = stage4.variant_note(name, tmp_path, s3)
+        assert text.startswith(f"Backbone: `{name}` (stage4.backbone): DINOv2-B with the `{how}` input")  # neutral
+        assert "DINOv2-B is a supervisor decision (Pak Rifki, 2026-11-21)" in text and text.count(s3) == 1
+        assert "chosen" not in text and text.count("selected `") == bool(selection)  # no claim besides the file's
+        return text, capsys.readouterr().out
+
+    text, out = note()  # no file
+    assert "No `preproc_selection.json` is in this folder, so no preprocessing check backs this input here." in text
+    assert claim not in text and "NOTE" not in text and "WARNING" not in out
+    text, out = note({"role": "primary", "backbone": name})  # the primary check selected this variant
+    assert f"`preproc_selection.json` (primary analysis) {claim}." in text and "NOTE" not in text and "WARNING" not in out
+    text, out = note({"role": "primary", "backbone": "dinov2_b"})  # the primary check kept crop
+    assert "(primary analysis) selected `dinov2_b`." in text and claim not in text
+    assert text.endswith(f" NOTE: the primary preprocessing check in this folder did not select `{name}`.")
+    assert "WARNING" in out and "selected `dinov2_b`, not" in out
+    text, out = note({"role": "supporting", "backbone": "dinov2_b"})  # a supporting run decides nothing: quoted only
+    assert "(supporting analysis) selected `dinov2_b`." in text and claim not in text
+    assert "NOTE" not in text and "WARNING" not in out
+
+
 @pytest.mark.parametrize("reused,extracted,hidden", [(3, 9, True), (9, 404, True), (404, 9, True), (1, 412, True),
                                                      (0, 413, False), (413, 0, False), (10, 403, False), (0, 5, False)])
 def test_cache_counts_hide_a_small_cell_and_its_complement(reused, extracted, hidden):
@@ -286,12 +317,10 @@ def test_preproc_end_to_end_same_folds_as_stage3_no_test_patient_aggregates_only
     assert r4["header"]["backbone"] == "dinov2_b_squash" and r4["header"]["embeddings"]["n_extracted"] == 0
     assert r4["K1"]["variants"]["S3"]["auroc_folds"] == res["variants"]["squash"]["auroc_folds"]
     assert json.loads((rep / "stage4_selection.json").read_text())["backbone"] == "dinov2_b_squash"
-    # the report says where the variant comes from: the supervisor's DINOv2-B, then the preprocessing check
+    # the report carries variant_note: which input is used and what this folder's preprocessing check selected
     note = r4["header"]["backbone_note"]
     assert json.loads((rep / "stage4_selection.json").read_text())["backbone_note"] == note
-    assert "Backbone: `dinov2_b_squash`" in note and "DINOv2-B is a supervisor decision (Pak Rifki, 2026-11-21)" in note
-    assert "`squash` input" in note and "preprocessing check, whose rule was fixed in advance" in note
+    assert note == stage4.variant_note("dinov2_b_squash", rep, f"The stage-3 selection rule chose `{fm_sel['selected']}`.")
     assert f"`preproc_selection.json` (primary analysis) selected `{sel['backbone']}`" in note
-    assert f"The stage-3 selection rule chose `{fm_sel['selected']}`" in note
     assert ("did not select `dinov2_b_squash`" in note) == (sel["backbone"] != "dinov2_b_squash")
     assert all((rep / f).read_bytes() == b for f, b in stage3.items())

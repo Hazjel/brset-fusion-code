@@ -488,6 +488,25 @@ def results_md(res) -> str:
     return "\n".join(lines) + "\n"
 
 
+def variant_note(name, out, s3) -> str:
+    """backbone_note for a preprocessing variant of DINOv2-B. It says which input stage4.backbone uses and quotes what
+    the preprocessing check in this folder (preproc_selection.json) selected, or that there is none; it does not
+    claim on its own that the variant was selected. s3: the sentence about the stage-3 selection."""
+    f = out / "preproc_selection.json"
+    pre = json.loads(f.read_text()) if f.exists() else None
+    note = (f"Backbone: `{name}` (stage4.backbone): DINOv2-B with the `{_variant(name)}` input (the whole photo instead "
+            "of the centre crop). DINOv2-B is a supervisor decision (Pak Rifki, 2026-11-21) made before the test split "
+            "was used. The input is what the preprocessing check compares (crop vs squash vs pad; rule fixed in "
+            "advance, decided on the whole diabetes cohort). "
+            + (f"This folder's `preproc_selection.json` ({pre['role']} analysis) selected `{pre['backbone']}`. " if pre
+               else "No `preproc_selection.json` is in this folder, so no preprocessing check backs this input here. ")
+            + s3)
+    if pre and pre["role"] == "primary" and pre["backbone"] != name:
+        note += f" NOTE: the primary preprocessing check in this folder did not select `{name}`."
+        print(f"WARNING: {f} (primary analysis) selected `{pre['backbone']}`, not `{name}`; the reports say so")
+    return note
+
+
 def write(res, df, Q, eye, meta, cfg, checks, seconds):
     """stage4_cv.json / .md and stage4_selection.json: aggregates and hashes only, no id."""
     out, e, name = probe._out(cfg), cfg["eval"], cfg["stage4"]["backbone"]
@@ -497,18 +516,8 @@ def write(res, df, Q, eye, meta, cfg, checks, seconds):
           "No stage-3 selection (`fm_selection.json`) is in this folder.")
     note = (f"Backbone: `{name}` (stage4.backbone), a supervisor decision (Pak Rifki, 2026-11-21) made before the test "
             "split was used. " + s3)
-    if _variant(name):  # DINOv2-B with another input than the centre crop: say where that choice comes from
-        f = out / "preproc_selection.json"
-        pre = json.loads(f.read_text()) if f.exists() else None
-        note = (f"Backbone: `{name}` (stage4.backbone). DINOv2-B is a supervisor decision (Pak Rifki, 2026-11-21) made "
-                f"before the test split was used. Its `{_variant(name)}` input (the whole photo instead of the centre "
-                "crop) is the variant chosen by the preprocessing check, whose rule was fixed in advance and is "
-                "decided on the whole diabetes cohort (`preproc_selection.json`). "
-                + (f"This folder's `preproc_selection.json` ({pre['role']} analysis) selected `{pre['backbone']}`. " if pre
-                   else "No `preproc_selection.json` is in this folder. ") + s3)
-        if pre and pre["role"] == "primary" and pre["backbone"] != name:
-            note += f" NOTE: the primary preprocessing check in this folder did not select `{name}`."
-            print(f"WARNING: {f} (primary analysis) selected `{pre['backbone']}`, not `{name}`; the reports say so")
+    if _variant(name):
+        note = variant_note(name, out, s3)
     if held_out:
         note += " NOTE: a stage-3 holdout report (`fm_holdout.json`) exists in this folder, so the test split has been read."
         print(f"WARNING: {out / 'fm_holdout.json'} exists: the test split was read before this stage-4 selection; "
