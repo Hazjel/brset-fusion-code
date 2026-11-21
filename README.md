@@ -85,7 +85,7 @@ Python 3.12. Install the CUDA build of PyTorch first, then the rest:
 pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121
 pip install -r requirements.txt
 pip install -e .
-python -m pytest            # synthetic data, CPU, about 5 minutes
+python -m pytest            # synthetic data, CPU, about 8 minutes
 ```
 
 The ImageNet EfficientNet-B0 weights (20 MB) download once on the first real run. The tests don't download anything.
@@ -215,6 +215,30 @@ python -m brset_fusion.k3 --config config.local.yaml --preset configs/fm_all_ful
 
 Send back `reports/diabetes_icdr2_fm_full/` and `reports/all_icdr2_fm_full/` only.
 
+## Baseline CNN (EfficientNet-B0, 5-fold CV)
+
+Is an ordinary fine-tuned CNN better than a frozen foundation model? This compares EfficientNet-B0 (ImageNet weights, every layer trained, 512 px) with `Q0`, the frozen DINOv2-B embedding + the stage-3 logistic-regression probe, on the same development images, folds and target. Diabetes cohort only (the primary analysis); all patients would take about six times as long and is not planned. It is descriptive: no selection rule, and the final model list of stage 4 does not change. If the CNN comes out far ahead, that is discussed before the holdout.
+
+`python -m brset_fusion.run --stage train` is not used for this: it predicts the test split, and it is one split, not the CV of stages 3 and 4.
+
+Run it after stage 3 of the same preset (`runs/<run>/split.csv` and the DINOv2-B embedding cache must exist; with an incomplete cache it stops before anything is trained). No test-split row or image is read:
+
+```sh
+python -m brset_fusion.cnn_cv --config config.local.yaml --preset configs/fm_diabetes_full.yaml
+```
+
+- Data and folds: train + val_a + val_b only, loaded like the model-selection stage. The 5 folds are those of stage 3 (`StratifiedGroupKFold` by patient, seed 42, same rows and order).
+- CNN: `models.ImageModel` with the `train:` recipe of `configs/default.yaml` (512 px, batch 16, AdamW, class-weighted BCE, AMP, at most 20 epochs, patience 4), training seed `cnn_cv.seed: 0`. `train.lr` and `train.seeds` are not used.
+- Early stopping and tuning inside every fold: the fold's training patients are split again by patient (`cnn_cv.inner_val_frac: 0.15`, stratified, seed 42) into fit and inner-val rows. One network per learning rate of `cnn_cv.lrs: [1e-4, 3e-4]` is trained on the fit rows with early stopping on the inner-val AUROC. The learning rate with the best inner-val AUROC is kept, and only that network predicts the fold's test rows, once. The fold's test rows are used for nothing else.
+- `Q0`: `probe.fit_predict` on the cached `stage4.backbone` embeddings (DINOv2-B) and the same folds. It must equal the DINOv2-B row of `fm_cv.json` (0.959); the report says `reproduced` or `NOT reproduced`. This is row `S3` of `stage4_cv.md`; stage 4 uses the name `Q0` for the same model with its wider tuning grid (`Q0 - S3` in that report: +0.0001 in the diabetes cohort).
+- Reported: one out-of-fold probability per development image and model. AUROC and AUPRC pooled and as mean ± SD over folds; ΔAUROC CNN − Q0 on the same images with a 95% CI from the patient bootstrap (`evaluate.paired_bootstrap_delta`, 2,000 resamples). Per patient: `F1` (mean of the patient's image probabilities) for the CNN and for Q0, and their difference. Per fold: the chosen learning rate, the inner-val AUROC of each learning rate, epochs run, training time and peak GPU memory.
+- Resume: every finished fold is saved to `runs/<run>/cnn_cv/` (`fold<k>.json` with its out-of-fold probabilities, `fold<k>_lr<j>.pt` checkpoints; local only, never sent). If the run is interrupted (Ctrl+C, crash, sleep), run the same command again: finished folds are read back and only the missing ones are trained. A fold that was cut off starts again from its first learning rate. Saved folds made with another recipe (`train:` / `cnn_cv:`), image folder or development rows are refused; delete `runs/<run>/cnn_cv/` to start over.
+- Output, aggregates only, next to the other reports (which are read at most, never written): `reports/<run>/cnn_cv.json`, `cnn_cv.md`. Counts under 10 are written as `suppressed`.
+- Expected run time on the RTX 3060 (6 GB): roughly 30 to 75 minutes with `paths.cache_dir` set, up to about 2 hours without it. This is an estimate, not a measurement on BRSET. Measured on this GPU with synthetic 512 px images and the image counts of one fold (1,488 fit, 263 inner-val, batch 16, 4 workers): 56 s for the first epoch (loader start-up included), then about 16 s per epoch (15 s training, 1 s inner-val), peak GPU memory 3.7 GB. A network runs 5 to 20 epochs (patience 4), so the 10 networks (5 folds × 2 learning rates) take about 20 to 60 minutes at that rate. Real photos are larger files: without `paths.cache_dir` every epoch decodes and resizes the full-size photo, which can double the time; with it, the 512 px copies of the development images are written during the first epochs and read afterwards. One line is printed per epoch and per finished fold.
+- Memory: batch 16 at 512 px with AMP is expected to fit in 6 GB; the report gives the peak per fold. On a CUDA out-of-memory error set `train.batch_size: 8` in `config.local.yaml`, delete `runs/<run>/cnn_cv/` if a fold was already finished with batch 16, and run again. Close other programs that use the GPU first.
+
+Send back `reports/diabetes_icdr2_fm_full/` only (`cnn_cv.json`, `cnn_cv.md`). Do not send `runs/`.
+
 ## What the pipeline does
 
 - Cohort: `diabetes` = yes (primary), or everyone (`--cohort all`). Target: `DR_ICDR >= 2` (secondary `>= 1`).
@@ -235,4 +259,4 @@ Send back `reports/diabetes_icdr2_fm_full/` and `reports/all_icdr2_fm_full/` onl
   - Subgroups by sex, age band (<50, 50–64, ≥65) and camera.
   - Grad-CAM for the top 8 test images, saved to `runs/<run>/gradcam_LOCAL_ONLY/` only.
 
-Layout: `src/brset_fusion/{config,data,split,models,train,evaluate,report,run}.py`, frozen-embedding probes in `embed.py` and `probe.py`, stage 4 in `stage4.py`, the preprocessing check in `preproc.py`, K3 in `k3.py`, `configs/{default,fm_smoke,fm_pilot,fm_diabetes_full,fm_all_full}.yaml`, `tests/`.
+Layout: `src/brset_fusion/{config,data,split,models,train,evaluate,report,run}.py`, frozen-embedding probes in `embed.py` and `probe.py`, stage 4 in `stage4.py`, the preprocessing check in `preproc.py`, K3 in `k3.py`, the fine-tuned CNN baseline in `cnn_cv.py`, `configs/{default,fm_smoke,fm_pilot,fm_diabetes_full,fm_all_full}.yaml`, `tests/`.

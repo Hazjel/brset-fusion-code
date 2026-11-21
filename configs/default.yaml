@@ -87,6 +87,14 @@ k3:
   backbone: dinov2_b      # crop, from the stage-3 cache; nothing is extracted
   fold_seeds: [42, 43, 44, 45, 46]   # K3a; the first is the primary analysis and equals split.seed (stage-3 folds)
 
+# Fine-tuned CNN baseline (python -m brset_fusion.cnn_cv): EfficientNet-B0 on the stage-3 folds, against the frozen
+# stage4.backbone probe. Descriptive; fixed before the run. The rest of the recipe (image size, batch size, epochs,
+# patience, weight decay, AMP) comes from train: above; train.lr and train.seeds are not used.
+cnn_cv:
+  lrs: [1.0e-4, 3.0e-4]   # one network each; picked inside every fold by the inner-val AUROC
+  inner_val_frac: 0.15    # share of a fold's training patients held out for early stopping and the lr choice
+  seed: 0                 # training seed
+
 # Merged over everything above when --smoke is passed.
 smoke:
   subset_patients: 1000   # enough test positives/negatives (>= min_cell) to pass the export gate
