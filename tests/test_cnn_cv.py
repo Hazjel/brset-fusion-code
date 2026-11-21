@@ -164,19 +164,43 @@ def test_resume_trains_only_the_folds_that_are_not_finished(tmp_path, fake, monk
     ev.clear()
     assert cnn_cv.cv(df, E, cfg, out) == full and not ev  # all folds finished: nothing is trained or predicted
 
-    # folds saved with another recipe, or for other rows, are refused instead of being mixed into the result
-    other = copy.deepcopy(cfg)
-    other["train"]["epochs"] = 7
-    with pytest.raises(SystemExit, match="cannot be resumed"):
-        cnn_cv.cv(df, E, other, out)
-    other = copy.deepcopy(cfg)
-    other["cnn_cv"]["lrs"] = [1e-4]
-    with pytest.raises(SystemExit, match="cannot be resumed"):
-        cnn_cv.cv(df, E, other, out)
+    # folds saved with another recipe, device, loader, image cache or image folder, or for other rows, are refused
+    # with the name of what changed; nothing is retrained and no saved fold is touched
+    files = {f.name: f.read_bytes() for f in out.iterdir()}
+    cache = str((tmp_path / "cache").resolve() / str(cfg["train"]["image_size"]))
+    for block, key, value, changed in (
+            ("train", "device", "cuda", "device (cpu -> cuda), amp in use (False -> True)"),  # no CUDA call is made
+            ("train", "num_workers", 4, "train.num_workers (0 -> 4)"),
+            ("paths", "cache_dir", str(tmp_path / "cache"), f"paths.cache_dir (image cache folder) (None -> {cache})"),
+            ("paths", "image_dir", str(tmp_path / "other_img"), "paths.image_dir / paths.image_ext"),
+            ("train", "amp", False, "train.amp (True -> False)"),
+            ("train", "epochs", 7, "train.epochs (1 -> 7)"),
+            ("train", "batch_size", 4, "train.batch_size (8 -> 4)"),
+            ("train", "patience", 2, "train.patience (4 -> 2)"),
+            ("train", "image_size", 96, "train.image_size (128 -> 96)"),
+            ("train", "pretrained", False, "train.pretrained (True -> False)"),
+            ("cnn_cv", "lrs", [1e-4], "cnn_cv.lrs ([0.0001, 0.0003] -> [0.0001])"),
+            ("cnn_cv", "seed", 1, "cnn_cv.seed (0 -> 1)")):
+        other = copy.deepcopy(cfg)
+        other[block][key] = value
+        with pytest.raises(SystemExit, match="cannot be resumed") as e:
+            cnn_cv.cv(df, E, other, out)
+        said = str(e.value)
+        assert said.split("Changed: ")[1].split(". Restore")[0] == changed, (key, said)  # that key and no other
+        assert "fold0.json" in said and f"delete {out} to start over" in said and "Restore these settings" in said
+    for unused in ("lr", "seeds"):  # train.lr and train.seeds play no part in cnn_cv: changing them keeps the folds
+        other = copy.deepcopy(cfg)
+        other["train"][unused] = [7] if unused == "seeds" else 0.5
+        assert cnn_cv.cv(df, E, other, out) == full
     flipped = df.assign(y=df["y"].where(df["image_id"] != first_test_id(df), 1 - df["y"]))
-    with pytest.raises(SystemExit, match="cannot be resumed"):
+    with pytest.raises(SystemExit, match=r"cannot be resumed.*Changed: .*development rows of the fold \(ids, labels\)"):
         cnn_cv.cv(flipped, E, cfg, out)
-    assert not ev
+    old = json.loads(files["fold0.json"])
+    (out / "fold0.json").write_text(json.dumps({**old, "key": "0" * 64}))  # a fold file without named settings
+    with pytest.raises(SystemExit, match=r"cannot be resumed.*train.num_workers \(not recorded -> 0\)"):
+        cnn_cv.cv(df, E, cfg, out)
+    (out / "fold0.json").write_bytes(files["fold0.json"])
+    assert not ev and {f.name: f.read_bytes() for f in out.iterdir()} == files
 
 
 def first_test_id(df) -> str:

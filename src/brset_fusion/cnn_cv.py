@@ -21,8 +21,9 @@ fold; CNN - Q0 is taken on the same images with a patient bootstrap CI (evaluate
 F1 (mean of the patient's image probabilities, stage 4) of each model, and their difference.
 
 Resumable: every finished fold is saved to run_dir/cnn_cv/ (checkpoints and OOF probabilities, local only), and a
-later run trains the missing folds only. Writes cnn_cv.json / .md next to the other reports, which are read at most
-(fm_cv.json) and never written. Aggregates only."""
+later run trains the missing folds only; saved folds made with other settings or rows stop the run (fold_key).
+Writes cnn_cv.json / .md next to the other reports, which are read at most (fm_cv.json) and never written.
+Aggregates only."""
 import argparse
 import hashlib
 import json
@@ -99,13 +100,20 @@ def predict_rows(rows, cfg, ckpt) -> np.ndarray:
     return _sigmoid(predict(model, _dl(rows, cfg, False), device, cfg["train"]["amp"] and device.type == "cuda"))
 
 
-def fold_key(k, d, parts, cfg) -> str:
-    """What a saved fold depends on: the recipe, the image files, and the ids and labels of its fit, inner-val and
-    test rows. A saved fold with another key is not reused."""
+def fold_key(k, d, parts, cfg) -> dict:
+    """Everything a saved fold depends on, by name, so that a mismatch can say what changed: the recipe, the
+    effective device and AMP, the loader workers (they seed the augmentation), the pixels the network is fed (image
+    folder and extension, image cache folder) and the ids and labels of the fold's fit, inner-val and test rows.
+    train.lr and train.seeds are left out: cnn_cv does not use them. A saved fold with another key is never reused."""
+    t, p, device = cfg["train"], cfg["paths"], device_of(cfg)
     ids, y = d["image_id"].tolist(), d["y"].tolist()
-    what = [k, {r: cfg["train"][r] for r in RECIPE}, cfg["cnn_cv"], source_id(cfg),
-            *([[ids[i], y[i]] for i in rows] for rows in parts)]
-    return hashlib.sha256(json.dumps(what, sort_keys=True).encode()).hexdigest()
+    rows = json.dumps([[[ids[i], y[i]] for i in part] for part in parts])
+    cache = str(Path(p["cache_dir"]).resolve() / str(t["image_size"])) if p.get("cache_dir") else None  # FundusDataset
+    return {"fold": k, **{f"train.{r}": t[r] for r in RECIPE}, "train.num_workers": t["num_workers"],
+            "device": str(device), "amp in use": bool(t["amp"] and device.type == "cuda"),
+            **{f"cnn_cv.{a}": v for a, v in cfg["cnn_cv"].items()},
+            "paths.image_dir / paths.image_ext": source_id(cfg), "paths.cache_dir (image cache folder)": cache,
+            "development rows of the fold (ids, labels)": hashlib.sha256(rows.encode()).hexdigest()}
 
 
 def run_fold(k, d, fit_rows, val, te, cfg, out) -> dict:
@@ -116,8 +124,12 @@ def run_fold(k, d, fit_rows, val, te, cfg, out) -> dict:
     if f.exists():
         r = json.loads(f.read_text())
         if r["key"] != key:
-            raise SystemExit(f"{f} was made with another training recipe (train: / cnn_cv:), image folder or "
-                             f"development rows, so it cannot be resumed. Restore them, or delete {out} to start over.")
+            saved = r["key"] if isinstance(r["key"], dict) else {}  # a fold file of the first version: all changed
+            changed = ", ".join(n if len(str(v)) == 64 else f"{n} ({saved.get(n, 'not recorded')} -> {v})"
+                                for n, v in key.items() if n not in saved or saved[n] != v)
+            raise SystemExit(f"{f} was made with other settings or data, so it cannot be resumed: folds trained "
+                             f"differently are never mixed, and nothing is retrained over a saved fold. Changed: "
+                             f"{changed}. Restore these settings, or delete {out} to start over.")
         print(f"fold {k + 1}: already done, read from {f}", flush=True)
         return r
     cuda = device_of(cfg).type == "cuda"
