@@ -19,7 +19,7 @@ from sklearn.preprocessing import StandardScaler
 from brset_fusion import embed, probe, stage4
 from brset_fusion.config import load_config
 from synth import make_labels, write_images
-from test_probe import mock, synth_run  # noqa: F401  (mock is a fixture)
+from test_probe import STAGE3, mock, synth_run  # noqa: F401  (mock is a fixture)
 
 ROOT = Path(__file__).resolve().parents[1]
 SMALL = {"eval": {"n_bootstrap": 40}, "stage4": {"f3": {"epochs": 2, "n_seeds": 2}}}
@@ -427,7 +427,7 @@ def test_stage4_end_to_end_reads_no_test_patient_and_reports_aggregates_only(tmp
         (tmp_path / "img" / f"{i}.jpg").write_bytes(b"not an image")
         np.save(d / f"{i}.npy", np.full(768, np.nan, np.float32))
     probe.main([*args, "--stage", "embed"])  # stage 3 fills the cache with the development embeddings
-    assert mock["loads"] == list(embed.BACKBONES)
+    assert mock["loads"] == STAGE3
     n_embedded, cached = mock["images"], set(cache.rglob("*"))
 
     seen, loaded, real_load = [], [], np.load
@@ -440,7 +440,7 @@ def test_stage4_end_to_end_reads_no_test_patient_and_reports_aggregates_only(tmp
     monkeypatch.setattr(np, "load", lambda f, *a, **k: (loaded.append(Path(f).stem), real_load(f, *a, **k))[1])
 
     stage4.main(args)  # embeddings are read from the cache: no backbone is loaded, nothing is extracted or written
-    assert mock["loads"] == list(embed.BACKBONES) and mock["images"] == n_embedded and set(cache.rglob("*")) == cached
+    assert mock["loads"] == STAGE3 and mock["images"] == n_embedded and set(cache.rglob("*")) == cached
     rows = probe._with_split(cfg, probe.DEV)
     dev_ids = set(rows["image_id"])
     assert set(loaded) == dev_ids and not set(loaded) & test_ids and n_embedded == 3 * len(dev_ids)

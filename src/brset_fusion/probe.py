@@ -290,15 +290,20 @@ def results_md(mode, res) -> str:
     return "\n".join(lines) + "\n"
 
 
-def write(mode, res, df, emb, cfg, checks) -> Path:
-    out = _out(cfg)
+def header(df, emb, cfg, checks) -> dict:
+    """Run facts shared by the reports: cohort, settings, suppressed counts, embedding reuse. Aggregates only."""
     keep = ("dim", "params_m", "image_size", "device", "fp16", "batch_size", "n_reused", "n_extracted",
             "extract_seconds", "peak_gpu_mb")
-    res = {"header": {"cohort": cfg["cohort"], "target": f"DR_ICDR >= {cfg['target_threshold']}",
-                      "subset_patients": cfg["subset_patients"], "image_size": cfg["fm"]["image_size"],
-                      "n_bootstrap": cfg["eval"]["n_bootstrap"], "Cs": cfg["fm"]["Cs"],
-                      "counts": _counts(df, cfg["eval"]["min_cell"]), "checks": checks,
-                      "backbones": {n: {k: m[k] for k in keep} for n, (_, m) in emb.items()}}, **res}
+    return {"cohort": cfg["cohort"], "target": f"DR_ICDR >= {cfg['target_threshold']}",
+            "subset_patients": cfg["subset_patients"], "image_size": cfg["fm"]["image_size"],
+            "n_bootstrap": cfg["eval"]["n_bootstrap"], "Cs": cfg["fm"]["Cs"],
+            "counts": _counts(df, cfg["eval"]["min_cell"]), "checks": checks,
+            "backbones": {n: {k: m[k] for k in keep} for n, (_, m) in emb.items()}}
+
+
+def write(mode, res, df, emb, cfg, checks) -> Path:
+    out = _out(cfg)
+    res = {"header": header(df, emb, cfg, checks), **res}
     (out / f"fm_{mode}.json").write_text(json.dumps(res, indent=2))
     (out / f"fm_{mode}.md").write_text(results_md(mode, res), encoding="utf-8")
     print(f"fm_{mode}.json / .md written to {out}")

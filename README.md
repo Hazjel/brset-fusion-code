@@ -144,6 +144,32 @@ python -m brset_fusion.stage4 --config config.local.yaml --preset configs/fm_all
 
 Send back `reports/diabetes_icdr2_fm_full/` and `reports/all_icdr2_fm_full/` only.
 
+## Preprocessing check (crop vs squash vs pad)
+
+For DINOv2 the pipeline resizes the short side of a photo to 392 px and takes the centre 392 × 392 crop, so the left and right edges of a BRSET photo (wider than tall) never reach the model. This check asks, before the holdout, whether showing the whole retina changes the CV AUROC of frozen DINOv2-B. Three variants, same weights, CLS token, ImageNet normalisation, 392 px and fp16:
+
+| variant | backbone entry (`embed.BACKBONES`) | how the photo becomes 392 × 392 |
+|---|---|---|
+| crop (baseline, the pipeline so far) | `dinov2_b` | short side to 392, centre crop |
+| squash | `dinov2_b_squash` | whole photo resized directly; nothing cut, aspect ratio not kept (as RETFound-Green does) |
+| pad | `dinov2_b_pad` | whole photo centred on a black square of its long side, then resized; nothing cut, aspect ratio kept |
+
+Run it after stage 3 of the same preset (`runs/<run>/split.csv` must exist), once per patient group:
+
+```sh
+python -m brset_fusion.preproc --config config.local.yaml --preset configs/fm_diabetes_full.yaml   # diabetes cohort (primary: decides)
+python -m brset_fusion.preproc --config config.local.yaml --preset configs/fm_all_full.yaml        # all patients (supporting)
+```
+
+- Data and method: train + val_a + val_b only, loaded like the model-selection stage, so the label rows, images and cached embeddings of test-split patients are not read. The CV is `probe.cv` itself: the 5 folds, the logistic-regression probe (`fm.Cs`) and the paired patient bootstrap (2,000 resamples) of stage 3. The crop row must therefore equal the DINOv2-B row of `fm_cv.json` (0.959 diabetes, 0.971 all patients); the report compares the two and says `reproduced` or `NOT reproduced`.
+- Embeddings: the backbone name is part of the cache folder name, so squash and pad get their own folders and the existing caches stay valid (`PREPROC_VERSION` is unchanged). Crop is read from the stage-3 cache; squash and pad are extracted for the development images that are missing. With a shared `paths.embed_cache`, the second command only extracts the images the first one did not cover.
+- Decision rule, fixed before any result: the primary analysis is the whole diabetes cohort. Of squash and pad, the variant with the highest mean CV AUROC replaces crop only if the 95% CI of its ΔAUROC against crop lies above 0; otherwise crop stays. The all-patients run is supporting and decides nothing.
+- Output, aggregates and hashes only, next to the stage-3 reports (which are read at most, never written): `reports/<run>/preproc_cv.json`, `preproc_cv.md` (AUROC and AUPRC per variant, ΔAUROC against crop with CI, the result of the rule) and `preproc_selection.json` (variant, its backbone entry, `role` primary/supporting, hashes of the config with the three variants, of `split.csv` and of the development data, git commit). Counts under 10 are written as `suppressed`.
+- If squash or pad wins in the diabetes cohort: set `stage4.backbone` in `config.local.yaml` to that backbone entry (`dinov2_b_squash` or `dinov2_b_pad`), run stage 4 again for both presets and update the final model list before the holdout. Stage 4 needs no other change. If crop stays, nothing changes and the two reports are a sensitivity analysis.
+- Expected extraction time on the RTX 3060, estimated from the two stage-3 DINOv2-B extractions and not measured for these variants. Stage 3 took 764 s for 2,189 images (diabetes run) and 363 s for 11,961 images (all-patients run), so the rate varied between about 3 and 33 images per second. Squash and pad each need the 2,189 development images of the diabetes run and then the images of the all-patients run that are not yet cached (about 12,000 of its 13,830), about 28,000 images in total: roughly 15 minutes at the fast rate, up to nearly 3 hours at the slow one. Each report gives the measured time per variant. The CV itself is short next to that.
+
+Send back `reports/diabetes_icdr2_fm_full/` and `reports/all_icdr2_fm_full/` only.
+
 ## What the pipeline does
 
 - Cohort: `diabetes` = yes (primary), or everyone (`--cohort all`). Target: `DR_ICDR >= 2` (secondary `>= 1`).
@@ -164,4 +190,4 @@ Send back `reports/diabetes_icdr2_fm_full/` and `reports/all_icdr2_fm_full/` onl
   - Subgroups by sex, age band (<50, 50–64, ≥65) and camera.
   - Grad-CAM for the top 8 test images, saved to `runs/<run>/gradcam_LOCAL_ONLY/` only.
 
-Layout: `src/brset_fusion/{config,data,split,models,train,evaluate,report,run}.py`, frozen-embedding probes in `embed.py` and `probe.py`, stage 4 in `stage4.py`, `configs/{default,fm_smoke,fm_pilot,fm_diabetes_full,fm_all_full}.yaml`, `tests/`.
+Layout: `src/brset_fusion/{config,data,split,models,train,evaluate,report,run}.py`, frozen-embedding probes in `embed.py` and `probe.py`, stage 4 in `stage4.py`, the preprocessing check in `preproc.py`, `configs/{default,fm_smoke,fm_pilot,fm_diabetes_full,fm_all_full}.yaml`, `tests/`.

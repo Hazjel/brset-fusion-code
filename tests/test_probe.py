@@ -18,6 +18,7 @@ from brset_fusion.run import main as run_main
 from synth import make_labels, write_images
 
 ROOT = Path(__file__).resolve().parents[1]
+STAGE3 = ["dinov2_s", "retfound_green", "dinov2_b"]  # fm.backbones; embed.BACKBONES also holds the preprocessing variants
 
 
 class MockBackbone(torch.nn.Module):
@@ -178,7 +179,7 @@ def test_probe_end_to_end_with_mock_backbones(tmp_path, mock, capsys):
     args, run = synth_run(tmp_path)
     split = pd.read_csv(run / "split.csv", dtype=str)
     assert split["patient_id"].is_unique and len(split) == 200  # subset_patients of the smoke preset
-    names = list(embed.BACKBONES)
+    names = STAGE3
     probe.main(args)  # no --stage: embed + cv
     assert mock["loads"] == names
     assert not (run / "fm_holdout.json").exists()
@@ -261,7 +262,7 @@ def test_default_stage_never_reads_the_test_split(tmp_path, mock):
         (tmp_path / "img" / f"{i}.jpg").write_bytes(b"not an image")
     probe.main(args)
     assert (run / "fm_cv.json").exists() and (run / "fm_selection.json").exists()
-    for n in embed.BACKBONES:
+    for n in STAGE3:
         assert cached_ids(cfg, n) == sorted(df.loc[~te, "image_id"])  # no test row cached
     assert mock["images"] == 3 * int((~te).sum())
     probe.main([*args, "--stage", "embed"])

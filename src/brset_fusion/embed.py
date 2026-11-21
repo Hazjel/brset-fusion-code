@@ -3,7 +3,9 @@
 All three load through timm. The DINOv2 weights are timm's port of Meta's release; on a 518 px grid they give the
 same CLS output as torch.hub facebookresearch/dinov2 (checked once, max abs diff 0), and at 392 px they differ only
 by the position-embedding interpolation. RETFound-Green follows its README (github.com/justinengelmann/RETFound_Green,
-weights v0.1, non-commercial research licence): 392 px squash resize, mean/std 0.5, average of the patch tokens."""
+weights v0.1, non-commercial research licence): 392 px squash resize, mean/std 0.5, average of the patch tokens.
+dinov2_b_squash and dinov2_b_pad are dinov2_b with another way of making the photo square (RESIZE), for the
+preprocessing check in preproc.py."""
 import hashlib
 import os
 import re
@@ -20,18 +22,28 @@ from .data import IMAGENET_MEAN, IMAGENET_STD
 from .train import device_of
 
 # Part of the cache key. Raise it whenever Images.__getitem__ changes (resize, crop, normalisation) or a backbone's
-# pooling or weights change, so embeddings made the old way are never reused.
+# pooling or weights change, so embeddings made the old way are never reused. A new way of resizing gets a new
+# backbone entry instead (the name is part of the cache folder), so the existing caches stay valid.
 PREPROC_VERSION = 1
 RFG_URL = "https://github.com/justinengelmann/RETFound_Green/releases/download/v0.1/retfoundgreen_statedict.pth"
+# How a photo (BRSET: wider than tall) becomes the s x s model input.
+RESIZE = {
+    "crop": lambda img, s: TF.center_crop(TF.resize(img, s), s),  # short side -> s, centre square: side edges are cut
+    "squash": lambda img, s: TF.resize(img, [s, s]),  # whole photo, aspect ratio not kept
+    # whole photo centred on a black square of its long side (center_crop pads with 0), aspect ratio kept
+    "pad": lambda img, s: TF.resize(TF.center_crop(img, max(img.size)), [s, s]),
+}
 # params_m: parameter count in millions; the selection rule prefers the lighter of two tied backbones.
 BACKBONES = {
     "dinov2_s": {"timm": "vit_small_patch14_dinov2.lvd142m", "dim": 384, "params_m": 22,
-                 "mean": IMAGENET_MEAN, "std": IMAGENET_STD, "squash": False},
+                 "mean": IMAGENET_MEAN, "std": IMAGENET_STD, "resize": "crop"},
     "retfound_green": {"timm": "vit_small_patch14_reg4_dinov2", "url": RFG_URL, "dim": 384, "params_m": 22,
-                       "mean": (0.5,) * 3, "std": (0.5,) * 3, "squash": True},
+                       "mean": (0.5,) * 3, "std": (0.5,) * 3, "resize": "squash"},
     "dinov2_b": {"timm": "vit_base_patch14_dinov2.lvd142m", "dim": 768, "params_m": 86,
-                 "mean": IMAGENET_MEAN, "std": IMAGENET_STD, "squash": False},
+                 "mean": IMAGENET_MEAN, "std": IMAGENET_STD, "resize": "crop"},
 }
+for _how in ("squash", "pad"):  # same weights and pooling as dinov2_b; own cache folder through the name
+    BACKBONES[f"dinov2_b_{_how}"] = {**BACKBONES["dinov2_b"], "resize": _how}
 
 
 def load_backbone(name: str, image_size: int, pretrained: bool = True) -> torch.nn.Module:
@@ -50,7 +62,7 @@ def load_backbone(name: str, image_size: int, pretrained: bool = True) -> torch.
 
 
 class Images(Dataset):
-    """Square model input: squash resize (RETFound-Green README) or short-side resize + centre crop (DINOv2)."""
+    """Square model input, made the way the backbone's `resize` says (RESIZE)."""
 
     def __init__(self, image_ids, cfg, spec: dict, size: int):
         p = cfg["paths"]
@@ -62,8 +74,7 @@ class Images(Dataset):
 
     def __getitem__(self, i):
         img = Image.open(self.dir / f"{self.ids[i]}{self.ext}").convert("RGB")
-        s = self.size
-        img = TF.resize(img, [s, s]) if self.spec["squash"] else TF.center_crop(TF.resize(img, s), s)
+        img = RESIZE[self.spec["resize"]](img, self.size)
         return TF.normalize(TF.to_tensor(img), self.spec["mean"], self.spec["std"])
 
 
