@@ -195,6 +195,26 @@ python -m brset_fusion.preproc --config config.local.yaml --preset configs/fm_al
 
 Send back `reports/diabetes_icdr2_fm_full/` and `reports/all_icdr2_fm_full/` only.
 
+## K3: effect of evaluation choices
+
+Some BRSET papers report AUROC ≥ 0.99 with an evaluation choice that can leak information. K3 measures how much such a choice raises the AUROC of our own pipeline (cached frozen DINOv2-B embeddings + the stage-3 logistic-regression probe), changing one thing at a time. It is a re-evaluation of similar choices, not a replication of those papers' models, and it is descriptive: no selection rule, and nothing here selects or tunes our model.
+
+Run it after stage 3 of the same preset (`runs/<run>/split.csv` and the embedding cache must exist). Nothing is extracted: with an incomplete cache it stops before a backbone or image is loaded, as stage 4 does. No test-split row is read:
+
+```sh
+python -m brset_fusion.k3 --config config.local.yaml --preset configs/fm_diabetes_full.yaml   # K3a, diabetes cohort (primary group)
+python -m brset_fusion.k3 --config config.local.yaml --preset configs/fm_all_full.yaml        # K3a + K3b, all patients
+```
+
+- Data and method: train + val_a + val_b only, loaded like the model-selection stage. `probe.fit_predict` as it is (`fm.Cs`, inner folds). Every image gets one out-of-fold probability per scheme or variant; AUROC is taken on these pooled probabilities, and a difference is taken on the same images with a 95% CI from the patient bootstrap (`evaluate.paired_bootstrap_delta`, 2,000 resamples). The mean ± SD over folds is reported too.
+- K3a, image-level split (Ribeiro et al. 2024: images of diabetic patients randomised 80/10/10). Scheme `P`: 5 folds of whole patients, the folds of stage 3, inner folds by patient. Scheme `I`: 5 stratified folds of single images, patients ignored, inner folds per image as well, so a patient's two eyes can be on both sides of a fit. Estimand: AUROC(I) − AUROC(P). Repeated for the fold seeds `k3.fold_seeds` (42–46); seed 42 is the primary analysis with the CI, the others give the range. The report also gives the share of patients with images on both sides of a fit under `I`. Scheme `P` at seed 42 must equal the DINOv2-B row of `fm_cv.json` (0.959 diabetes, 0.971 all patients); the report says `reproduced` or `NOT reproduced`.
+- K3b, diabetes status as an input (Rispoli et al. 2026), all patients only, on the folds of stage 3: `M0` embedding only, `M1` + age and sex, `M2` + age, sex and diabetes status, `D` diabetes status alone. Missing values are filled with the median of the fold's fitting rows and get a missing indicator. Estimand: AUROC(M2) − AUROC(M1); M1 − M0 and the AUROC of `D` are reported too, with the image and positive counts by diabetes status. In the diabetes cohort the status is constant, so the report only says K3b was not run.
+- Not covered: hypertension (used by Rispoli et al.) is not a structured column of BRSET v1.0.2, only free text in `comorbidities`, which is never parsed. K3c (InSight, Raghu et al. 2025) is postponed until their rule for editing the diabetes field is confirmed. A linear probe on frozen embeddings can memorise a patient far less than a fine-tuned CNN, so a small K3a difference is a lower bound for this pipeline only.
+- Output, aggregates only, next to the other reports (which are read at most, never written): `reports/<run>/k3_cv.json`, `k3_cv.md`. Counts under 10 are written as `suppressed`; when a class count of the diabetes-status table is hidden, the `D` row is hidden too.
+- Run time measured on synthetic data of the same size (768-d, CPU): about 16 s for the diabetes cohort, about 2 minutes (130 s) for all patients. Real embeddings can take longer to converge. One line is printed per finished fold seed and K3b variant.
+
+Send back `reports/diabetes_icdr2_fm_full/` and `reports/all_icdr2_fm_full/` only.
+
 ## What the pipeline does
 
 - Cohort: `diabetes` = yes (primary), or everyone (`--cohort all`). Target: `DR_ICDR >= 2` (secondary `>= 1`).
@@ -215,4 +235,4 @@ Send back `reports/diabetes_icdr2_fm_full/` and `reports/all_icdr2_fm_full/` onl
   - Subgroups by sex, age band (<50, 50–64, ≥65) and camera.
   - Grad-CAM for the top 8 test images, saved to `runs/<run>/gradcam_LOCAL_ONLY/` only.
 
-Layout: `src/brset_fusion/{config,data,split,models,train,evaluate,report,run}.py`, frozen-embedding probes in `embed.py` and `probe.py`, stage 4 in `stage4.py`, the preprocessing check in `preproc.py`, `configs/{default,fm_smoke,fm_pilot,fm_diabetes_full,fm_all_full}.yaml`, `tests/`.
+Layout: `src/brset_fusion/{config,data,split,models,train,evaluate,report,run}.py`, frozen-embedding probes in `embed.py` and `probe.py`, stage 4 in `stage4.py`, the preprocessing check in `preproc.py`, K3 in `k3.py`, `configs/{default,fm_smoke,fm_pilot,fm_diabetes_full,fm_all_full}.yaml`, `tests/`.

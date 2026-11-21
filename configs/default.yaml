@@ -81,6 +81,12 @@ stage4:
     weight_decay: 0.1     # L2 penalty (torch.optim.Adam)
     batch_size: 32
 
+# K3 (python -m brset_fusion.k3): effect of evaluation choices (image-level split, diabetes status as input) on the
+# AUROC of the stage-3 probe. Descriptive; fixed before the run. Folds, grid and bootstrap come from fm / eval above.
+k3:
+  backbone: dinov2_b      # crop, from the stage-3 cache; nothing is extracted
+  fold_seeds: [42, 43, 44, 45, 46]   # K3a; the first is the primary analysis and equals split.seed (stage-3 folds)
+
 # Merged over everything above when --smoke is passed.
 smoke:
   subset_patients: 1000   # enough test positives/negatives (>= min_cell) to pass the export gate
