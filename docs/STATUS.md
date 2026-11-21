@@ -38,6 +38,18 @@ Dokumen di `docs/literature/` menyebut beberapa file lama (`docs/literature-revi
 | Uji pra-pemrosesan DINOv2-B: potong tengah (crop) vs squash vs padding (keputusan pemilik 2026-11-22: "lakukan pengujian ulang") | Selesai 2026-11-22 (kode di `main` `543220c`; Reviewer approve, QA pass, 153 tes). Run data asli: ekstraksi squash/pad 69–85 s (pasien diabetes) dan 452–513 s (semua pasien). Crop mereproduksi tahap 3 (0,958512 / 0,970580).<br>**Hasil: crop tetap (tidak ada perbedaan).** Pasien diabetes (penentu): squash 0,959, Δ +0,0000 [−0,0055; +0,0055]; pad 0,958, Δ −0,0008 [−0,0065; +0,0049]. Semua pasien (pendukung): squash −0,0018 [−0,0052; +0,0012]; pad −0,0024 [−0,0067; +0,0019]. Memasukkan seluruh retina tidak mengubah AUROC, jadi potong tengah tidak merugikan. Tahap 4 dan daftar model final (Q0 + F1) tidak berubah; hasil ini dilaporkan sebagai analisis sensitivitas. Laporan: `reports/<run>/preproc_cv.md`, `preproc_selection.json` |
 | Holdout | Sekali di akhir, setelah tahap 4, untuk daftar model final yang ditulis sebelumnya |
 
+## Status kontribusi penelitian (per 2026-11-22; semua angka dari CV, belum holdout)
+
+| # | Kontribusi | Status | Hasil |
+|---|---|---|---|
+| K1 | Label kualitas gambar di dalam model | Diuji, hasil nol | Q1–Q3 tidak menaikkan AUROC (pasien diabetes Q1 Δ +0,0001 [−0,0004; +0,0005]). AUROC gambar kualitas buruk hampir sama dengan gambar baik (0,950 vs 0,960). Menyaring gambar buruk (Q3, praktik umum di literatur) sedikit menurunkan AUROC di semua pasien (−0,0012 [−0,0023; −0,0001]). Dibingkai sebagai temuan robustnes: embedding DINOv2-B tahan terhadap kualitas gambar |
+| K2 | Fusi kedua mata per pasien | Diuji, positif | F1 (rata-rata) > F0 (maksimum): +0,0043 [+0,0012; +0,0078] (pasien diabetes), +0,0026 [+0,0013; +0,0039] (semua pasien). F2 dan F3 lebih buruk. Pembeda dari Raghu 2026: referable DR, semua kasus dinilai, fusi sederhana |
+| K3 | Evaluasi ulang paper ber-AUC tinggi (Ribeiro, InSight, Rispoli) dengan cara yang adil | Belum dikerjakan | Replikasi Araújo dilewati (komputasi; disetujui Pak Rifki). Usulan versi murah di atas embedding DINOv2-B yang sudah di-cache: split per gambar vs per pasien (tipe Ribeiro) dan input status diabetes (tipe Rispoli) |
+| K4 | Foundation model beku sudah cukup untuk skrining | Bukti CV ada, holdout belum | DINOv2-B beku + regresi logistik: 0,959 / 0,971, tanpa fine-tuning, GPU laptop 6 GB. RETFound-Green (22 jt parameter) setara dengan DINOv2-B (86 jt) |
+| — | Analisis sensitivitas pra-pemrosesan | Selesai | Crop, squash dan pad setara (\|Δ\| ≤ 0,0024; semua CI 95% memuat 0) |
+
+Target AUROC 0,99 dari Pak Rifki belum tercapai (0,959 pasien diabetes, 0,971 semua pasien, CV). Langkah berikutnya yang diusulkan: K3 versi murah (data pengembangan saja), lalu holdout sekali untuk model final Q0 + F1.
+
 ## Langkah berikutnya (urut)
 
 Semua dijalankan dari `C:\brset-fusion` setelah `pip install -r requirements.txt` (ada tambahan `timm==1.0.15`):
