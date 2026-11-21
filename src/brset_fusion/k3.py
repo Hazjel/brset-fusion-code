@@ -12,7 +12,9 @@ K3a (Ribeiro et al. 2024 type: images randomised without regard to the patient).
 K3b (Rispoli et al. 2026 type: diabetes status as a model input), all-patients cohort only, on probe.cv's folds:
     M0 embedding | M1 + age, sex | M2 + age, sex, diabetes status | D diabetes status alone. Missing values are filled
     with the median of the fold's fitting rows and get a missing indicator (the inner folds that pick C see that
-    median, as they see stage 3's scaler).
+    median, as they see stage 3's scaler). M2 - M1 is the primary difference. The age-missing indicator can stand in
+    for the diabetes status, so the pair M1' / M2' repeats M1 / M2 without any missing indicator (sensitivity), and
+    row A (age-missing indicator alone) shows how much that indicator knows.
 K3c (InSight, Raghu et al. 2025): not done.
 
 Every image gets one out-of-fold (OOF) probability per scheme / variant. AUROC is taken on the pooled OOF
@@ -43,26 +45,50 @@ SCHEMES = {"P": "folds of whole patients (StratifiedGroupKFold, the folds of sta
                 "folds by patient",
            "I": "folds of single images, patients ignored (StratifiedKFold), so the two eyes of a patient can sit on "
                 "both sides of a fit; inner folds per image as well"}
-# K3b: metadata columns of the prepared frame added to the embedding. diabetes_time and insulin_use are left out of
-# M1 on purpose: they are recorded for diabetic patients only, so their missing indicators carry the diabetes status.
-VARIANTS = {"M0": (), "M1": ("age", "female"), "M2": ("age", "female", "diabetes"), "D": ("diabetes",)}
+# K3b, name: (embedding, metadata columns of the prepared frame, imputed values, missing indicators). diabetes_time and
+# insulin_use are left out of M1 on purpose: they are recorded for diabetic patients only, so their missing indicators
+# carry the diabetes status. The age-missing indicator may do the same; M1' / M2' drop it and A shows it alone.
+VARIANTS = {"M0": (True, (), True, True),
+            "M1": (True, ("age", "female"), True, True), "M2": (True, ("age", "female", "diabetes"), True, True),
+            "M1'": (True, ("age", "female"), True, False), "M2'": (True, ("age", "female", "diabetes"), True, False),
+            "D": (False, ("diabetes",), True, True), "A": (False, ("age",), False, True)}
 WHAT = {"M0": "embedding only (the stage-3 probe)",
-        "M1": "embedding + age + sex (metadata that does not carry the label)",
+        "M1": "embedding + age + sex, each with a missing indicator (no diabetes field; the age-missing indicator may "
+              "still be related to the diabetes status)",
         "M2": "M1 + diabetes status",
-        "D": "diabetes status alone, no image"}
+        "M1'": "embedding + age + sex, no missing indicator (sensitivity)",
+        "M2'": "M1' + diabetes status, no missing indicator (sensitivity)",
+        "D": "diabetes status alone, no image",
+        "A": "age-missing indicator alone, no image and no age value"}
+# difference -> its role in the report; the first is the primary one, the second its sensitivity analysis
+DELTAS = {"M2 - M1": "primary: adding diabetes status, missing indicators in both models",
+          "M2' - M1'": "sensitivity: the same without any missing indicator",
+          "M1 - M0": "adding age and sex, with missing indicators",
+          "M1' - M0": "adding age and sex, without missing indicators"}
+PRIMARY = ("M2 - M1 is the primary difference: the pair with missing indicators was fixed before any result, and it is "
+           "the usual way to give incomplete metadata to a model. It is the effect of the explicit diabetes status on "
+           "top of everything M1 has, the age-missing indicator included. If a missing age is related to the diabetes "
+           "status or to where a patient was examined, M1 already holds part of that information and M2 - M1 is "
+           "smaller than against a baseline without it. M2' - M1' is the sensitivity analysis that removes this path: "
+           "the same images, folds and probe, no missing indicator in either model. Row A shows how much the "
+           "age-missing indicator knows on its own. An imputed age can still mark a missing age for a model, so M1' "
+           "is not guaranteed to be free of every proxy.")
 NOTE = ("This re-evaluates two evaluation choices on our own pipeline (frozen embeddings + logistic regression), "
         "changing one thing at a time. It is not a replication of the models of Ribeiro et al. 2024 or Rispoli et al. "
         "2026, and the differences below are not estimates of the bias in their published numbers. Descriptive only: "
         "there is no selection rule, and nothing here selects or tunes our model.")
 K3C = "their rule for editing the diabetes field has not been confirmed from the paper or its repository"
 LIMITATIONS = [
-    "The probe is a linear model on frozen embeddings, which can memorise a patient far less than a fine-tuned CNN or "
-    "an AutoML model. A small K3a difference is a lower bound for this pipeline, not for more flexible models.",
+    "The differences are descriptive estimates for this pipeline (a linear probe on frozen embeddings), with their CI "
+    "and, for K3a, the range over fold seeds. Effects in other models (a fine-tuned CNN, an AutoML model) are not "
+    "measured here.",
     "K3b uses diabetes status only. Hypertension, which Rispoli et al. also use, is not a structured column of BRSET "
     "v1.0.2 (free text in `comorbidities` only); that column is excluded from every feature path and is not parsed.",
     "In the diabetes cohort the diabetes status is constant, so its effect there is zero by construction; K3b runs "
     "on all patients only.",
-    "M1 and M2 carry a missing indicator for age; whatever that indicator encodes is part of the M1 baseline.",
+    "M1 and M2 carry a missing indicator for age; whatever that indicator encodes is part of the M1 baseline, so "
+    "M2 - M1 is conditional on it. M1' / M2' drop the indicator, but the relation between a missing age and the "
+    "diabetes status or the source of a patient in the real data is not known, and an imputed age may keep part of it.",
     "The pooled AUROC puts the probabilities of the fold models on one scale; the mean over folds is given next to it.",
     f"K3c (InSight, Raghu et al. 2025) is not done: {K3C}.",
 ]
@@ -161,22 +187,33 @@ def k3a(X, y, g, cfg) -> dict:
                                  "pct_of_patients_split": _range(r["patients_split"]["pct_of_patients"] for r in rows)}}
 
 
-def meta_features(M: pd.DataFrame, tr) -> np.ndarray:
-    """[the columns of M with missing values filled by the median of the rows tr, one missing indicator per column].
-    A column without any value among tr is filled with 0, as data.MetaFeatures does."""
+def meta_features(M: pd.DataFrame, tr, values=True, indicators=True) -> np.ndarray:
+    """[the columns of M with missing values filled by the median of the rows tr, one missing indicator per column];
+    `values` / `indicators` keep or drop each half. A column without any value among tr is filled with 0, as
+    data.MetaFeatures does."""
     med = M.iloc[tr].median().fillna(0.0)
-    return np.hstack([M.fillna(med).to_numpy(float), M.isna().to_numpy(float)])
+    return np.hstack([*([M.fillna(med).to_numpy(float)] if values else []),
+                      *([M.isna().to_numpy(float)] if indicators else [])])
 
 
-def diabetes_table(d, y, min_cell) -> tuple[dict, bool]:
-    """Images and positives by diabetes status with the small-cell rule of the subgroup tables, and whether a class
-    count is hidden. D's AUROC together with these margins gives the positives per status, so it is hidden then."""
-    status = np.where(np.isnan(d), "missing", np.where(d == 1, "yes", "no"))
-    n = {k: int((status == k).sum()) for k in ("yes", "no", "missing") if (status == k).any()}
+def class_table(status, names, y, min_cell) -> tuple[dict, bool]:
+    """Images and positives per value of `status` (in the order of `names`) with the small-cell rule of the subgroup
+    tables, and whether a class count is hidden. The AUROC of a model that sees only this variable gives, together
+    with these margins, the positives per value, so that model's row is hidden then."""
+    n = {k: int((status == k).sum()) for k in names if (status == k).any()}
     pos = {k: int(y[status == k].sum()) for k in n}
     hide_n, hide_pos = suppress_margins(n, pos, min_cell)
     return {k: {"n": "suppressed" if k in hide_n else n[k],
                 "n_pos": "suppressed" if k in hide_pos else pos[k]} for k in n}, bool(hide_pos)
+
+
+def diabetes_table(d, y, min_cell) -> tuple[dict, bool]:
+    status = np.where(np.isnan(d), "missing", np.where(d == 1, "yes", "no"))
+    return class_table(status, ("yes", "no", "missing"), y, min_cell)
+
+
+def age_table(age, y, min_cell) -> tuple[dict, bool]:
+    return class_table(np.where(np.isnan(age), "missing", "recorded"), ("recorded", "missing"), y, min_cell)
 
 
 def k3b(X, meta, y, g, cfg) -> dict:
@@ -185,18 +222,23 @@ def k3b(X, meta, y, g, cfg) -> dict:
     folds = folds_of("P", y, g, fm["n_folds"], seed)  # probe.cv's folds, so M0 is the stage-3 probe
     check_folds(folds, y, g, cfg, grouped=True)
     p, t0 = {}, time.perf_counter()
-    for name, cols in VARIANTS.items():
-        M, parts = meta[list(cols)].astype(float), [] if name == "D" else [X]
-        p[name] = oof(lambda tr: np.hstack([*parts, *([meta_features(M, tr)] if cols else [])]), y, g, folds, fm, seed)
+    for name, (emb, cols, values, indicators) in VARIANTS.items():
+        M, parts = meta[list(cols)].astype(float), [X] if emb else []
+        p[name] = oof(lambda tr: np.hstack([*parts, *([meta_features(M, tr, values, indicators)] if cols else [])]),
+                      y, g, folds, fm, seed)
         print(f"K3b {name}: done ({time.perf_counter() - t0:.0f} s so far)", flush=True)
-    table, hidden = diabetes_table(meta["diabetes"].to_numpy(float), y, e["min_cell"])
+    tables = {"D": diabetes_table(meta["diabetes"].to_numpy(float), y, e["min_cell"]),
+              "A": age_table(meta["age"].to_numpy(float), y, e["min_cell"])}
     variants = {n: {"what": WHAT[n], **summary(p[n], y, folds)} for n in VARIANTS}
-    if hidden:
-        variants["D"] = {"what": WHAT["D"], "suppressed": True}
+    for n, (_, hidden) in tables.items():  # a model of one variable is hidden with that variable's class counts
+        if hidden:
+            variants[n] = {"what": WHAT[n], "suppressed": True}
+    primary, sensitivity = list(DELTAS)[:2]
     return {"run": True, "estimand": "AUROC(M2) - AUROC(M1) on the pooled OOF probabilities of the same images",
+            "primary_delta": primary, "sensitivity_delta": sensitivity, "primary_note": PRIMARY,
             "fold_seed": seed, "variants": variants,
-            "deltas": {f"{a} - {b}": delta(y, p[a], p[b], g, e) for a, b in (("M2", "M1"), ("M1", "M0"))},
-            "images_by_diabetes_status": table}
+            "deltas": {k: {"role": role, **delta(y, *(p[n] for n in k.split(" - ")), g, e)} for k, role in DELTAS.items()},
+            "images_by_diabetes_status": tables["D"][0], "images_by_age": tables["A"][0]}
 
 
 def cv(df, E, cfg) -> dict:
@@ -271,18 +313,23 @@ def results_md(res) -> str:
         lines += [f"Not run: {b['reason']}."]
     else:
         lines += [f"Folds of stage 3 (whole patients, seed {b['fold_seed']}). Missing metadata is filled with the median "
-                  "of the fold's fitting rows and flagged by an indicator.", "",
+                  "of the fold's fitting rows and, except in M1' and M2', flagged by an indicator.", "",
                   "| variant | what | AUROC pooled | AUROC over folds | AUPRC pooled | AUPRC over folds |", "|---|---|---|---|---|---|"]
         for n, v in b["variants"].items():
             lines.append(f"| {n} | {v['what']} | " + ("suppressed | suppressed | suppressed | suppressed |" if v.get("suppressed")
                          else f"{v['auroc_oof']:.4f} | {_pm(v, 'auroc')} | {v['auprc_oof']:.3f} | {_pm(v, 'auprc')} |"))
-        d = b["deltas"]
-        lines += ["", f"**ΔAUROC M2 − M1 (adding diabetes status) = {_d(d['M2 - M1'])}.** "
-                  f"M1 − M0 (adding age and sex) = {_d(d['M1 - M0'])}. M0 is scheme P of K3a at this fold seed.", "",
+        lines += ["", "| difference | role | ΔAUROC [95% CI] |", "|---|---|---|"]
+        for k, d in b["deltas"].items():
+            bold = "**" if k == b["primary_delta"] else ""
+            lines.append(f"| {bold}{k.replace(' - ', ' − ')}{bold} | {d['role']} | {bold}{_d(d)}{bold} |")
+        lines += ["", b["primary_note"], "", "M0 is scheme P of K3a at this fold seed.", "",
                   "| diabetes status | images | positives |", "|---|---|---|"]
         lines += [f"| {k} | {c['n']} | {c['n_pos']} |" for k, c in b["images_by_diabetes_status"].items()]
+        lines += ["", "| age | images | positives |", "|---|---|---|"]
+        lines += [f"| {k} | {c['n']} | {c['n_pos']} |" for k, c in b["images_by_age"].items()]
         lines += ["", f"Counts under {h['min_cell']}, and counts that would reveal one by subtraction, are `suppressed`; "
-                  "the D row is then hidden too, because its AUROC and these counts give the positives per status."]
+                  "the D row (diabetes table) or the A row (age table) is then hidden too, because its AUROC and these "
+                  "counts give the positives per value."]
     lines += ["", "## K3c: InSight (Raghu et al. 2025)", "", f"Not done: {res['K3c']['reason']}.", "",
               "## Limitations", "", *(f"- {s}" for s in LIMITATIONS)]
     if h["fm_holdout_report_existed"]:

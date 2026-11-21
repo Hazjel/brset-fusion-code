@@ -119,7 +119,8 @@ def test_m0_is_the_stage3_probe_and_metadata_is_imputed_from_the_fitting_rows_on
     stage3 = calls.copy()
     monkeypatch.undo()
     imputed, real = [], k3.meta_features
-    monkeypatch.setattr(k3, "meta_features", lambda M, tr: (imputed.append((list(M.columns), tuple(dev[tr]))), real(M, tr))[1])
+    monkeypatch.setattr(k3, "meta_features", lambda M, tr, *how: (imputed.append((list(M.columns), tuple(dev[tr]), how)),
+                                                                  real(M, tr, *how))[1])
     res = k3.k3b(X, meta, y, g, cfg)
 
     m0 = res["variants"]["M0"]
@@ -127,17 +128,27 @@ def test_m0_is_the_stage3_probe_and_metadata_is_imputed_from_the_fitting_rows_on
     assert m0["auprc_mean"] == pr["auprc_mean"] and res["fold_seed"] == cfg["split"]["seed"]
     a = k3.k3a(X, y, g, cfg)["per_seed"]["42"]["P"]
     assert a == {k: m0[k] for k in a}  # ... and scheme P of K3a at the stage-3 seed
-    # every imputation uses the fitting rows of its fold: M1, M2 and D on each of the 3 stage-3 folds
+    # every imputation uses the fitting rows of its fold, on each of the 3 stage-3 folds; (values, indicators) per variant
     fit_rows = [tr for tr, *_ in stage3]
-    assert imputed == [(cols, tr) for cols in (["age", "female"], ["age", "female", "diabetes"], ["diabetes"])
+    base, full = ["age", "female"], ["age", "female", "diabetes"]
+    assert imputed == [(cols, tr, how) for cols, how in ((base, (True, True)), (full, (True, True)),      # M1, M2
+                                                         (base, (True, False)), (full, (True, False)),    # M1', M2'
+                                                         (["diabetes"], (True, True)), (["age"], (False, True)))  # D, A
                        for tr in fit_rows]
-    assert list(res["variants"]) == ["M0", "M1", "M2", "D"] and set(res["deltas"]) == {"M2 - M1", "M1 - M0"}
+    assert list(res["variants"]) == ["M0", "M1", "M2", "M1'", "M2'", "D", "A"]
+    assert list(res["deltas"]) == ["M2 - M1", "M2' - M1'", "M1 - M0", "M1' - M0"]
+    assert (res["primary_delta"], res["sensitivity_delta"]) == ("M2 - M1", "M2' - M1'") and res["primary_note"] == k3.PRIMARY
+    assert res["deltas"]["M2 - M1"]["role"].startswith("primary") and res["deltas"]["M2' - M1'"]["role"].startswith("sensitivity")
     for n, v in res["variants"].items():
-        assert 0.5 < v["auroc_oof"] <= 1 and len(v["auroc_folds"]) == 3, n
-    for name, (hi, lo) in (("M2 - M1", ("M2", "M1")), ("M1 - M0", ("M1", "M0"))):
-        d = res["deltas"][name]
+        assert (n == "A" or 0.5 < v["auroc_oof"] <= 1) and len(v["auroc_folds"]) == 3, n
+    for name, d in res["deltas"].items():
+        hi, lo = name.split(" - ")
         assert d["delta"] == pytest.approx(res["variants"][hi]["auroc_oof"] - res["variants"][lo]["auroc_oof"])
         assert d["ci95"][0] <= d["delta"] <= d["ci95"][1]
+    assert 0.35 < res["variants"]["A"]["auroc_oof"] < 0.65  # age is missing at random in this toy: the indicator knows nothing
+    missing = meta["age"].isna().to_numpy()
+    assert res["images_by_age"] == {"recorded": {"n": int((~missing).sum()), "n_pos": int(y[~missing].sum())},
+                                    "missing": {"n": int(missing.sum()), "n_pos": int(y[missing].sum())}}
     assert res["variants"]["D"]["auroc_oof"] < res["variants"]["M0"]["auroc_oof"]  # status alone is the weaker model here
     table = res["images_by_diabetes_status"]
     assert table == {s: {"n": int((meta["diabetes"] == v).sum()), "n_pos": int(y[(meta["diabetes"] == v).to_numpy()].sum())}
@@ -154,6 +165,30 @@ def test_m0_is_the_stage3_probe_and_metadata_is_imputed_from_the_fitting_rows_on
     M2 = M.copy()
     M2.iloc[3:] = [[-7.0, 0.0, 1.0], [8e8, np.nan, np.nan]]  # the rows outside tr change: tr's features do not
     assert np.array_equal(real(M2, np.array([0, 1, 2]))[:3], F[:3])
+    tr = np.array([0, 1, 2])  # the two halves on their own: M1' / M2' take the values, A takes the indicators
+    assert np.array_equal(real(M, tr, True, False), F[:, :3]) and np.array_equal(real(M, tr, False, True), F[:, 3:])
+
+
+def test_sensitivity_pair_shows_the_diabetes_effect_that_the_age_missing_indicator_hides(tmp_path):
+    """The reviewer's case: age is 50 whenever it is recorded and it is missing exactly for the diabetic, the label
+    depends on the diabetes status only, the embedding knows nothing. With the indicator M1 already has the status,
+    so M2 - M1 is about 0; without it the same effect is large."""
+    rng = np.random.default_rng(0)
+    n = 500
+    diabetes = (rng.random(n) < 0.5).astype(float)
+    y = (rng.random(n) < np.where(diabetes == 1, 0.6, 0.05)).astype(int)
+    meta = pd.DataFrame({"age": np.where(diabetes == 1, np.nan, 50.0), "female": rng.integers(2, size=n).astype(float),
+                         "diabetes": diabetes})
+    X, g = rng.normal(size=(n, 10)), np.array([f"P{i:04d}" for i in range(n)])
+    res = k3.k3b(X, meta, y, g, toy_cfg(tmp_path, cohort="all"))
+    v, d = res["variants"], res["deltas"]
+    assert abs(d["M2 - M1"]["delta"]) < 0.03  # the primary difference: the indicator has already told M1
+    assert d["M2' - M1'"]["delta"] > 0.2 and d["M2' - M1'"]["ci95"][0] > 0.1  # the sensitivity difference
+    assert d["M2' - M1'"]["delta"] > d["M2 - M1"]["delta"] + 0.2 and d["M2 - M1"]["ci95"][1] < d["M2' - M1'"]["ci95"][0]
+    assert v["M1'"]["auroc_oof"] < 0.6 < 0.7 < min(v[k]["auroc_oof"] for k in ("M1", "M2", "M2'"))
+    assert d["M1 - M0"]["delta"] > 0.2 and abs(d["M1' - M0"]["delta"]) < 0.1  # where the indicator's information enters
+    assert v["A"]["auroc_oof"] == pytest.approx(v["D"]["auroc_oof"]) and v["A"]["auroc_oof"] > 0.7  # A sees what D sees
+    assert res["images_by_age"]["missing"] == res["images_by_diabetes_status"]["yes"]
 
 
 def test_cv_never_reads_test_rows_and_k3b_runs_on_all_patients_only(tmp_path):
@@ -186,7 +221,7 @@ def test_deltas_are_taken_on_the_same_images(tmp_path, monkeypatch):
 
     monkeypatch.setattr(k3, "paired_bootstrap_delta", spy)
     k3.cv(df, E, cfg)
-    assert len(seen) == 3  # K3a primary seed, M2 - M1, M1 - M0
+    assert len(seen) == 1 + len(k3.DELTAS) == 5  # K3a primary seed, then the four K3b differences
     for yy, a, b, groups, n_boot, seed in seen:  # one OOF probability per development image in both, same row order
         assert np.array_equal(yy, y) and np.array_equal(groups, g) and (n_boot, seed) == (40, 0)
         assert a.shape == b.shape == y.shape and np.isfinite(a).all() and np.isfinite(b).all()
@@ -252,6 +287,27 @@ def test_small_cells_are_suppressed():
     d[:3] = np.nan  # 3 images without a status: a small cell of its own
     table, hidden = k3.diabetes_table(d, y, 10)
     assert hidden and table["missing"] == {"n": "suppressed", "n_pos": "suppressed"}
+
+    age, y = np.r_[np.full(150, 60.0), np.full(50, np.nan)], np.r_[np.ones(30), np.zeros(120), np.ones(15), np.zeros(35)].astype(int)
+    assert k3.age_table(age, y, 10) == ({"recorded": {"n": 150, "n_pos": 30}, "missing": {"n": 50, "n_pos": 15}}, False)
+    y[150:165] = [1] * 6 + [0] * 9  # 6 positives without an age: the A row goes with the class counts
+    assert k3.age_table(age, y, 10) == ({"recorded": {"n": 150, "n_pos": "suppressed"},
+                                         "missing": {"n": 50, "n_pos": "suppressed"}}, True)
+    assert k3.age_table(np.full(200, 60.0), y, 10) == ({"recorded": {"n": 200, "n_pos": int(y.sum())}}, False)  # none missing
+
+
+def test_a_row_is_hidden_when_the_age_table_has_a_small_class_count(tmp_path):
+    df, E = toy()
+    X, y, g, dev = dev_arrays(df, E)
+    meta = df.iloc[dev][["age", "female", "diabetes"]].copy()
+    meta["age"] = 50.0
+    meta.iloc[np.r_[np.flatnonzero(y == 1)[:3], np.flatnonzero(y == 0)[:30]], 0] = np.nan  # 33 without an age, 3 positive
+    res = k3.k3b(X, meta, y, g, toy_cfg(tmp_path, cohort="all"))
+    assert res["images_by_age"] == {"recorded": {"n": len(y) - 33, "n_pos": "suppressed"},
+                                    "missing": {"n": 33, "n_pos": "suppressed"}}
+    assert res["variants"]["A"] == {"what": k3.WHAT["A"], "suppressed": True}  # its AUROC would give the 3 away
+    assert "auroc_oof" in res["variants"]["D"] and "suppressed" not in json.dumps(res["images_by_diabetes_status"])
+    assert all("auroc_oof" in v for n, v in res["variants"].items() if n != "A") and len(res["deltas"]) == 4
 
 
 def test_k3_end_to_end_reads_no_test_patient_extracts_nothing_and_reports_aggregates_only(tmp_path, mock, monkeypatch, capsys):
@@ -326,19 +382,28 @@ def test_k3_end_to_end_reads_no_test_patient_extracts_nothing_and_reports_aggreg
     assert all(0 < r["patients_split"]["pct_of_patients"] < 100 for r in a["per_seed"].values())
 
     # K3b: few positives without diabetes in this synthetic cohort, so the class counts and the D row are hidden
-    assert b["run"] and set(b["deltas"]) == {"M2 - M1", "M1 - M0"}
+    assert b["run"] and list(b["deltas"]) == list(k3.DELTAS) and b["primary_delta"] == "M2 - M1"
     n_pos_no = int(rows.loc[rows["diabetes"] == 0, "y"].sum())
     assert n_pos_no < 10 and b["images_by_diabetes_status"]["no"]["n_pos"] == "suppressed"
     assert b["images_by_diabetes_status"]["no"]["n"] == int((rows["diabetes"] == 0).sum())
     assert b["variants"]["D"] == {"what": k3.WHAT["D"], "suppressed": True}
-    assert all(0.5 < b["variants"][n]["auroc_oof"] <= 1 for n in ("M0", "M1", "M2"))
+    assert all(0.5 < b["variants"][n]["auroc_oof"] <= 1 for n in ("M0", "M1", "M2", "M1'", "M2'"))
+    # the A row follows the age table by the same rule: hidden exactly when a class count there is hidden
+    miss = rows["age"].isna().to_numpy()
+    small = min(int(rows["y"][miss].sum()), int((1 - rows["y"][miss]).sum()), int(rows["y"][~miss].sum())) < 10
+    assert miss.sum() >= 10 and ("suppressed" in b["variants"]["A"]) == small
+    assert (b["images_by_age"]["missing"]["n_pos"] == "suppressed") == small and b["images_by_age"]["missing"]["n"] == int(miss.sum())
 
     md = (rep / "k3_cv.md").read_text(encoding="utf-8")
     assert k3.NOTE in md and "not a replication" in md and h["note"] == k3.NOTE
     assert "The test split is not read" in md and "| test |" not in md and "(reproduced)" in md
     assert "| 42 (primary) |" in md and "| D | diabetes status alone, no image | suppressed |" in md
     assert "## K3c: InSight (Raghu et al. 2025)" in md and "Not done:" in md and "Hypertension" in md
-    assert "lower bound" in md and "no selection rule" in md and all(s in md for s in k3.LIMITATIONS)
+    assert "lower bound" not in md and "descriptive estimates for this pipeline" in md and "are not measured" in md
+    assert "no selection rule" in md and all(s in md for s in k3.LIMITATIONS)
+    assert k3.PRIMARY in md and "| **M2 − M1** | primary: adding diabetes status" in md
+    assert "| M2' − M1' | sensitivity: the same without any missing indicator |" in md and "| age | images | positives |" in md
+    assert "| A | age-missing indicator alone, no image and no age value |" in md
 
 
 def test_k3_stops_on_an_incomplete_cache_without_extracting_and_k3b_is_skipped_for_the_diabetes_cohort(tmp_path, mock, monkeypatch):
