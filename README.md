@@ -1,6 +1,6 @@
 # brset-fusion
 
-Does clinical metadata improve image-level classification of referable diabetic retinopathy from fundus photos? Experiments on BRSET v1.0.2.
+Frozen retinal foundation models for referable diabetic retinopathy screening on BRSET v1.0.2: do image-quality labels and two-eye fusion help under patient-level evaluation?
 
 Results so far (aggregate CV reports only): [`notebooks/fm_results.ipynb`](notebooks/fm_results.ipynb); project status: [`docs/STATUS.md`](docs/STATUS.md).
 
