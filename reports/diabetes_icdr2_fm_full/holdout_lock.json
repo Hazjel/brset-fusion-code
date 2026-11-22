@@ -1,0 +1,122 @@
+{
+  "note": "Written before any test-split value was used and before any test image, embedding or prediction was read or made. The label file is shared by all splits: it is read whole and the rows of test-split patients are dropped right after reading, unused, as in every stage since the split. From the first attempt on, the test split of this run counts as used: the command refuses to run again, and after a failed run only --resume-after-failure continues, with the models and thresholds frozen before the first attempt, as a further attempt listed here. This file is committed, so every attempt is in the git history.",
+  "cohort": "diabetes",
+  "target": "DR_ICDR >= 2",
+  "models": [
+    {
+      "name": "Q0",
+      "role": "primary",
+      "unit": "image",
+      "what": "frozen `dinov2_b` embedding + logistic regression, tuned with the stage-4 procedure (C and class_weight by grouped inner CV on train)"
+    },
+    {
+      "name": "F1",
+      "role": "primary",
+      "unit": "patient",
+      "what": "mean of the patient's Q0 image probabilities"
+    },
+    {
+      "name": "F0",
+      "role": "secondary",
+      "unit": "patient",
+      "what": "max of the patient's Q0 image probabilities (baseline of K2)"
+    },
+    {
+      "name": "retfound_green",
+      "role": "secondary",
+      "unit": "image",
+      "what": "frozen RETFound-Green embedding + the stage-3 probe (C by grouped inner CV on train)"
+    },
+    {
+      "name": "CNN",
+      "role": "secondary",
+      "unit": "image",
+      "what": "EfficientNet-B0, ImageNet weights, every layer fine-tuned on train (recipe of cnn_cv; early stopping and the learning rate on val_a)"
+    },
+    {
+      "name": "F1-CNN",
+      "role": "secondary",
+      "unit": "patient",
+      "what": "mean of the patient's CNN image probabilities"
+    }
+  ],
+  "attempts": [
+    {
+      "attempt": 1,
+      "id": "68496b4489a7415da73500f0780450ac",
+      "status": "completed",
+      "started_utc": "2026-11-22T14:18:48+00:00",
+      "git_commit": "4dc48b9c4a222fce7049d1e1db2f1ecf23f2415c",
+      "inputs": {
+        "stage4_selection": {
+          "config_hash": "e09243c377b9f0db3beff3dc183d9401c698536688415b91588665d3d3ca3f1d",
+          "split_sha256": "f4104f8e46edc3281bc035b510f327e89858e232e6535d5fa4132771921e3c4d",
+          "dev_inputs": {
+            "rows_sha256": "f69c49192230146676fbbfb53743832ceac907fb7588a64f1350f917e1f6f2cc",
+            "image_source_sha256": "947c248b6abfb06137936763374a2b01c738f3fc812a8b347a4c8f0865ff6d16",
+            "precision": "fp16",
+            "quality_eye_sha256": "7f11b571de55accfa17e8c3dbf06fe360c0974b360f7559a20e0467a67329184"
+          },
+          "git_commit": "2c5e037bb7e87a18e810b15d723be98597388ae7",
+          "created_utc": "2026-11-21T06:13:02+00:00"
+        },
+        "preproc_selection": {
+          "selected": "crop",
+          "backbone": "dinov2_b",
+          "role": "primary",
+          "config_hash": "0494139d8918a5b0be5d765dfb51025de53de18cb3e4e5a7ed25aae115fad88e",
+          "git_commit": "543220ca359d1e8816b7b2abde11f6c4c43dcb95",
+          "created_utc": "2026-11-21T09:54:21+00:00"
+        },
+        "stage3_selected": "retfound_green",
+        "selection_files_sha256": {
+          "stage4_selection.json": "41b0514957e777b046b3474d249f0e0bedaa1702933030c7cb2e0d96bdd79a35",
+          "preproc_selection.json": "4c3d2e4d913a6a391895e07b263fcea370dde1bc8e822fb2ee9ff547eb1e587f",
+          "fm_selection.json": "3d478a6a8d51748883843a222527e9d7d6162f8d45024e07a27b8ebdf4bbd3aa"
+        }
+      },
+      "fixed_before_test": {
+        "hyperparameters": {
+          "Q0": {
+            "C": 0.01,
+            "class_weight": null
+          },
+          "retfound_green": {
+            "C": 0.01
+          },
+          "CNN": {
+            "lr": 0.0003,
+            "val_a_auroc": [
+              0.975472972972973,
+              0.9847297297297297
+            ],
+            "epochs": [
+              8,
+              8
+            ]
+          }
+        },
+        "thresholds_val_b": {
+          "Q0": 0.3369339406490326,
+          "retfound_green": 0.37264443200081265,
+          "CNN": 0.5802926421165466,
+          "F1": 0.42657778412103653,
+          "F0": 0.475877583026886,
+          "F1-CNN": 0.4655199572443962
+        },
+        "snapshot_sha256": "736634d7c3fa4083edc9963d4b1749b42106d4f9a006362a045bbf035afd9bc0",
+        "cnn_checkpoint_sha256": "36694b59b11f08ff7a6eefea5b1ccbb5e670025a62518888eb26a17f42909dd5",
+        "backbone_recheck_min_cosine": {
+          "dinov2_b": 0.9999999999999998,
+          "retfound_green": 0.9999999999999998
+        },
+        "val_b_reproduced_max_abs_diff": {
+          "Q0": 0.0,
+          "retfound_green": 0.0,
+          "CNN": 0.0
+        }
+      },
+      "finished_utc": "2026-11-22T14:21:07+00:00"
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "note": "Written before any test-split value was used and before any test image, embedding or prediction was read or made. The label file is shared by all splits: it is read whole and the rows of test-split patients are dropped right after reading, unused, as in every stage since the split. From the first attempt on, the test split of this run counts as used: the command refuses to run again, and after a failed run only --resume-after-failure continues, with the models and thresholds frozen before the first attempt, as a further attempt listed here. This file is committed, so every attempt is in the git history.",
+  "cohort": "all",
+  "target": "DR_ICDR >= 2",
+  "models": [
+    {
+      "name": "Q0",
+      "role": "primary",
+      "unit": "image",
+      "what": "frozen `dinov2_b` embedding + logistic regression, tuned with the stage-4 procedure (C and class_weight by grouped inner CV on train)"
+    },
+    {
+      "name": "F1",
+      "role": "primary",
+      "unit": "patient",
+      "what": "mean of the patient's Q0 image probabilities"
+    },
+    {
+      "name": "F0",
+      "role": "secondary",
+      "unit": "patient",
+      "what": "max of the patient's Q0 image probabilities (baseline of K2)"
+    },
+    {
+      "name": "retfound_green",
+      "role": "secondary",
+      "unit": "image",
+      "what": "frozen RETFound-Green embedding + the stage-3 probe (C by grouped inner CV on train)"
+    }
+  ],
+  "attempts": [
+    {
+      "attempt": 1,
+      "id": "04823570fced452f840661090e98ca5c",
+      "status": "completed",
+      "started_utc": "2026-11-22T14:25:28+00:00",
+      "git_commit": "4dc48b9c4a222fce7049d1e1db2f1ecf23f2415c",
+      "inputs": {
+        "stage4_selection": {
+          "config_hash": "fac9b7475dcb0df9311f7f4b6616b588d29685bc8cb3e190dfbcb6c84b36f9db",
+          "split_sha256": "b697c94272549bbb9f4b2d1bac1fceaedaafcf38651c787efece0f7f54cc90ec",
+          "dev_inputs": {
+            "rows_sha256": "1ec0abc3950cd6bca5f9eea28310cb9d7aad61deda13bc2126773f842d40557e",
+            "image_source_sha256": "947c248b6abfb06137936763374a2b01c738f3fc812a8b347a4c8f0865ff6d16",
+            "precision": "fp16",
+            "quality_eye_sha256": "0f3b75174a0a7a2e977e2033463913e9db637dfc5945e56a14369e1b08543199"
+          },
+          "git_commit": "2c5e037bb7e87a18e810b15d723be98597388ae7",
+          "created_utc": "2026-11-21T06:25:30+00:00"
+        },
+        "preproc_selection": {
+          "selected": "crop",
+          "backbone": "dinov2_b",
+          "role": "supporting",
+          "config_hash": "b0b945b791c3295cdbb27370113ddd2aa8e22923cc973467438b952e0e0bbdec",
+          "git_commit": "543220ca359d1e8816b7b2abde11f6c4c43dcb95",
+          "created_utc": "2026-11-21T10:13:42+00:00"
+        },
+        "stage3_selected": "retfound_green",
+        "selection_files_sha256": {
+          "stage4_selection.json": "f58b08c4633bcf6897627cc9988c4dfb2d85a89ff6c110638c006d4f2de15bf1",
+          "preproc_selection.json": "dfdc203b41c7fefd9c09e6af22367ec0c9b399b0c378701ba40a2dfe2c47aba3",
+          "fm_selection.json": "079568f108888fe6f5962c198d61fbad853771c7cbf6423adcbbb450362ec2ea"
+        }
+      },
+      "fixed_before_test": {
+        "hyperparameters": {
+          "Q0": {
+            "C": 0.01,
+            "class_weight": null
+          },
+          "retfound_green": {
+            "C": 0.01
+          }
+        },
+        "thresholds_val_b": {
+          "Q0": 0.054426535964012146,
+          "retfound_green": 0.06737935852093754,
+          "F1": 0.07725409790873528,
+          "F0": 0.09285259991884232
+        },
+        "snapshot_sha256": "33b8291b61a0a62e2c73430e9c43f4020b113378df226354dcaefd9eabf016b3",
+        "cnn_checkpoint_sha256": null,
+        "backbone_recheck_min_cosine": {
+          "dinov2_b": 0.9999999999999998,
+          "retfound_green": 0.9999999999999998
+        },
+        "val_b_reproduced_max_abs_diff": {
+          "Q0": 0.0,
+          "retfound_green": 0.0
+        }
+      },
+      "finished_utc": "2026-11-22T14:29:53+00:00"
+    }
+  ]
+}

@@ -1,0 +1,565 @@
+{
+  "header": {
+    "cohort": "all",
+    "target": "DR_ICDR >= 2",
+    "analysis": "second",
+    "subset_patients": null,
+    "backbone": "dinov2_b",
+    "n_bootstrap": 2000,
+    "ece_bins": 15,
+    "min_cell": 10,
+    "stage4": {
+      "backbone": "dinov2_b",
+      "Cs": [
+        0.0001,
+        0.001,
+        0.01,
+        0.1,
+        1.0,
+        10.0
+      ],
+      "class_weight": [
+        null,
+        "balanced"
+      ],
+      "quality_weights": [
+        1.0,
+        0.5,
+        0.25
+      ],
+      "f3": {
+        "n_seeds": 3,
+        "attn_dim": 64,
+        "epochs": 30,
+        "lr": 0.001,
+        "weight_decay": 0.1,
+        "batch_size": 32
+      }
+    },
+    "stage3_Cs": [
+      0.001,
+      0.01,
+      0.1,
+      1.0
+    ],
+    "inner_folds": 3,
+    "train": {
+      "image_size": 512,
+      "batch_size": 16,
+      "epochs": 20,
+      "patience": 4,
+      "weight_decay": 0.0001,
+      "pretrained": true,
+      "amp": true
+    },
+    "cnn_cv": {
+      "lrs": [
+        0.0001,
+        0.0003
+      ],
+      "inner_val_frac": 0.15,
+      "seed": 0
+    },
+    "device": "cuda",
+    "counts": {
+      "splits": {
+        "train": {
+          "images": 11393,
+          "patients": 5966,
+          "positives": 647
+        },
+        "val_a": {
+          "images": 1214,
+          "patients": 639,
+          "positives": 66
+        },
+        "val_b": {
+          "images": 1223,
+          "patients": 640,
+          "positives": 75
+        },
+        "test": {
+          "images": 2436,
+          "patients": 1279,
+          "positives": 137
+        }
+      },
+      "test_patients": 1279,
+      "test_patients_referable": 83
+    },
+    "embeddings": {
+      "dinov2_b": {
+        "dim": 768,
+        "image_size": 392,
+        "device": "cuda",
+        "fp16": true,
+        "development": {
+          "n_reused": 13830,
+          "n_extracted": 0,
+          "extract_seconds": 0.0,
+          "peak_gpu_mb": null
+        },
+        "test": {
+          "n_reused": 374,
+          "n_extracted": 2062,
+          "extract_seconds": 99.8,
+          "peak_gpu_mb": 1158.6
+        }
+      },
+      "retfound_green": {
+        "dim": 384,
+        "image_size": 392,
+        "device": "cuda",
+        "fp16": true,
+        "development": {
+          "n_reused": 13830,
+          "n_extracted": 0,
+          "extract_seconds": 0.0,
+          "peak_gpu_mb": null
+        },
+        "test": {
+          "n_reused": 374,
+          "n_extracted": 2062,
+          "extract_seconds": 92.2,
+          "peak_gpu_mb": 487.1
+        }
+      }
+    },
+    "selection": {
+      "stage4": {
+        "final_models": [
+          {
+            "contribution": "K1",
+            "variant": "Q0",
+            "unit": "image",
+            "reason": "the baseline Q0 has the highest mean CV AUROC"
+          },
+          {
+            "contribution": "K2",
+            "variant": "F1",
+            "unit": "patient",
+            "reason": "F1 has the highest mean CV AUROC; the 95% CI of its \u0394AUROC against F0 [+0.0013, +0.0039] lies above 0"
+          }
+        ],
+        "decision_rule": "Fixed before any result, for K1 (baseline Q0, candidates Q1-Q3) and K2 (baseline F0, candidates F1-F2) separately: the variant with the highest mean CV AUROC enters the final model list only if the 95% CI of its \u0394AUROC against the baseline (paired patient bootstrap) lies above 0; otherwise the baseline enters. F3 and QF are reported and take no part in the rule.",
+        "backbone": "dinov2_b",
+        "backbone_note": "Backbone: `dinov2_b` (stage4.backbone), a supervisor decision (Pak Rifki, 2026-11-21) made before the test split was used. The stage-3 selection rule chose `retfound_green`.",
+        "git_commit": "2c5e037bb7e87a18e810b15d723be98597388ae7",
+        "created_utc": "2026-11-21T06:25:30+00:00"
+      },
+      "preproc": {
+        "selected": "crop",
+        "backbone": "dinov2_b",
+        "role": "supporting",
+        "reason": "the baseline crop has the highest mean CV AUROC",
+        "git_commit": "543220ca359d1e8816b7b2abde11f6c4c43dcb95",
+        "created_utc": "2026-11-21T10:13:42+00:00"
+      },
+      "stage3_selected": "retfound_green",
+      "made_after_a_holdout_report": false
+    },
+    "seconds": {
+      "before_lock": 252,
+      "after_lock": 265
+    },
+    "git_commit": "4dc48b9c4a222fce7049d1e1db2f1ecf23f2415c",
+    "checks": {
+      "patients_disjoint_across_splits": true,
+      "both_classes_in_every_split": true,
+      "splits_checked": [
+        "train",
+        "val_a",
+        "val_b",
+        "test"
+      ],
+      "prevalence_warnings": []
+    },
+    "notes": [
+      "Every model is fitted on the train split only. val_a is used by the CNN alone (early stopping and the choice of the learning rate); val_b gives the decision threshold of every model (Youden; per image for the image models, per patient for F0 / F1 / F1-CNN). The models, hyperparameters and thresholds were frozen before the lock and are listed in it; a resumed attempt reuses them unchanged.",
+      "Before the lock no test-split value is used, and no test image, embedding or prediction is read or made. The label file is shared by all splits: it is read whole and the rows of test-split patients are dropped right after reading, unused, as in every stage since the split.",
+      "Secondary rows and the paired comparisons are descriptive. They were listed before the test split was opened and are not used to choose anything.",
+      "AUROC CI: 95% percentile interval of the patient bootstrap (whole patients resampled; per patient every patient is one unit). Sensitivity, specificity, PPV and NPV are taken at the val_b threshold; sensitivity at 90% specificity is read off the test ROC curve and uses no threshold from val_b.",
+      "Calibration (Brier, ECE): Q0 may be fitted with balanced class weights (see the hyperparameters), and the CNN uses class-weighted BCE; both shift probabilities upward. F0 / F1 are aggregates of image probabilities scored against the patient label (referable when any image is), for which they were not calibrated. AUROC does not depend on any of this.",
+      "The CNN is one network (one training seed), trained for the diabetes cohort only (computing time).",
+      "Patient subgroups use the patient's first recorded camera, age and sex.",
+      "The diabetes and the all-patients run have separate patient splits, each made on its own cohort, so a patient in the test split of one run can be in the development split of the other. Within a run no test-split patient was used before this evaluation. The two reports are therefore not independent of each other, and decisions that drew on both development sets (the supervisor's choice of the backbone followed both stage-3 CV reports) were not blind to those patients."
+    ]
+  },
+  "models": {
+    "Q0": {
+      "auroc": 0.952121360286764,
+      "auprc": 0.7714177193456473,
+      "sensitivity": 0.8613138686131386,
+      "specificity": 0.9212701174423662,
+      "brier": 0.023129645735025406,
+      "ece": 0.007223289685988954,
+      "threshold": 0.054426535964012146,
+      "auroc_ci95": [
+        0.9268129754212464,
+        0.9736556721031714
+      ],
+      "ppv": 0.39464882943143814,
+      "npv": 0.9911090313523632,
+      "sens_at_spec90": 0.8832116788321168
+    },
+    "F1": {
+      "auroc": 0.9595942297618567,
+      "auprc": 0.8266960117351583,
+      "sensitivity": 0.8554216867469879,
+      "specificity": 0.9431438127090301,
+      "brier": 0.024303019090822692,
+      "ece": 0.01314658456384381,
+      "threshold": 0.07725409790873528,
+      "auroc_ci95": [
+        0.9283713088290698,
+        0.9828641471781838
+      ],
+      "ppv": 0.5107913669064749,
+      "npv": 0.9894736842105263,
+      "sens_at_spec90": 0.891566265060241
+    },
+    "F0": {
+      "auroc": 0.9587681831002941,
+      "auprc": 0.7973727828287268,
+      "sensitivity": 0.8674698795180723,
+      "specificity": 0.9280936454849499,
+      "brier": 0.024754006657713244,
+      "ece": 0.015567629894675939,
+      "threshold": 0.09285259991884232,
+      "auroc_ci95": [
+        0.9283082324748166,
+        0.9822656689414109
+      ],
+      "ppv": 0.45569620253164556,
+      "npv": 0.9901873327386262,
+      "sens_at_spec90": 0.891566265060241
+    },
+    "retfound_green": {
+      "auroc": 0.946133355346501,
+      "auprc": 0.7576197215621051,
+      "sensitivity": 0.8321167883211679,
+      "specificity": 0.9273597216180949,
+      "brier": 0.023054691306306052,
+      "ece": 0.008090502367574507,
+      "threshold": 0.06737935852093754,
+      "auroc_ci95": [
+        0.919681440981198,
+        0.9688590250086118
+      ],
+      "ppv": 0.40569395017793597,
+      "npv": 0.9893271461716937,
+      "sens_at_spec90": 0.8686131386861314
+    }
+  },
+  "pairs": {
+    "F1 - F0": {
+      "unit": "patient",
+      "delta": 0.0008260466615626072,
+      "ci95": [
+        -0.0018856025375234397,
+        0.0038337038446708033
+      ]
+    },
+    "retfound_green - Q0": {
+      "unit": "image",
+      "delta": -0.00598800494026297,
+      "ci95": [
+        -0.020052957194354706,
+        0.00872173695634675
+      ]
+    }
+  },
+  "subgroups": {
+    "Q0": {
+      "sex": {
+        "female": {
+          "n": 1542,
+          "n_pos": 68,
+          "models": {
+            "Q0": {
+              "auroc": 0.9343822332189321,
+              "sensitivity": 0.8235294117647058,
+              "specificity": 0.9246947082767978,
+              "auroc_sd": null
+            }
+          }
+        },
+        "male": {
+          "n": 894,
+          "n_pos": 69,
+          "models": {
+            "Q0": {
+              "auroc": 0.9701361440491875,
+              "sensitivity": 0.8985507246376812,
+              "specificity": 0.9151515151515152,
+              "auroc_sd": null
+            }
+          }
+        }
+      },
+      "age_band": {
+        "<50": {
+          "n": 418,
+          "n_pos": 14,
+          "models": {
+            "Q0": {
+              "auroc": 0.9745403111739745,
+              "sensitivity": 0.9285714285714286,
+              "specificity": 0.9579207920792079,
+              "auroc_sd": null
+            }
+          }
+        },
+        "50-64": {
+          "n": 501,
+          "n_pos": 35,
+          "models": {
+            "Q0": {
+              "auroc": 0.9913549969343961,
+              "sensitivity": 1.0,
+              "specificity": 0.9334763948497854,
+              "auroc_sd": null
+            }
+          }
+        },
+        ">=65": {
+          "n": 681,
+          "n_pos": 51,
+          "models": {
+            "Q0": {
+              "auroc": 0.9291627762215997,
+              "sensitivity": 0.7843137254901961,
+              "specificity": 0.8873015873015873,
+              "auroc_sd": null
+            }
+          }
+        },
+        "missing": {
+          "n": 836,
+          "n_pos": 37,
+          "models": {
+            "Q0": {
+              "auroc": 0.9271724791124041,
+              "sensitivity": 0.8108108108108109,
+              "specificity": 0.9224030037546934,
+              "auroc_sd": null
+            }
+          }
+        }
+      },
+      "camera": {
+        "Canon CR": {
+          "n": 1605,
+          "n_pos": 100,
+          "models": {
+            "Q0": {
+              "auroc": 0.9566976744186046,
+              "sensitivity": 0.86,
+              "specificity": 0.9189368770764119,
+              "auroc_sd": null
+            }
+          }
+        },
+        "NIKON NF5050": {
+          "n": 831,
+          "n_pos": 37,
+          "models": {
+            "Q0": {
+              "auroc": 0.9414527878003949,
+              "sensitivity": 0.8648648648648649,
+              "specificity": 0.9256926952141058,
+              "auroc_sd": null
+            }
+          }
+        }
+      }
+    },
+    "F1": {
+      "sex": {
+        "female": {
+          "n": 801,
+          "n_pos": 40,
+          "models": {
+            "F1": {
+              "auroc": 0.9398488830486201,
+              "sensitivity": 0.825,
+              "specificity": 0.9474375821287779,
+              "auroc_sd": null
+            }
+          }
+        },
+        "male": {
+          "n": 478,
+          "n_pos": 43,
+          "models": {
+            "F1": {
+              "auroc": 0.9780272654370488,
+              "sensitivity": 0.8837209302325582,
+              "specificity": 0.9356321839080459,
+              "auroc_sd": null
+            }
+          }
+        }
+      },
+      "age_band": {
+        "<50": {
+          "n": 216,
+          "n_pos": "suppressed",
+          "models": "suppressed"
+        },
+        "50-64": {
+          "n": 260,
+          "n_pos": "suppressed",
+          "models": "suppressed"
+        },
+        ">=65": {
+          "n": 357,
+          "n_pos": 30,
+          "models": {
+            "F1": {
+              "auroc": 0.9332313965341488,
+              "sensitivity": 0.8,
+              "specificity": 0.9204892966360856,
+              "auroc_sd": null
+            }
+          }
+        },
+        "missing": {
+          "n": 446,
+          "n_pos": 25,
+          "models": {
+            "F1": {
+              "auroc": 0.9440380047505939,
+              "sensitivity": 0.84,
+              "specificity": 0.9501187648456056,
+              "auroc_sd": null
+            }
+          }
+        }
+      },
+      "camera": {
+        "Canon CR": {
+          "n": 836,
+          "n_pos": 58,
+          "models": {
+            "F1": {
+              "auroc": 0.9612844605974648,
+              "sensitivity": 0.8448275862068966,
+              "specificity": 0.9383033419023136,
+              "auroc_sd": null
+            }
+          }
+        },
+        "NIKON NF5050": {
+          "n": 443,
+          "n_pos": 25,
+          "models": {
+            "F1": {
+              "auroc": 0.9561722488038278,
+              "sensitivity": 0.88,
+              "specificity": 0.9521531100478469,
+              "auroc_sd": null
+            }
+          }
+        }
+      }
+    }
+  },
+  "cnn": null,
+  "lock": {
+    "note": "Written before any test-split value was used and before any test image, embedding or prediction was read or made. The label file is shared by all splits: it is read whole and the rows of test-split patients are dropped right after reading, unused, as in every stage since the split. From the first attempt on, the test split of this run counts as used: the command refuses to run again, and after a failed run only --resume-after-failure continues, with the models and thresholds frozen before the first attempt, as a further attempt listed here. This file is committed, so every attempt is in the git history.",
+    "cohort": "all",
+    "target": "DR_ICDR >= 2",
+    "models": [
+      {
+        "name": "Q0",
+        "role": "primary",
+        "unit": "image",
+        "what": "frozen `dinov2_b` embedding + logistic regression, tuned with the stage-4 procedure (C and class_weight by grouped inner CV on train)"
+      },
+      {
+        "name": "F1",
+        "role": "primary",
+        "unit": "patient",
+        "what": "mean of the patient's Q0 image probabilities"
+      },
+      {
+        "name": "F0",
+        "role": "secondary",
+        "unit": "patient",
+        "what": "max of the patient's Q0 image probabilities (baseline of K2)"
+      },
+      {
+        "name": "retfound_green",
+        "role": "secondary",
+        "unit": "image",
+        "what": "frozen RETFound-Green embedding + the stage-3 probe (C by grouped inner CV on train)"
+      }
+    ],
+    "attempts": [
+      {
+        "attempt": 1,
+        "id": "04823570fced452f840661090e98ca5c",
+        "status": "completed",
+        "started_utc": "2026-11-22T14:25:28+00:00",
+        "git_commit": "4dc48b9c4a222fce7049d1e1db2f1ecf23f2415c",
+        "inputs": {
+          "stage4_selection": {
+            "config_hash": "fac9b7475dcb0df9311f7f4b6616b588d29685bc8cb3e190dfbcb6c84b36f9db",
+            "split_sha256": "b697c94272549bbb9f4b2d1bac1fceaedaafcf38651c787efece0f7f54cc90ec",
+            "dev_inputs": {
+              "rows_sha256": "1ec0abc3950cd6bca5f9eea28310cb9d7aad61deda13bc2126773f842d40557e",
+              "image_source_sha256": "947c248b6abfb06137936763374a2b01c738f3fc812a8b347a4c8f0865ff6d16",
+              "precision": "fp16",
+              "quality_eye_sha256": "0f3b75174a0a7a2e977e2033463913e9db637dfc5945e56a14369e1b08543199"
+            },
+            "git_commit": "2c5e037bb7e87a18e810b15d723be98597388ae7",
+            "created_utc": "2026-11-21T06:25:30+00:00"
+          },
+          "preproc_selection": {
+            "selected": "crop",
+            "backbone": "dinov2_b",
+            "role": "supporting",
+            "config_hash": "b0b945b791c3295cdbb27370113ddd2aa8e22923cc973467438b952e0e0bbdec",
+            "git_commit": "543220ca359d1e8816b7b2abde11f6c4c43dcb95",
+            "created_utc": "2026-11-21T10:13:42+00:00"
+          },
+          "stage3_selected": "retfound_green",
+          "selection_files_sha256": {
+            "stage4_selection.json": "f58b08c4633bcf6897627cc9988c4dfb2d85a89ff6c110638c006d4f2de15bf1",
+            "preproc_selection.json": "dfdc203b41c7fefd9c09e6af22367ec0c9b399b0c378701ba40a2dfe2c47aba3",
+            "fm_selection.json": "079568f108888fe6f5962c198d61fbad853771c7cbf6423adcbbb450362ec2ea"
+          }
+        },
+        "fixed_before_test": {
+          "hyperparameters": {
+            "Q0": {
+              "C": 0.01,
+              "class_weight": null
+            },
+            "retfound_green": {
+              "C": 0.01
+            }
+          },
+          "thresholds_val_b": {
+            "Q0": 0.054426535964012146,
+            "retfound_green": 0.06737935852093754,
+            "F1": 0.07725409790873528,
+            "F0": 0.09285259991884232
+          },
+          "snapshot_sha256": "33b8291b61a0a62e2c73430e9c43f4020b113378df226354dcaefd9eabf016b3",
+          "cnn_checkpoint_sha256": null,
+          "backbone_recheck_min_cosine": {
+            "dinov2_b": 0.9999999999999998,
+            "retfound_green": 0.9999999999999998
+          },
+          "val_b_reproduced_max_abs_diff": {
+            "Q0": 0.0,
+            "retfound_green": 0.0
+          }
+        },
+        "finished_utc": "2026-11-22T14:29:53+00:00"
+      }
+    ]
+  }
+}
