@@ -85,7 +85,7 @@ Python 3.12. Install the CUDA build of PyTorch first, then the rest:
 pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121
 pip install -r requirements.txt
 pip install -e .
-python -m pytest            # synthetic data, CPU, about 8 minutes
+python -m pytest            # synthetic data, CPU, about 10 minutes
 ```
 
 The ImageNet EfficientNet-B0 weights (20 MB) download once on the first real run. The tests don't download anything.
@@ -137,7 +137,7 @@ python -m brset_fusion.probe --config config.local.yaml --preset configs/<preset
 ```
 
 - Model selection (third command, no `--stage`): embeds the train and validation images only, then runs a 5-fold CV grouped by patient on train + validation. The rows of the test-split patients (listed in `split.csv`) are dropped from the label file before the schema check and before any target is built. Their images and cached embeddings are not read, and `fm_cv.md` lists the train and validation counts only. The `--stage schema` and `--stage split` commands before it are the preflight; they do read every row. The paired patient bootstrap of the mean fold ΔAUROC applies a rule fixed in advance: the highest CV AUROC wins, unless its CI against another backbone includes 0, in which case the lighter one is chosen (DINOv2-S / RETFound-Green before DINOv2-B). It writes `fm_cv.md` and `fm_selection.json`: the selected backbone, the rule, a hash of the config keys that can change the selection, a hash of the split file, a fingerprint of the development data (hash of the train and validation rows with their labels, hash of the image folder and extension, fp16/fp32) and the git commit. Each run also checks the counts and class balance of the splits it reads, patient overlap between splits and CV folds, embedding shape and NaN values.
-- Test split (fourth command): refuses to run when `fm_selection.json` is missing, or was made with a different config, split or development data; this is checked on the train and validation rows before the test rows are loaded. It then validates the test rows, checks the test split's counts and classes, embeds the test images, fits on train, takes the threshold on `val_b` and evaluates once on test. `fm_holdout.md` gives the selected backbone as the primary result. The other backbones and the EfficientNet-B0 baseline are secondary rows, labelled as not used for selection. Do not use them to choose a model.
+- Test split (fourth command): refuses to run when `fm_selection.json` is missing, or was made with a different config, split or development data; this is checked on the train and validation rows before the test rows are loaded. It then validates the test rows, checks the test split's counts and classes, embeds the test images, fits on train, takes the threshold on `val_b` and evaluates once on test. `fm_holdout.md` gives the selected backbone as the primary result. The other backbones and the EfficientNet-B0 baseline are secondary rows, labelled as not used for selection. Do not use them to choose a model. For the two full presets, do not run this command: "Final holdout (once)" below replaces it and refuses to run in a folder that holds `fm_holdout.json`.
 - The config keys covered by the hash are the cohort, target threshold, `subset_patients`, `split`, `fm.backbones`, `fm.image_size`, `fm.Cs`, `fm.n_folds`, `fm.inner_folds`, `eval.n_bootstrap` and `eval.bootstrap_seed`. If one of them changes after the selection, run the third command again first. The same holds when the train or validation rows or their labels change (for example through a `schema` setting or a new label file), when `paths.image_dir` or `paths.image_ext` changes, or when the device changes between GPU (fp16) and CPU (fp32). Output folders, the cache location, batch size and workers can change freely.
 - Optional EfficientNet-B0 baseline on the same split (one seed, 512 px): run `python -m brset_fusion.run --config config.local.yaml --preset configs/<preset>.yaml --stage train` before the fourth command.
 - `--stage embed` only extracts the train and validation embeddings. The `extraction (s)` column of a report is the time for the images extracted in that run; use the pilot's value to estimate the full runs.
@@ -239,6 +239,44 @@ python -m brset_fusion.cnn_cv --config config.local.yaml --preset configs/fm_dia
 
 Send back `reports/diabetes_icdr2_fm_full/` only (`cnn_cv.json`, `cnn_cv.md`). Do not send `runs/`.
 
+## Final holdout (once)
+
+The test split (15% of the patients, set aside by `--stage split` and read by none of the stages above) is evaluated **once per patient group**, for the final model list that was fixed before it was opened. These are the numbers the paper reports. **A second run is refused.** A repeat cannot happen without showing in the report and in the git history, so check everything before the first run.
+
+Run it after stage 4 and the preprocessing check of the same preset, on the same machine and GPU and with the same config, with nothing changed since. Close other programs that use the GPU. Do not interrupt the run once it prints that `holdout_lock.json` was written.
+
+```sh
+python -m brset_fusion.holdout --config config.local.yaml --preset configs/fm_diabetes_full.yaml   # primary analysis: diabetes cohort
+python -m brset_fusion.holdout --config config.local.yaml --preset configs/fm_all_full.yaml        # second analysis: all patients
+```
+
+Do **not** run `python -m brset_fusion.probe ... --stage holdout` (the older stage-3 command) for these two presets. It reads the test split too, and the final holdout then refuses to run in that folder.
+
+- What is evaluated:
+  - Primary (the claim): frozen DINOv2-B (crop, CLS) + the logistic regression `Q0`, tuned with the stage-4 procedure, per image; `F1`, the mean of the patient's `Q0` probabilities, per patient. The diabetes cohort is the primary analysis, all patients the second.
+  - Secondary, listed before the test split was opened and used to choose nothing: `F0` (max per patient; confirms K2 on the test split); `retfound_green` + the stage-3 probe (the backbone the stage-3 rule had selected, for transparency); and, in the diabetes cohort only (computing time), the fine-tuned EfficientNet-B0 with the `cnn_cv` recipe, per image (`CNN`) and per patient (`F1-CNN`).
+- Fitting: every model is fitted on the train split only. `Q0` and RETFound-Green pick their hyperparameters by grouped inner CV on train, as in stages 4 and 3. The CNN trains one network per learning rate of `cnn_cv.lrs` on train; early stopping and the choice of the learning rate use the val_a AUROC. Thresholds are Youden on val_b (per image for the image models, per patient for `F0` / `F1` / `F1-CNN`) and are used as they are on the test split.
+- Order of a run:
+  1. It stops if the folder already holds a test-split report: `holdout_lock.json`, `fm_holdout.json` (`probe --stage holdout`) or `metrics.json` (`run --stage eval`).
+  2. On the development rows only, it checks that `stage4_selection.json` lists K1 = `Q0` and K2 = `F1` and was made with the current config, `split.csv` and development data (hashes, as `probe --stage holdout` checks `fm_selection.json`), and that `preproc_selection.json` selected crop. If not, it stops.
+  3. Still on development data only, it fits every model and fixes the thresholds. Two dry runs follow: 32 train images go through each backbone again and must reproduce their cached embeddings (the test embeddings have to be made the same way), and the evaluation, the plots and both report files are produced once on val_b and thrown away.
+  4. It writes `reports/<run>/holdout_lock.json`: UTC time, git commit, input hashes, the model list, and the hyperparameters and thresholds of step 3.
+  5. Only then it loads the test rows, extracts their embeddings (GPU), applies the fixed models and writes the reports.
+
+  A stop in steps 1–3 leaves no lock; fix the cause and run the command again.
+- If a run fails after the lock was written (crash, out of memory, Ctrl+C): the lock stays and lists the attempt as `failed` (`started` if the process was killed). The plain command is refused from then on. `--resume-after-failure` starts a further attempt, which is added to the lock and reported in `final_holdout.md` ("this is attempt 2"). The CNN of the earlier attempt is read back from `runs/<run>/holdout/` and not trained again. The flag is refused when no run has failed, and after a completed run. Commit `holdout_lock.json` with the reports, so every attempt is in the git history.
+- Metrics on the test split, per image and per patient: AUROC with a 95% CI (patient bootstrap, 2,000 resamples) and AUPRC; sensitivity, specificity, PPV and NPV at the val_b threshold; sensitivity at 90% specificity; Brier score, ECE and the calibration plot.
+- Paired comparisons, ΔAUROC with a patient-bootstrap CI on the same images or patients: `F1 − F0`, `retfound_green − Q0`, and in the diabetes cohort `CNN − Q0` and `F1-CNN − F1`. Descriptive, no selection rule.
+- Subgroups of the primary model (`Q0` per image, `F1` per patient): camera, sex and age band, with the small-cell rule of "Data rules".
+- Output, aggregates and hashes only, next to the other reports (which are read at most, never written): `reports/<run>/final_holdout.json`, `final_holdout.md`, `roc.png` and `calibration.png` (primary model), and `holdout_lock.json`. Local only, never sent: `runs/<run>/holdout/` (the CNN checkpoints, and `fold0.json` and `predictions.csv` with per-image probabilities).
+- The test results can come out lower than the CV estimates. They are reported as they are.
+- Expected run time on the RTX 3060 (6 GB). These are estimates from the times of earlier stages; this command has not been run on BRSET.
+  - Diabetes cohort: about 10 to 20 minutes. Most of it is the two CNN trainings, which run before the lock. In `cnn_cv`, a fold (two networks on 1,488 images) took 331 to 658 s, and one fold 1,487 s; the train split here has 1,795 images. The test embeddings (about 390 images per backbone, fewer when a shared `paths.embed_cache` already holds some from the all-patients run) take 15 s to about 2 minutes per backbone at the rates of stage 3 and the preprocessing check (3 to 33 images per second).
+  - All patients: about 5 to 15 minutes; no CNN. Reading the cached development embeddings of the two backbones takes about 3 minutes. The test split has about 2,400 images per backbone: 1 to 2 minutes each at 23 to 37 images per second, and up to about 14 minutes each at the slowest rate seen in stage 3 (3 images per second, photos read from disk for the first time).
+  - With another program on the GPU, extraction ran about 10 times slower in a synthetic test of this command (2 images per second for DINOv2-B). Peak GPU memory is 3.7 GB for the CNN (batch 16, 512 px) and 1.2 GB for extraction.
+
+Send back `reports/diabetes_icdr2_fm_full/` and `reports/all_icdr2_fm_full/` only. Do not send `runs/`.
+
 ## What the pipeline does
 
 - Cohort: `diabetes` = yes (primary), or everyone (`--cohort all`). Target: `DR_ICDR >= 2` (secondary `>= 1`).
@@ -259,4 +297,4 @@ Send back `reports/diabetes_icdr2_fm_full/` only (`cnn_cv.json`, `cnn_cv.md`). D
   - Subgroups by sex, age band (<50, 50–64, ≥65) and camera.
   - Grad-CAM for the top 8 test images, saved to `runs/<run>/gradcam_LOCAL_ONLY/` only.
 
-Layout: `src/brset_fusion/{config,data,split,models,train,evaluate,report,run}.py`, frozen-embedding probes in `embed.py` and `probe.py`, stage 4 in `stage4.py`, the preprocessing check in `preproc.py`, K3 in `k3.py`, the fine-tuned CNN baseline in `cnn_cv.py`, `configs/{default,fm_smoke,fm_pilot,fm_diabetes_full,fm_all_full}.yaml`, `tests/`.
+Layout: `src/brset_fusion/{config,data,split,models,train,evaluate,report,run}.py`, frozen-embedding probes in `embed.py` and `probe.py`, stage 4 in `stage4.py`, the preprocessing check in `preproc.py`, K3 in `k3.py`, the fine-tuned CNN baseline in `cnn_cv.py`, the final holdout in `holdout.py`, `configs/{default,fm_smoke,fm_pilot,fm_diabetes_full,fm_all_full}.yaml`, `tests/`.
