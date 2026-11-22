@@ -4,38 +4,54 @@ patient; frozen stage4.backbone) and the secondary comparators that were fixed b
     python -m brset_fusion.holdout --config config.local.yaml --preset configs/fm_diabetes_full.yaml   # primary analysis
     python -m brset_fusion.holdout --config config.local.yaml --preset configs/fm_all_full.yaml        # second analysis
 
-ONCE per patient group. The order of main() is the protocol:
+ONCE per patient group. What the lock guarantees: before holdout_lock.json is written, no test-split value is used
+and no test image, embedding or prediction is read or made. It does not say that no byte of a test row was read: the
+label file is shared by all splits, so it is read whole and the rows of test-split patients are dropped right after
+reading, unused, as in every stage since the split (run._with_split with a split filter).
 
-1. prior_attempts: stops when the test split of this run was evaluated before (holdout_lock.json of a finished run,
+The order of main() is the protocol:
+
+1. mutex: one holdout process per run folder, from the first check to the last write. finish: if the reports of the
+   last attempt are complete and only the lock still says `started`, the lock is finalised and nothing else is done.
+   prior_attempts: stops when the test split of this run was evaluated before (a completed holdout_lock.json,
    fm_holdout.json of `probe --stage holdout`, metrics.json of `run --stage eval`).
 2. Development rows only (train + val_a + val_b, loaded as probe's default stage loads them). load_selections stops
    unless stage4_selection.json lists K1 = Q0 and K2 = F1 and was made with this config, split.csv and development
-   data, and preproc_selection.json selected crop.
-3. fit_models, still on development rows only: every model is fitted on train; Q0 with the tuning of stage 4
+   data, and preproc_selection.json selected crop. recheck: a dry run of the extraction on train images.
+3. First attempt: fit_models, on development rows only. Every model is fitted on train; Q0 with the tuning of stage 4
    (stage4.search), RETFound-Green with the stage-3 probe (probe.fit_probe), the CNN with the cnn_cv recipe (one
    network per learning rate of cnn_cv.lrs, early stopping and the choice of the learning rate on the val_a AUROC).
-   Thresholds: Youden on val_b, per image for the image models and per patient for F0 / F1. recheck and rehearse are
-   dry runs, on development data, of what comes after the lock (extraction; evaluation, plots and report).
-4. save_lock writes holdout_lock.json (new_lock: UTC time, git commit, input hashes, model list, the hyperparameters
-   and thresholds of step 3). A first run creates the file; an existing file stops the run in step 1. After a failed
-   run, --resume-after-failure records a further attempt in the same file and in the report.
-5. open_test: only now the test rows are loaded (run._with_split without a split filter), their embeddings extracted
-   and the fixed models applied. evaluate_test: metrics, paired comparisons, subgroups of the primary model.
+   Thresholds: Youden on val_b, per image for the image models and per patient for F0 / F1. freeze writes all of it to
+   run_dir/holdout/frozen.joblib. A later attempt fits nothing: thaw takes that snapshot as it is, and stops when the
+   selections, the split, the development data, the model list or the CNN recipe differ from it.
+4. verify: the frozen models are applied to val_b the way they are applied to the test split and must give the
+   stored val_b probabilities; the chosen CNN checkpoint (sha256 frozen) is loaded here and kept for the test rows.
+   rehearse: evaluation, plots and both report files once on val_b, thrown away.
+5. save_lock writes holdout_lock.json (new_lock: attempt id, UTC time, git commit, input hashes, model list, the
+   hyperparameters, thresholds and snapshot hash). A first run creates the file. After a failed run,
+   --resume-after-failure records a further attempt; a completed lock is never overwritten.
+6. open_test: only now the test rows are kept (run._with_split without a split filter), their embeddings extracted
+   and the frozen models applied. evaluate_test: metrics, paired comparisons, subgroups of the primary model.
+   final_holdout.json is written last; the lock is then set to `completed` (finish repeats that step after a crash).
 
 Writes final_holdout.json / .md, roc.png, calibration.png and holdout_lock.json next to the other reports, which are
-read at most and never written. Aggregates and hashes only. Per-image output (CNN checkpoints, probabilities) stays in
-run_dir/holdout/. Everything is descriptive: nothing here selects a model."""
+read at most and never written. Aggregates and hashes only. Per-image output (snapshot, CNN checkpoints,
+probabilities) stays in run_dir/holdout/. Everything is descriptive: nothing here selects a model."""
 import argparse
 import hashlib
 import json
 import os
 import tempfile
 import time
+import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pandas as pd
+from filelock import FileLock, Timeout  # installed with torch
 from sklearn.metrics import roc_curve
 
 from . import cnn_cv, probe, stage4
@@ -58,15 +74,25 @@ RFG = "retfound_green"
 FUSION = {"F1": ("Q0", "mean"), "F0": ("Q0", "max"), "F1-CNN": ("CNN", "mean")}  # patient score <- image model, how
 PAIRS = (("F1", "F0"), (RFG, "Q0"), ("CNN", "Q0"), ("F1-CNN", "F1"))  # a - b on the same images or patients
 RECHECK_N, RECHECK_MIN_COS = 32, 0.999
-LOCK_NOTE = ("Written before any test-split row, image or embedding was read. From then on the test split of this run "
-             "counts as used: the command refuses to run again, and after a failed run only --resume-after-failure "
-             "continues, as a further attempt listed here. This file is committed, so every attempt is in the git "
-             "history.")
+FROZEN, MUTEX, PID = "frozen.joblib", "holdout.mutex", "holdout.pid"  # in run_dir/holdout, local only
+# largest difference allowed between the val_b probabilities a frozen model gives now and the stored ones
+ATOL, ATOL_CNN = 1e-6, 1e-3
+UNUSED = "No test-split value was used, and no test image, embedding or prediction was read or made."
+SHARED = ("The label file is shared by all splits: it is read whole and the rows of test-split patients are dropped "
+          "right after reading, unused, as in every stage since the split.")
+LOCK_NOTE = ("Written before any test-split value was used and before any test image, embedding or prediction was read "
+             f"or made. {SHARED} From the first attempt on, the test split of this run counts as used: the command "
+             "refuses to run again, and after a failed run only --resume-after-failure continues, with the models and "
+             "thresholds frozen before the first attempt, as a further attempt listed here. This file is committed, so "
+             "every attempt is in the git history.")
+DEVIATION = ("{} Continuing would be a protocol deviation, not a resume: after the test split was opened, the run may "
+             "only be finished with what was frozen before it. Restore the state of the first attempt. " + UNUSED)
 NOTES = [
     "Every model is fitted on the train split only. val_a is used by the CNN alone (early stopping and the choice of "
     "the learning rate); val_b gives the decision threshold of every model (Youden; per image for the image models, "
-    "per patient for F0 / F1 / F1-CNN). The hyperparameters and thresholds were fixed before the test split was read "
-    "and are listed in the lock.",
+    "per patient for F0 / F1 / F1-CNN). The models, hyperparameters and thresholds were frozen before the lock and "
+    "are listed in it; a resumed attempt reuses them unchanged.",
+    "Before the lock no test-split value is used, and no test image, embedding or prediction is read or made. " + SHARED,
     "Secondary rows and the paired comparisons are descriptive. They were listed before the test split was opened and "
     "are not used to choose anything.",
     "AUROC CI: 95% percentile interval of the patient bootstrap (whole patients resampled; per patient every patient "
@@ -109,9 +135,77 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def prior_attempts(out: Path, resume: bool) -> list[dict]:
-    """The attempts already in the lock ([] for a first run). Exits unless this run may open the test split. Reads
-    report files of this folder only."""
+def _sha(f: Path) -> str:
+    return hashlib.sha256(f.read_bytes()).hexdigest()
+
+
+def _write(f: Path, text: str):
+    """Replaces f in one step, so a crash leaves the old file or the new one, never a part of it."""
+    tmp = f.with_name(f.name + ".tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, f)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+@contextmanager
+def mutex(work: Path):
+    """One holdout process per run folder, from the first check to the last write. The operating system holds the
+    file lock for the life of the process: a live run always blocks a second one, and a killed run never does. Yields
+    the PID that a killed earlier run left behind, or None."""
+    lock, pid = FileLock(work / MUTEX), work / PID
+    try:
+        lock.acquire(timeout=0)
+    except Timeout:
+        owner = pid.read_text().strip() if pid.exists() else "unknown"
+        raise SystemExit(f"{work / MUTEX} is held: another holdout run of this folder is running (PID {owner}). Wait "
+                         "for it to finish; --resume-after-failure applies only when no run is alive. Nothing was "
+                         "read by this run.") from None
+    try:
+        stale = pid.read_text().strip() if pid.exists() else None  # its owner died without removing it
+        pid.write_text(str(os.getpid()))
+        yield stale
+    finally:
+        pid.unlink(missing_ok=True)
+        lock.release()
+
+
+def reports_of(out: Path, attempt: dict) -> dict | None:
+    """final_holdout.json, if the reports of this attempt are complete: it is written last, in one step, and names the
+    attempt as completed; the other three files exist and the .md carries the attempt id. Otherwise None."""
+    try:
+        res = json.loads((out / "final_holdout.json").read_text())
+        done = res["lock"]["attempts"][-1]
+        md = (out / "final_holdout.md").read_text(encoding="utf-8")
+    except (OSError, ValueError, KeyError, IndexError):
+        return None
+    complete = (done.get("id") == attempt["id"] and done["status"] == "completed" and attempt["id"] in md
+                and all((out / n).is_file() for n in OWN))
+    return res if complete else None
+
+
+def finish(out: Path) -> bool:
+    """Crash recovery of the last step. When the reports of the last attempt are complete and the lock still lists it
+    as open (the process died, or the lock could not be replaced, after the reports were written), the lock gets the
+    completed status of those reports. No inference or evaluation is run again. True when that was done."""
+    f = out / LOCK
+    if not f.exists():
+        return False
+    last = json.loads(f.read_text())["attempts"][-1]
+    res = None if last["status"] == "completed" else reports_of(out, last)
+    if not res:
+        return False
+    save_lock(out, res["lock"])
+    print(f"{f}: the reports of attempt {last['attempt']} were complete and the lock still listed it as "
+          f"`{last['status']}`. The lock now says completed, as the reports do. Nothing was read or evaluated again.")
+    return True
+
+
+def prior_attempts(out: Path, resume: bool, stale: str | None = None) -> tuple[list[dict], dict | None]:
+    """The attempts already in the lock ([] for a first run) and, for a resumed run, the record of the recovery.
+    Exits unless this run may open the test split. Called with the mutex held, so the lock is read after any other
+    run has ended. Reads report files of this folder only."""
     for name, cmd in EARLIER.items():
         if (out / name).exists():
             raise SystemExit(f"{out / name} exists: the test split of this run was already evaluated by `{cmd}`, so "
@@ -126,7 +220,7 @@ def prior_attempts(out: Path, resume: bool) -> list[dict]:
         if left:
             raise SystemExit(f"{out} holds {', '.join(left)} but no {LOCK}: these files may come from an earlier "
                              "test-split evaluation, and they would be overwritten. Nothing was read.")
-        return []
+        return [], None
     attempts = json.loads(f.read_text())["attempts"]
     last = attempts[-1]
     if last["status"] == "completed":
@@ -138,15 +232,19 @@ def prior_attempts(out: Path, resume: bool) -> list[dict]:
                          f"`{last['status']}`), so the test split may have been read. Nothing was read now. To run "
                          "again, add --resume-after-failure: the new run is recorded as a further attempt in the lock "
                          "and in the report.")
-    return [{**a, "status": "interrupted"} if a["status"] == "started" else a for a in attempts]  # killed, no traceback
+    # Crash recovery: the mutex is held by this process, so no run that wrote `started` is still alive.
+    recovery = {"of_attempt": last["attempt"], "status_found": last["status"],
+                "mutex": "no live holdout process held the mutex of this run folder"
+                         + (f"; a killed run (PID {stale}) had left it behind" if stale else "")}
+    return [{**a, "status": "interrupted"} if a["status"] == "started" else a for a in attempts], recovery
 
 
 def _selection(f: Path, now: dict, command: str) -> dict:
     """The selection file f, if every key of `now` has that value in it. Otherwise exits and names what differs."""
     again = f"run `{command}` with this --config/--preset first"
     if not f.exists():
-        raise SystemExit(f"{f} not found: the final model list is fixed before the test split is read; {again}. "
-                         "The test split was not read.")
+        raise SystemExit(f"{f} not found: the final model list is fixed before the test split is opened; {again}. "
+                         + UNUSED)
     sel = json.loads(f.read_text())
     for key, value in now.items():
         if sel.get(key) != value:
@@ -154,14 +252,14 @@ def _selection(f: Path, now: dict, command: str) -> dict:
             raise SystemExit(f"{f} was made with a different {key}" + (f" (differs in: {', '.join(inner)})" if inner else "")
                              + ": the config, split.csv or the development data (rows, labels, quality labels, eyes, "
                              "image folder or extension, fp16/fp32) changed since the selection. Restore them, or "
-                             f"{again}. The test split was not read.")
+                             f"{again}. {UNUSED}")
     return sel
 
 
 def load_selections(cfg, rows, Q, eye) -> dict:
     """What the holdout must follow: the final model list of stage 4 and the preprocessing check. Exits unless they
-    belong to this config, split.csv and development data and name the models this command evaluates. Reads no
-    test-split row: the hashes use the development rows only."""
+    belong to this config, split.csv and development data and name the models this command evaluates. Uses no
+    test-split row: the hashes are made of the development rows only."""
     out, split = probe._out(cfg), probe._split_hash(cfg)
     s4 = _selection(out / "stage4_selection.json",
                     {"config": stage4.selection_inputs(cfg), "config_hash": stage4.config_hash(cfg),
@@ -172,12 +270,12 @@ def load_selections(cfg, rows, Q, eye) -> dict:
     final = {m["contribution"]: m["variant"] for m in s4["final_models"]}
     if final != {"K1": "Q0", "K2": "F1"}:
         raise SystemExit(f"stage4_selection.json lists {final} as the final models; this command evaluates K1 = Q0 and "
-                         "K2 = F1 only. The test split was not read.")
+                         f"K2 = F1 only. {UNUSED}")
     if pre["selected"] != "crop" or s4["backbone"] != VARIANTS["crop"]:
         raise SystemExit(f"preproc_selection.json selected `{pre['selected']}` and stage 4 ran on `{s4['backbone']}`; "
-                         f"this command evaluates the crop input (`{VARIANTS['crop']}`) only. The test split was not read.")
+                         f"this command evaluates the crop input (`{VARIANTS['crop']}`) only. {UNUSED}")
     names = ("stage4_selection.json", "preproc_selection.json", "fm_selection.json")
-    files = {n: hashlib.sha256((out / n).read_bytes()).hexdigest() for n in names if (out / n).exists()}
+    files = {n: _sha(out / n) for n in names if (out / n).exists()}
     stage3 = json.loads((out / "fm_selection.json").read_text())["selected"] if "fm_selection.json" in files else None
     return {"stage4": s4, "preproc": pre, "stage3_selected": stage3, "files_sha256": files}
 
@@ -193,7 +291,7 @@ def _patients(g) -> np.ndarray:
 
 
 def fit_models(rows, emb, cfg, work: Path) -> dict:
-    """Everything that is fixed before the test split is read. rows: the development rows only; emb: backbone ->
+    """Everything that is fixed before the lock, on a first attempt. rows: the development rows only; emb: backbone ->
     their embeddings. Every model is fitted on train; the CNN also uses val_a (early stopping, learning rate); the
     thresholds are Youden on val_b. work: run_dir/holdout, an existing folder (CNN checkpoints and val_b
     probabilities, local only)."""
@@ -217,14 +315,82 @@ def fit_models(rows, emb, cfg, work: Path) -> dict:
               "messages and files call this single fit `fold 1` / fold0)", flush=True)
         r = cnn_cv.run_fold(0, rows, tr, va, vb, cfg, work)  # resumable; val_b is predicted by the chosen network
         best = max(range(len(r["inner_auroc"])), key=lambda j: r["inner_auroc"][j])  # run_fold's choice
-        p["CNN"] = np.asarray(r["p"])
-        cnn = {"ckpt": work / f"fold0_lr{best}.pt", "lrs": cfg["cnn_cv"]["lrs"],
+        p["CNN"], ckpt = np.asarray(r["p"]), work / f"fold0_lr{best}.pt"
+        if not ckpt.is_file():  # run_fold read a finished fold back and does not open its checkpoints
+            raise SystemExit(f"{ckpt} is missing, but {work / 'fold0.json'} lists the CNN as trained. Delete "
+                             f"{work / 'fold0.json'} to train it again. {UNUSED}")
+        # key: cnn_cv.fold_key, everything the network depends on (recipe, device, rows); local paths, never reported
+        cnn = {"ckpt": ckpt, "sha256": _sha(ckpt), "key": r["key"], "lrs": cfg["cnn_cv"]["lrs"],
                **{k: r[k] for k in ("lr", "inner_auroc", "epochs", "seconds", "peak_gpu_mb")}}
         chosen["CNN"] = {"lr": r["lr"], "val_a_auroc": r["inner_auroc"], "epochs": r["epochs"]}
     pid = _patients(g[vb])
     thr = {n: youden(y[vb], s) for n, s in p.items()}
     thr.update({n: youden(stage4.patient_labels(y[vb], pid, pid.max() + 1), s) for n, s in patient_scores(p, pid).items()})
     return {"fitted": fitted, "cnn": cnn, "val_b": p, "thresholds": thr, "chosen": chosen}
+
+
+def freeze(fixed: dict, inputs: dict, cfg, work: Path) -> dict:
+    """Writes the snapshot of a first attempt, before its lock: the selection, split and development hashes
+    (`inputs`), the model list, the fitted Q0 and RETFound-Green models with their hyperparameters, the val_b
+    probabilities and thresholds, and the CNN recipe (cnn_cv.fold_key) with the chosen checkpoint and its sha256.
+    Local only (run_dir/holdout). Returns `fixed` with the sha256 of the snapshot, which goes into the lock."""
+    snap = {"inputs": inputs, "models": model_list(cfg),
+            **{k: fixed[k] for k in ("fitted", "val_b", "thresholds", "chosen")},
+            "cnn": fixed["cnn"] and {**fixed["cnn"], "ckpt": fixed["cnn"]["ckpt"].name}}
+    tmp = work / (FROZEN + ".tmp")
+    joblib.dump(snap, tmp)
+    os.replace(tmp, work / FROZEN)
+    return {**fixed, "snapshot_sha256": _sha(work / FROZEN)}
+
+
+def thaw(earlier: list, inputs: dict, rows, cfg, work: Path) -> dict:
+    """What a resumed attempt runs with: the snapshot of the first attempt, as it is. Nothing is fitted again. Exits
+    when the snapshot is not the file the lock recorded, or when the selections, split.csv, the development data, the
+    model list or the CNN recipe of this run differ from it."""
+    f = work / FROZEN
+    if not f.is_file() or {_sha(f)} != {a["fixed_before_test"].get("snapshot_sha256") for a in earlier}:
+        raise SystemExit(DEVIATION.format(f"{f} is missing or is not the snapshot recorded in {LOCK} (sha256)."))
+    snap = joblib.load(f)
+    parts = tuple(np.flatnonzero(rows["split"].to_numpy() == s) for s in DEV)
+    now = {"inputs": inputs, "models": model_list(cfg), "cnn": snap["cnn"] and cnn_cv.fold_key(0, rows, parts, cfg)}
+    was = {"inputs": snap["inputs"], "models": snap["models"], "cnn": snap["cnn"] and snap["cnn"]["key"]}
+    changed = []
+    for k in now:
+        if now[k] != was[k]:
+            both = isinstance(now[k], dict) and isinstance(was[k], dict)
+            inner = sorted(i for i in {*now[k], *was[k]} if now[k].get(i) != was[k].get(i)) if both else []
+            changed.append(k + (f" ({', '.join(inner)})" if inner else ""))
+    if changed:
+        raise SystemExit(DEVIATION.format(f"This run differs from the snapshot frozen before attempt 1 in: "
+                                          f"{'; '.join(changed)}."))
+    print(f"resumed: models, hyperparameters and thresholds are those of {f} (frozen before attempt 1); nothing is "
+          "fitted again", flush=True)
+    return {**{k: snap[k] for k in ("fitted", "val_b", "thresholds", "chosen")}, "snapshot_sha256": _sha(f),
+            "cnn": snap["cnn"] and {**snap["cnn"], "ckpt": work / snap["cnn"]["ckpt"]}}
+
+
+def verify(fixed: dict, rows, E: dict, cfg) -> tuple[object, dict]:
+    """Before the lock: the frozen models, applied to val_b the way they are applied to the test split, must give the
+    stored val_b probabilities, the ones the thresholds come from. The chosen CNN checkpoint must be the file whose
+    sha256 was frozen; it is loaded here, once, and the loaded network is the one that predicts the test rows. A
+    missing or damaged checkpoint therefore stops the run before the lock. E: backbone -> development embeddings.
+    Returns the network (None without a CNN) and the largest absolute difference per model."""
+    vb = (rows["split"] == "val_b").to_numpy()
+    p = {n: m.predict_proba(E[b][vb])[:, 1] for n, (m, b) in fixed["fitted"].items()}
+    net, c = None, fixed["cnn"]
+    if c:
+        if not c["ckpt"].is_file() or _sha(c["ckpt"]) != c["sha256"]:
+            raise SystemExit(f"{c['ckpt']} is missing or is not the checkpoint that was frozen (sha256 "
+                             f"{c['sha256'][:12]}). {UNUSED}")
+        net = cnn_cv.load_net(cfg, c["ckpt"])
+        p["CNN"] = cnn_cv.predict_net(net, rows[vb], cfg)
+    diff = {n: float(np.abs(np.asarray(s, float) - np.asarray(fixed["val_b"][n], float)).max()) for n, s in p.items()}
+    bad = {n: d for n, d in diff.items() if not d <= (ATOL_CNN if n == "CNN" else ATOL)}
+    if bad:
+        raise SystemExit(f"the frozen models no longer give their stored val_b probabilities (largest difference: {bad}; "
+                         f"allowed {ATOL}, CNN {ATOL_CNN}): the embeddings, the checkpoint or the software changed, so "
+                         f"the val_b thresholds would not fit the test predictions. {UNUSED}")
+    return net, diff
 
 
 def recheck(name, rows, E, cfg, work: Path) -> float:
@@ -241,29 +407,38 @@ def recheck(name, rows, E, cfg, work: Path) -> float:
         raise SystemExit(f"{name}: {len(idx)} train images extracted again differ from their cached embeddings (lowest "
                          f"cosine similarity {cos:.6f}, required {RECHECK_MIN_COS}). The backbone, its weights, a "
                          "library version or the preprocessing changed since the cache was filled, so test embeddings "
-                         "would not match the embeddings the models are fitted on. The test split was not read.")
+                         f"would not match the embeddings the models are fitted on. {UNUSED}")
     return cos
 
 
-def new_lock(earlier: list, sel: dict, fixed: dict, cosines: dict, cfg) -> dict:
-    """The content of holdout_lock.json for this attempt: what the run depends on and what it fixed on the development
-    data, after the earlier attempts. Hashes and aggregates only."""
+def lock_inputs(sel: dict) -> dict:
+    """What the run depends on, as it goes into the lock and into the snapshot: hashes and dates of the selections."""
     s4, pre = sel["stage4"], sel["preproc"]
-    attempt = {"attempt": len(earlier) + 1, "status": "started", "started_utc": _now(), "git_commit": probe._git_commit(),
-               "inputs": {"stage4_selection": {k: s4[k] for k in ("config_hash", "split_sha256", "dev_inputs",
-                                                                  "git_commit", "created_utc")},
-                          "preproc_selection": {k: pre.get(k) for k in ("selected", "backbone", "role", "config_hash",
-                                                                        "git_commit", "created_utc")},
-                          "stage3_selected": sel["stage3_selected"], "selection_files_sha256": sel["files_sha256"]},
+    return {"stage4_selection": {k: s4[k] for k in ("config_hash", "split_sha256", "dev_inputs", "git_commit",
+                                                    "created_utc")},
+            "preproc_selection": {k: pre.get(k) for k in ("selected", "backbone", "role", "config_hash", "git_commit",
+                                                          "created_utc")},
+            "stage3_selected": sel["stage3_selected"], "selection_files_sha256": sel["files_sha256"]}
+
+
+def new_lock(earlier: list, inputs: dict, fixed: dict, checks: dict, cfg, recovery: dict | None = None) -> dict:
+    """The content of holdout_lock.json for this attempt, after the earlier ones: its id, what the run depends on
+    (lock_inputs), what was frozen on the development data, the dry runs before the lock (`checks`) and, for a
+    resumed run, the recovery. Hashes and aggregates only."""
+    attempt = {"attempt": len(earlier) + 1, "id": uuid.uuid4().hex, "status": "started", "started_utc": _now(),
+               "git_commit": probe._git_commit(), **({"resumes": recovery} if recovery else {}), "inputs": inputs,
                "fixed_before_test": {"hyperparameters": fixed["chosen"], "thresholds_val_b": fixed["thresholds"],
-                                     "backbone_recheck_min_cosine": cosines}}
+                                     "snapshot_sha256": fixed["snapshot_sha256"],
+                                     "cnn_checkpoint_sha256": fixed["cnn"] and fixed["cnn"]["sha256"], **checks}}
     return {"note": LOCK_NOTE, "cohort": cfg["cohort"], "target": f"DR_ICDR >= {cfg['target_threshold']}",
             "models": model_list(cfg), "attempts": [*earlier, attempt]}
 
 
 def save_lock(out: Path, lock: dict, new=False):
-    """new: the first attempt creates the file and fails if it exists (two runs started together). Otherwise the
-    file is replaced: a further attempt, or the final status of the current one."""
+    """new: the first attempt creates the file and fails if it exists. Otherwise the file is replaced in one step,
+    by a further attempt or by the final status of the current one, and only if the lock on disk is still the one
+    this run read: its attempts are ours (ids), without the newest at most, and it is not completed. A completed
+    lock is never overwritten."""
     text = json.dumps(lock, indent=2)
     if new:
         try:
@@ -271,17 +446,20 @@ def save_lock(out: Path, lock: dict, new=False):
                 fh.write(text)
         except FileExistsError:
             raise SystemExit(f"{out / LOCK} appeared while this run was fitting its models: another holdout run of "
-                             "this folder got there first. The test split was not read by this run.") from None
+                             f"this folder got there first. {UNUSED}") from None
         return
-    tmp = out / (LOCK + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, out / LOCK)
+    disk, ids = json.loads((out / LOCK).read_text())["attempts"], [a["id"] for a in lock["attempts"]]
+    if disk[-1]["status"] == "completed" or [a.get("id") for a in disk] not in (ids, ids[:-1]):
+        raise SystemExit(f"{out / LOCK} was completed, or changed by another run, since this run read it. It is not "
+                         "overwritten.")
+    _write(out / LOCK, text)
 
 
-def open_test(rows, emb, fixed, cfg, work: Path) -> tuple[pd.DataFrame, dict, dict, dict, dict]:
-    """The only place the test split is read; called once holdout_lock.json is on disk. Loads all rows as
-    run._with_split gives them, extracts the test embeddings and applies the models of fit_models. Returns the test
-    rows, model -> image probabilities, the extraction facts per backbone, the split checks and the split counts."""
+def open_test(rows, emb, fixed, net, cfg, work: Path) -> tuple[pd.DataFrame, dict, dict, dict, dict]:
+    """The only place the test split is used; called once holdout_lock.json is on disk. Loads all rows as
+    run._with_split gives them, extracts the test embeddings and applies the frozen models (net: the CNN that verify
+    loaded). Returns the test rows, model -> image probabilities, the extraction facts per backbone, the split checks
+    and the split counts."""
     e, full = cfg["eval"], _with_split(cfg)
     if probe.dev_inputs(full, cfg) != probe.dev_inputs(rows, cfg):
         raise SystemExit("split.csv does not match this cohort/config: the full loader gives other development rows "
@@ -296,7 +474,7 @@ def open_test(rows, emb, fixed, cfg, work: Path) -> tuple[pd.DataFrame, dict, di
     te = {b: extract(b, test["image_id"], cfg) for b in emb}
     p = {n: m.predict_proba(te[b][0])[:, 1] for n, (m, b) in fixed["fitted"].items()}
     if fixed["cnn"]:
-        p["CNN"] = cnn_cv.predict_rows(test, cfg, fixed["cnn"]["ckpt"]).astype(float)  # as the val_b probabilities
+        p["CNN"] = cnn_cv.predict_net(net, test, cfg).astype(float)  # as the val_b probabilities
     vb = (rows["split"] == "val_b").to_numpy()
     local = pd.concat([rows.loc[vb, ["image_id", "patient_id", "split", "y"]].assign(**fixed["val_b"]),
                        test[["image_id", "patient_id", "split", "y"]].assign(**p)])
@@ -368,9 +546,13 @@ def evaluate_test(rows, p: dict, thr: dict, cfg) -> tuple[dict, dict]:
     return res, units
 
 
-def plots(units, res, cfg, out: Path):
+def _once(n: int) -> str:
+    return "evaluated once" if n == 1 else f"evaluation completed at attempt {n}"
+
+
+def plots(units, res, cfg, out: Path, n: int = 1):
     """roc.png and calibration.png of the primary model: Q0 per image and F1 per patient. Calibration bins with fewer
-    than eval.min_cell cases are not drawn (report._calibration's rule)."""
+    than eval.min_cell cases are not drawn (report._calibration's rule). n: the number of this attempt."""
     n_bins, min_cell = cfg["eval"]["ece_bins"], cfg["eval"]["min_cell"]
     (fig_r, ax_r), (fig_c, ax_c) = plt.subplots(figsize=(5, 5)), plt.subplots(figsize=(5, 5))
     for name, unit in (("Q0", "image"), ("F1", "patient")):
@@ -386,7 +568,7 @@ def plots(units, res, cfg, out: Path):
     for ax in (ax_r, ax_c):
         ax.plot([0, 1], [0, 1], "k:", lw=1)
         ax.legend(fontsize=7, loc="lower right")
-    ax_r.set(xlabel="1 - specificity", ylabel="sensitivity", title="Test split, evaluated once: ROC of the primary model")
+    ax_r.set(xlabel="1 - specificity", ylabel="sensitivity", title=f"Test split, {_once(n)}: ROC of the primary model")
     ax_c.set(xlabel="mean predicted probability", ylabel="observed fraction positive", xlim=(0, 1), ylim=(0, 1),
              title=f"Test split: calibration of the primary model ({n_bins} bins, bins n < {min_cell} hidden)")
     for fig, ax, name in ((fig_r, ax_r, "roc.png"), (fig_c, ax_c, "calibration.png")):
@@ -404,24 +586,31 @@ def results_md(res) -> str:
     h, lock, c = res["header"], res["lock"], res["header"]["counts"]
     attempts, models = lock["attempts"], lock["models"]
     fixed, s4, pre = attempts[-1]["fixed_before_test"], h["selection"]["stage4"], h["selection"]["preproc"]
-    stage3 = h["selection"]["stage3_selected"]
-    lines = [f"# Final holdout (test split, evaluated once): cohort `{h['cohort']}`, target `{h['target']}`", "",
+    stage3, n = h["selection"]["stage3_selected"], len(attempts)
+    lines = [f"# Final holdout (test split, {_once(n)}): cohort `{h['cohort']}`, target `{h['target']}`", "",
              "Primary analysis (diabetes cohort)." if h["analysis"] == "primary" else
-             "Second analysis. The primary analysis is the whole diabetes cohort.", "",
-             "The test split was read once, after `holdout_lock.json` was written. The model list, every "
-             "hyperparameter and every threshold were fixed on the development data before that. The numbers are "
-             "reported as they came out; nothing here selects or changes a model.", ""]
+             "Second analysis. The primary analysis is the whole diabetes cohort.", ""]
+    if n == 1:
+        lines += ["The test split was evaluated once, after `holdout_lock.json` was written."]
+    else:
+        prior = "; ".join(f"attempt {a['attempt']} (started {a['started_utc']}, {a['status']}"
+                          + (f": {a['error']}" if a.get("error") else "") + ")" for a in attempts[:-1])
+        lines += [f"**Evaluation completed at attempt {n}.** The test split was opened before this attempt: {prior}. "
+                  "Each of these stopped after the lock was written, so test rows, images or embeddings may have been "
+                  "read then. Every attempt ran with the models, hyperparameters and thresholds frozen before attempt "
+                  "1 (same snapshot). See \"Lock and attempts\"."]
+    lines += ["", "The model list, every hyperparameter and every threshold were fixed on the development data before "
+              "the lock. Before the lock no test-split value was used, and no test image, embedding or prediction was "
+              f"read or made. {SHARED} The numbers are reported as they came out; nothing here selects or changes a "
+              f"model. Report of attempt {n}, id `{attempts[-1]['id']}`.", ""]
     if h["subset_patients"]:
         lines += [f"SUBSET RUN ({h['subset_patients']} patients): checks the pipeline; not a result to claim.", ""]
-    if len(attempts) > 1:
-        lines += [f"**NOTE: this is attempt {len(attempts)}.** {len(attempts) - 1} earlier attempt(s) stopped after the "
-                  "lock was written, so the test split may have been read before this run. See \"Lock and attempts\".", ""]
     lines += ["| split | images | patients | positives |", "|---|---|---|---|"]
     lines += [f"| {s} | {n['images']} | {n['patients']} | {n['positives']} |" for s, n in c["splits"].items()]
     lines += ["", f"Test patients: {c['test_patients']} ({c['test_patients_referable']} referable: any image with the "
               f"target). `suppressed` = the count, or one it would reveal by subtraction, is under {h['min_cell']}.", "",
               "## Models", "",
-              "| model | role | unit | what | fixed before the test split was read | threshold (Youden on val_b) |",
+              "| model | role | unit | what | fixed before the lock | threshold (Youden on val_b) |",
               "|---|---|---|---|---|---|"]
     for m in models:
         hp = fixed["hyperparameters"].get(m["name"])
@@ -441,8 +630,9 @@ def results_md(res) -> str:
               "decision (" + (f"this folder's `fm_selection.json`: `{stage3}`" if stage3 else
                               "no `fm_selection.json` is in this folder") + "); the fine-tuned EfficientNet-B0 (data "
               "owner's decision of 2026-11-23, diabetes cohort only).",
-              "- `stage4_selection.json` and `preproc_selection.json` were checked against the current config, "
-              "`split.csv` and development data (hashes) before the lock was written."]
+              "- Checked before the lock was written (hashes): `stage4_selection.json` against the current config, "
+              "`split.csv` and the development data; `preproc_selection.json` against `split.csv` and the development "
+              "rows (its own config hash is not compared)."]
     if h["selection"]["made_after_a_holdout_report"]:
         lines += ["", "NOTE: a selection file of this folder records that a holdout report existed when it was made."]
     table = ["| model | role | AUROC [95% CI] | AUPRC | sensitivity | specificity | PPV | NPV | sensitivity at 90% "
@@ -489,11 +679,18 @@ def results_md(res) -> str:
     lines += ["", "Before the lock, " + "; ".join(f"`{n}`: lowest cosine similarity {v:.6f}" for n, v in
                                                  fixed["backbone_recheck_min_cosine"].items())
               + f" between {RECHECK_N} train images extracted again and their cached embeddings (dry run of the test "
-              "extraction).", "",
+              "extraction). The frozen models, applied to val_b as they are applied to the test split, gave their "
+              "stored val_b probabilities: largest absolute difference "
+              + ", ".join(f"`{k}` {v:.1e}" for k, v in fixed["val_b_reproduced_max_abs_diff"].items()) + ".", "",
               "## Lock and attempts", "", lock["note"], "",
-              "| attempt | started (UTC) | finished (UTC) | status | git commit |", "|---|---|---|---|---|"]
-    lines += [f"| {a['attempt']} | {a['started_utc']} | {a.get('finished_utc', 'n/a')} | {a['status']}"
+              "| attempt | id | started (UTC) | finished (UTC) | status | git commit |", "|---|---|---|---|---|---|"]
+    lines += [f"| {a['attempt']} | `{a['id'][:12]}` | {a['started_utc']} | {a.get('finished_utc', 'n/a')} | {a['status']}"
               + (f" ({a['error']})" if a.get("error") else "") + f" | `{a['git_commit'][:12]}` |" for a in attempts]
+    lines += [f"Attempt {a['attempt']} resumed after attempt {a['resumes']['of_attempt']} (found as "
+              f"`{a['resumes']['status_found']}`): {a['resumes']['mutex']}." for a in attempts if a.get("resumes")]
+    cnn_sha = fixed["cnn_checkpoint_sha256"]
+    lines += ["", f"Frozen before attempt 1 and used by every attempt: snapshot `{fixed['snapshot_sha256'][:12]}`"
+              + (f", CNN checkpoint `{cnn_sha[:12]}`" if cnn_sha else "") + " (sha256; the files stay local)."]
     inp = attempts[-1]["inputs"]
     used = inp["stage4_selection"]
     lines += ["", "Inputs of this attempt (hashes, as in `holdout_lock.json`): stage-4 config "
@@ -524,22 +721,70 @@ def build(core, cfg, sel, fixed, lock, meta, checks, counts, seconds) -> tuple[d
                           "made_after_a_holdout_report": bool(s4.get("fm_holdout_report_existed")
                                                               or pre.get("fm_holdout_report_existed"))},
             "seconds": seconds, "git_commit": probe._git_commit(), "checks": checks, "notes": NOTES}
-    res = {"header": head, **core, "cnn": fixed["cnn"] and {k: v for k, v in fixed["cnn"].items() if k != "ckpt"},
-           "lock": lock}
+    cnn = fixed["cnn"] and {k: v for k, v in fixed["cnn"].items() if k not in ("ckpt", "key")}  # no local path
+    res = {"header": head, **core, "cnn": cnn, "lock": lock}
     return res, results_md(res)
 
 
 def rehearse(rows, emb, sel, fixed, lock, cfg, work: Path):
     """Dry run of what follows the lock, on val_b in place of the test split and with few resamples: evaluation,
-    plots, both report files as text. A failure here happens before the test split is read. Nothing is kept."""
+    plots, both report files as text. A failure here happens before the lock. Nothing is kept."""
     vb, min_cell = rows[rows["split"] == "val_b"].reset_index(drop=True), cfg["eval"]["min_cell"]
     small = {**cfg, "eval": {**cfg["eval"], "n_bootstrap": 20}}
     core, units = evaluate_test(vb, fixed["val_b"], fixed["thresholds"], small)
     with tempfile.TemporaryDirectory(dir=work, ignore_cleanup_errors=True) as tmp:
-        plots(units, core, small, Path(tmp))
+        plots(units, core, small, Path(tmp), len(lock["attempts"]))
     res, _ = build(core, small, sel, fixed, lock, embedding_facts(emb, emb, min_cell), {},
                    split_counts(rows, "val_b", min_cell), {"before_lock": 0, "after_lock": 0})
     json.dumps(res)
+
+
+def run(cfg, out: Path, work: Path, resume: bool, stale: str | None):
+    """One holdout run; the caller holds the mutex of the run folder."""
+    t0 = time.perf_counter()
+    if finish(out):  # only the last step of a finished attempt was missing
+        return
+    earlier, recovery = prior_attempts(out, resume, stale)  # refuses a second holdout before anything is read
+    if stale:
+        print(f"note: an earlier holdout run (PID {stale}) was killed; it is not running any more", flush=True)
+    rows = _with_split(cfg, DEV)  # test patients' raw rows are dropped before the schema check and the targets
+    check_split(rows, DEV)
+    Q, eye = stage4.extras(rows, cfg)
+    sel = load_selections(cfg, rows, Q, eye)  # refuses before a test value is used or a test image or embedding read
+    inputs = lock_inputs(sel)
+    emb = {b: extract(b, rows["image_id"], cfg) for b in (cfg["stage4"]["backbone"], RFG)}  # development images only
+    E = {b: e for b, (e, _) in emb.items()}
+    # a later attempt takes the snapshot of the first, unchanged, or stops here; a first attempt fits and freezes
+    fixed = thaw(earlier, inputs, rows, cfg, work) if earlier else None
+    cosines = {b: recheck(b, rows, E[b], cfg, work) for b in E}
+    fixed = fixed or freeze(fit_models(rows, E, cfg, work), inputs, cfg, work)
+    net, diff = verify(fixed, rows, E, cfg)
+    lock = new_lock(earlier, inputs, fixed, {"backbone_recheck_min_cosine": cosines,
+                                             "val_b_reproduced_max_abs_diff": diff}, cfg, recovery)
+    rehearse(rows, emb, sel, fixed, lock, cfg, work)
+    save_lock(out, lock, new=not earlier)  # on disk before a test value is used
+    attempt, t1 = lock["attempts"][-1], time.perf_counter()
+    try:  # from here on every failure, a failing print included, is recorded in the lock
+        print(f"{out / LOCK} written (attempt {attempt['attempt']}); the test split is used from here on", flush=True)
+        test, p, meta, checks, counts = open_test(rows, emb, fixed, net, cfg, work)
+        core, units = evaluate_test(test, p, fixed["thresholds"], cfg)
+        plots(units, core, cfg, out, attempt["attempt"])
+        attempt.update(status="completed", finished_utc=_now())
+        seconds = {"before_lock": round(t1 - t0), "after_lock": round(time.perf_counter() - t1)}
+        res, md = build(core, cfg, sel, fixed, lock, meta, checks, counts, seconds)
+        _write(out / "final_holdout.md", md)
+        _write(out / "final_holdout.json", json.dumps(res, indent=2))  # last: its presence means the reports are complete
+    except BaseException as err:  # Ctrl+C included: the attempt stays in the lock, with the kind of error only
+        attempt.update(status="failed", finished_utc=_now(), error=type(err).__name__)
+        save_lock(out, lock)
+        print(f"FAILED after the lock was written: {out / LOCK} keeps this attempt. A further run needs "
+              "--resume-after-failure and is reported as a further attempt.", flush=True)
+        raise
+    # If the process dies here, or the lock cannot be replaced, the reports are complete and the lock says `started`:
+    # the next run of this command (finish) sets it to completed and evaluates nothing again.
+    save_lock(out, lock)
+    print(f"final_holdout.json / .md, roc.png, calibration.png and {LOCK} written to {out}")
+    print("The holdout of this run is done. Do not run it again; send back the report folder only.")
 
 
 def main(argv=None):
@@ -548,44 +793,15 @@ def main(argv=None):
     ap.add_argument("--config", required=True)
     ap.add_argument("--preset", required=True, help="configs/fm_diabetes_full.yaml (primary) or fm_all_full.yaml")
     ap.add_argument("--resume-after-failure", action="store_true",
-                    help="only after a run that wrote holdout_lock.json and did not finish: run again, recorded as a "
-                         "further attempt in the lock and in the report. Refused after a completed run")
+                    help="only after a run that wrote holdout_lock.json and did not finish, and only when no holdout "
+                         "run of this folder is alive: finish it with the models and thresholds frozen before the "
+                         "first attempt, recorded as a further attempt. Refused after a completed run")
     a = ap.parse_args(argv)
     cfg = load_config(a.config, preset=a.preset)
-    t0, out = time.perf_counter(), probe._out(cfg)
-    earlier = prior_attempts(out, a.resume_after_failure)  # refuses a second holdout before anything is read
-    rows = _with_split(cfg, DEV)  # test patients' raw rows are dropped before the schema check and the targets
-    check_split(rows, DEV)
-    Q, eye = stage4.extras(rows, cfg)
-    sel = load_selections(cfg, rows, Q, eye)  # refuses before a test row, image or embedding is read
-    work = Path(cfg["paths"]["run_dir"]) / "holdout"  # checkpoints and per-image probabilities: local only
+    out, work = probe._out(cfg), Path(cfg["paths"]["run_dir"]) / "holdout"  # work: snapshot, checkpoints: local only
     work.mkdir(parents=True, exist_ok=True)
-    emb = {b: extract(b, rows["image_id"], cfg) for b in (cfg["stage4"]["backbone"], RFG)}  # development images only
-    cosines = {b: recheck(b, rows, E, cfg, work) for b, (E, _) in emb.items()}
-    fixed = fit_models(rows, {b: E for b, (E, _) in emb.items()}, cfg, work)
-    lock = new_lock(earlier, sel, fixed, cosines, cfg)
-    rehearse(rows, emb, sel, fixed, lock, cfg, work)
-    save_lock(out, lock, new=not earlier)  # on disk before the test split is read
-    attempt, t1 = lock["attempts"][-1], time.perf_counter()
-    try:  # from here on every failure, a failing print included, is recorded in the lock
-        print(f"{out / LOCK} written (attempt {attempt['attempt']}); the test split is read from here on", flush=True)
-        test, p, meta, checks, counts = open_test(rows, emb, fixed, cfg, work)
-        core, units = evaluate_test(test, p, fixed["thresholds"], cfg)
-        plots(units, core, cfg, out)
-        attempt.update(status="completed", finished_utc=_now())
-        seconds = {"before_lock": round(t1 - t0), "after_lock": round(time.perf_counter() - t1)}
-        res, md = build(core, cfg, sel, fixed, lock, meta, checks, counts, seconds)
-        (out / "final_holdout.json").write_text(json.dumps(res, indent=2))
-        (out / "final_holdout.md").write_text(md, encoding="utf-8")
-    except BaseException as err:  # Ctrl+C included: the attempt stays in the lock, with the kind of error only
-        attempt.update(status="failed", finished_utc=_now(), error=type(err).__name__)
-        save_lock(out, lock)
-        print(f"FAILED after the lock was written: {out / LOCK} keeps this attempt. A further run needs "
-              "--resume-after-failure and is reported as a further attempt.", flush=True)
-        raise
-    save_lock(out, lock)
-    print(f"final_holdout.json / .md, roc.png, calibration.png and {LOCK} written to {out}")
-    print("The holdout of this run is done. Do not run it again; send back the report folder only.")
+    with mutex(work) as stale:  # exclusive for the whole run, the checks included
+        run(cfg, out, work, a.resume_after_failure, stale)
 
 
 if __name__ == "__main__":

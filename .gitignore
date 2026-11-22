@@ -19,6 +19,7 @@ runs/
 *.ckpt
 *.onnx
 *.npy
+*.joblib
 embed_cache/
 __pycache__/
 .venv/

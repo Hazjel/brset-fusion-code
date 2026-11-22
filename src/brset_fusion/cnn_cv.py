@@ -92,12 +92,23 @@ def train_one(rows_fit, rows_val, cfg, lr, ckpt, tag) -> tuple[float, int]:
                rows_val["y"].to_numpy(), cfg, ckpt, tag, "inner-val", lr)
 
 
-def predict_rows(rows, cfg, ckpt) -> np.ndarray:
-    """Probabilities of the network saved in ckpt for these rows."""
+def load_net(cfg, ckpt) -> ImageModel:
+    """The network saved in ckpt, on the device of this run."""
     device = device_of(cfg)
     model = ImageModel(False).to(device)
     model.load_state_dict(torch.load(ckpt, map_location=device, weights_only=True))
+    return model
+
+
+def predict_net(model, rows, cfg) -> np.ndarray:
+    """Probabilities of a loaded network for these rows."""
+    device = device_of(cfg)
     return _sigmoid(predict(model, _dl(rows, cfg, False), device, cfg["train"]["amp"] and device.type == "cuda"))
+
+
+def predict_rows(rows, cfg, ckpt) -> np.ndarray:
+    """Probabilities of the network saved in ckpt for these rows."""
+    return predict_net(load_net(cfg, ckpt), rows, cfg)
 
 
 def fold_key(k, d, parts, cfg) -> dict:

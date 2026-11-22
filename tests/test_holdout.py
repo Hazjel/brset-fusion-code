@@ -1,8 +1,10 @@
 """Final holdout (holdout.py) on synthetic data only. No weights are downloaded: backbones are mocked, and the CNN is
 either replaced (logic tests) or an untrained EfficientNet-B0 on small images for one epoch (end-to-end test)."""
 import json
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -14,9 +16,10 @@ from PIL import Image, UnidentifiedImageError
 from sklearn.metrics import roc_auc_score, roc_curve
 
 from brset_fusion import cnn_cv, embed, holdout, probe, stage4, train
+from brset_fusion import run as run_mod
 from brset_fusion.config import load_config
 from brset_fusion.evaluate import youden
-from brset_fusion.holdout import LOCK, RFG
+from brset_fusion.holdout import FROZEN, LOCK, RFG
 from brset_fusion.preproc import VARIANTS
 from synth import make_labels, write_images
 from test_cnn_cv import fake  # noqa: F401  (fixture: stands in for the training and the prediction of a network)
@@ -44,6 +47,15 @@ def steady(mock, monkeypatch):  # noqa: F811
 
     monkeypatch.setattr(embed, "load_backbone", same)
     return mock
+
+
+@pytest.fixture
+def fake_cnn(fake, monkeypatch):  # noqa: F811
+    """test_cnn_cv's stand-in for training and prediction, extended to the two steps the holdout uses: load_net reads
+    the checkpoint file (and fails when it is gone), predict_net is the fake prediction of that checkpoint."""
+    monkeypatch.setattr(cnn_cv, "load_net", lambda cfg, ckpt: (Path(ckpt).read_text(), Path(ckpt))[1])
+    monkeypatch.setattr(cnn_cv, "predict_net", lambda model, rows, cfg: cnn_cv.predict_rows(rows, cfg, model))
+    return fake
 
 
 def folder(tmp_path, name="work") -> Path:
@@ -82,14 +94,15 @@ def facts(n):
                    "extract_seconds": 0.0, "peak_gpu_mb": None})
 
 
-def write_lock(out, *statuses):
-    attempts = [{"attempt": k + 1, "status": s, "started_utc": "2026-11-23T01:00:00+00:00",
+def write_lock(out, *statuses) -> list[dict]:
+    attempts = [{"attempt": k + 1, "id": f"{k + 1:032x}", "status": s, "started_utc": "2026-11-23T01:00:00+00:00",
                  **({"finished_utc": "2026-11-23T02:00:00+00:00"} if s != "started" else {})} for k, s in enumerate(statuses)]
     (out / LOCK).write_text(json.dumps({"attempts": attempts}))
+    return attempts
 
 
 def test_a_second_holdout_is_refused_and_resume_is_accepted_only_after_a_failed_run(tmp_path):
-    assert holdout.prior_attempts(tmp_path, False) == []  # a first run
+    assert holdout.prior_attempts(tmp_path, False) == ([], None)  # a first run
     with pytest.raises(SystemExit, match="--resume-after-failure was given, but .* does not exist.*without the flag"):
         holdout.prior_attempts(tmp_path, True)
 
@@ -122,18 +135,133 @@ def test_a_second_holdout_is_refused_and_resume_is_accepted_only_after_a_failed_
         with pytest.raises(SystemExit, match=rf"attempt 1 started on .* did not finish \(status `{status}`\).*may have "
                                              "been read.*add --resume-after-failure"):
             holdout.prior_attempts(tmp_path, False)
-        assert [a["status"] for a in holdout.prior_attempts(tmp_path, True)] == [read_back]
+        attempts, recovery = holdout.prior_attempts(tmp_path, True)  # the caller holds the mutex: no run is alive
+        assert [a["status"] for a in attempts] == [read_back]
+        assert recovery == {"of_attempt": 1, "status_found": status,
+                            "mutex": "no live holdout process held the mutex of this run folder"}
     write_lock(tmp_path, "failed", "started")
-    assert [(a["attempt"], a["status"]) for a in holdout.prior_attempts(tmp_path, True)] == [(1, "failed"), (2, "interrupted")]
+    attempts, recovery = holdout.prior_attempts(tmp_path, True, stale="4242")  # a killed run had left its PID file
+    assert [(a["attempt"], a["status"]) for a in attempts] == [(1, "failed"), (2, "interrupted")]
+    assert recovery["of_attempt"] == 2 and recovery["mutex"].endswith("; a killed run (PID 4242) had left it behind")
     assert json.loads((tmp_path / LOCK).read_text())["attempts"][1]["status"] == "started"  # reading changes nothing
 
-    # the first attempt creates the lock and never replaces one; a further attempt replaces it in one step
+
+def disk(out) -> list[tuple]:
+    return [(a["id"], a["status"]) for a in json.loads((out / LOCK).read_text())["attempts"]]
+
+
+def test_save_lock_never_overwrites_a_completed_lock_or_one_that_another_run_changed(tmp_path):
+    # the first attempt creates the lock and never replaces one
     (tmp_path / LOCK).write_text("first")
     with pytest.raises(SystemExit, match="another holdout run of this folder got there first"):
         holdout.save_lock(tmp_path, {"attempts": []}, new=True)
     assert (tmp_path / LOCK).read_text() == "first"
-    holdout.save_lock(tmp_path, {"attempts": [1]})
-    assert json.loads((tmp_path / LOCK).read_text()) == {"attempts": [1]} and not list(tmp_path.glob("*.tmp"))
+
+    one = write_lock(tmp_path, "failed")
+    two = [*one, {"attempt": 2, "id": "b" * 32, "status": "started"}]
+    refused = "was completed, or changed by another run, since this run read it. It is not overwritten"
+    with pytest.raises(SystemExit, match=refused):  # the attempts on disk are not the ones this run read
+        holdout.save_lock(tmp_path, {"attempts": [{**one[0], "id": "f" * 32}, two[1]]})
+    with pytest.raises(SystemExit, match=refused):  # two attempts more than on disk: another run is missing in between
+        holdout.save_lock(tmp_path, {"attempts": [*two, {"attempt": 3, "id": "c" * 32, "status": "started"}]})
+    assert disk(tmp_path) == [(one[0]["id"], "failed")]
+    holdout.save_lock(tmp_path, {"attempts": two})  # a further attempt
+    done = [two[0], {**two[1], "status": "completed"}]
+    holdout.save_lock(tmp_path, {"attempts": done})  # the final status of the current attempt
+    assert disk(tmp_path) == [(one[0]["id"], "failed"), ("b" * 32, "completed")] and not list(tmp_path.glob("*.tmp"))
+    # a slower run that read the lock before it was completed: not as a failure, not as a further attempt
+    for late in ([two[0], {**two[1], "status": "failed"}], [*two, {"attempt": 3, "id": "c" * 32, "status": "started"}], done):
+        with pytest.raises(SystemExit, match=refused):
+            holdout.save_lock(tmp_path, {"attempts": late})
+    assert disk(tmp_path)[-1] == ("b" * 32, "completed")
+
+    # a replace that fails leaves the lock as it was and no temporary file in the report folder
+    write_lock(tmp_path, "started")
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(os, "replace", lambda src, dst: (_ for _ in ()).throw(OSError("disk full")))
+        with pytest.raises(OSError, match="disk full"):
+            holdout.save_lock(tmp_path, {"attempts": [{**one[0], "status": "completed"}]})
+    assert disk(tmp_path) == [(one[0]["id"], "started")] and [p.name for p in tmp_path.iterdir()] == [LOCK]
+
+
+def test_mutex_one_holdout_process_per_run_folder_and_a_killed_one_does_not_block(tmp_path):
+    held = rf"is held: another holdout run of this folder is running \(PID {os.getpid()}\).*Nothing was read"
+    with holdout.mutex(tmp_path) as stale:
+        assert stale is None and (tmp_path / holdout.PID).read_text() == str(os.getpid())
+        with pytest.raises(SystemExit, match=held):  # a second run while the first is alive
+            with holdout.mutex(tmp_path):
+                pytest.fail("two runs hold the mutex")
+        assert (tmp_path / holdout.PID).read_text() == str(os.getpid())  # the refused run did not touch it
+    assert not (tmp_path / holdout.PID).exists()
+    with pytest.raises(RuntimeError):  # released when the run ends with an error, too
+        with holdout.mutex(tmp_path):
+            raise RuntimeError
+    with holdout.mutex(tmp_path) as stale:
+        assert stale is None
+
+    # another process holds it; killed, it leaves its PID file, and the operating system has released the lock
+    code = ("import sys, pathlib; from brset_fusion import holdout\n"
+            "with holdout.mutex(pathlib.Path(sys.argv[1])):\n    print('held', flush=True); sys.stdin.read()")
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+    child = subprocess.Popen([sys.executable, "-c", code, str(tmp_path)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             text=True, env=env)
+    try:
+        assert child.stdout.readline().strip() == "held"
+        with pytest.raises(SystemExit, match=rf"another holdout run of this folder is running \(PID {child.pid}\)"):
+            with holdout.mutex(tmp_path):
+                pytest.fail("two processes hold the mutex")
+    finally:
+        child.kill()
+        child.wait()
+    assert (tmp_path / holdout.PID).read_text() == str(child.pid)
+    with holdout.mutex(tmp_path) as stale:
+        assert stale == str(child.pid)
+    assert not (tmp_path / holdout.PID).exists()
+
+
+def write_reports(out, attempt, status="completed"):
+    """The four report files of an attempt, as run() leaves them: final_holdout.json names the attempt."""
+    done = {**attempt, "status": status, "finished_utc": "2026-11-23T03:00:00+00:00"}
+    for name in ("roc.png", "calibration.png"):
+        (out / name).write_bytes(b"png")
+    (out / "final_holdout.md").write_text(f"Report of attempt {attempt['attempt']}, id `{attempt['id']}`.")
+    (out / "final_holdout.json").write_text(json.dumps({"lock": {"attempts": [done]}}))
+    return done
+
+
+def test_complete_reports_with_an_open_lock_are_finalised_without_running_anything(tmp_path, capsys):
+    assert holdout.finish(tmp_path) is False  # no lock
+    (open_,) = write_lock(tmp_path, "started")
+    assert holdout.finish(tmp_path) is False and holdout.reports_of(tmp_path, open_) is None  # no reports
+
+    # the reports of the open attempt are complete: the process died, or the lock could not be replaced, after them
+    done = write_reports(tmp_path, open_)
+    assert holdout.reports_of(tmp_path, open_)["lock"]["attempts"] == [done]
+    capsys.readouterr()
+    assert holdout.finish(tmp_path) is True
+    assert "reports of attempt 1 were complete" in capsys.readouterr().out
+    assert json.loads((tmp_path / LOCK).read_text()) == {"attempts": [done]}
+    assert holdout.finish(tmp_path) is False  # completed: nothing to do, and prior_attempts refuses every further run
+    with pytest.raises(SystemExit, match="was completed on 2026-11-23T03:00:00"):
+        holdout.prior_attempts(tmp_path, True)
+
+    # an attempt recorded as failed whose reports are complete (interrupted after the last report file) is finalised too
+    (failed,) = write_lock(tmp_path, "failed")
+    assert holdout.finish(tmp_path) is True and disk(tmp_path) == [(failed["id"], "completed")]
+
+    # not complete, or not of this attempt: nothing is finalised, and the run stays open for --resume-after-failure
+    for break_it in (lambda: (tmp_path / "final_holdout.md").unlink(),
+                     lambda: (tmp_path / "roc.png").unlink(),
+                     lambda: (tmp_path / "final_holdout.json").write_text('{"lock": {"attempts": [{"id": "0000'),  # cut off
+                     lambda: (tmp_path / "final_holdout.md").write_text("report of another attempt"),
+                     lambda: write_reports(tmp_path, {**open_, "id": "e" * 32}),  # reports of an earlier attempt
+                     lambda: write_reports(tmp_path, open_, status="started")):
+        write_lock(tmp_path, "started")
+        write_reports(tmp_path, open_)
+        break_it()
+        assert holdout.finish(tmp_path) is False and disk(tmp_path) == [(open_["id"], "started")]
+        attempts, recovery = holdout.prior_attempts(tmp_path, True)
+        assert attempts[0]["status"] == "interrupted" and recovery["status_found"] == "started"
 
 
 def test_models_are_fitted_on_train_the_cnn_uses_val_a_and_thresholds_come_from_val_b(tmp_path, monkeypatch, fake):
@@ -171,6 +299,7 @@ def test_models_are_fitted_on_train_the_cnn_uses_val_a_and_thresholds_come_from_
     assert all(e[3:] == (tuple(img[tr]), tuple(img[va])) for e in ev[:2]) and ev[2][3] == tuple(img[vb])
     assert fixed["chosen"]["CNN"] == {"lr": 1e-4, "val_a_auroc": [0.9, 0.6], "epochs": [3, 3]}
     assert fixed["cnn"]["ckpt"] == tmp_path / "work" / "fold0_lr0.pt" and fixed["cnn"]["lr"] == 1e-4
+    assert fixed["cnn"]["sha256"] == holdout._sha(fixed["cnn"]["ckpt"]) and fixed["cnn"]["key"]["fold"] == 0
     assert np.array_equal(fixed["val_b"]["CNN"], ev[2][4])
 
     # thresholds: Youden on val_b, per image for the image models and per patient (label = any image) for F0 / F1
@@ -205,6 +334,13 @@ def test_models_are_fitted_on_train_the_cnn_uses_val_a_and_thresholds_come_from_
     fake["auc"] = lambda fold, lr: {1e-4: 0.6, 3e-4: 0.9}[lr]
     other = holdout.fit_models(rows, dev_emb, cfg, folder(tmp_path, "other"))
     assert other["cnn"]["lr"] == 3e-4 and other["cnn"]["ckpt"].name == "fold0_lr1.pt"
+
+    # a finished CNN whose chosen checkpoint is gone stops here (run_fold reads the fold back without opening it)
+    n_events = len(ev)
+    fixed["cnn"]["ckpt"].unlink()
+    with pytest.raises(SystemExit, match=r"fold0_lr0.pt is missing, but .*fold0.json lists the CNN as trained"):
+        holdout.fit_models(rows, dev_emb, cfg, tmp_path / "work")
+    assert len(ev) == n_events  # nothing was trained or predicted
 
     # a train patient among the validation rows stops the run
     leaked = rows.assign(patient_id=rows["patient_id"].where(~va, rows.loc[tr, "patient_id"].iloc[0]))
@@ -315,22 +451,34 @@ def test_subgroups_of_the_primary_model_hide_small_cells_and_their_complement(tm
 
 
 @pytest.mark.parametrize("cohort", ["diabetes", "all"])
-def test_report_lists_models_roles_selection_lock_and_attempts(cohort, tmp_path, fake):
+def test_report_lists_models_roles_selection_lock_and_attempts(cohort, tmp_path, fake_cnn):
+    fake = fake_cnn
     df, emb, cfg = toy_run(tmp_path, cohort)
     rows, dev_emb = dev_part(df, emb)
-    fixed = holdout.fit_models(rows, dev_emb, cfg, folder(tmp_path))
-    assert (fixed["cnn"] is None) == (cohort == "all") and (len(fake["events"]) == 0) == (cohort == "all")
-    earlier = [{"attempt": 1, "status": "failed", "error": "RuntimeError", "started_utc": "2026-11-23T01:00:00+00:00",
-                "finished_utc": "2026-11-23T01:05:00+00:00", "git_commit": "a" * 40}]
     sel = stand_in_selection()
-    lock = holdout.new_lock(earlier, sel, fixed, {"dinov2_b": 1.0, RFG: 0.9999995}, cfg)
+    inputs = holdout.lock_inputs(sel)
+    fixed = holdout.freeze(holdout.fit_models(rows, dev_emb, cfg, folder(tmp_path)), inputs, cfg, tmp_path / "work")
+    assert (fixed["cnn"] is None) == (cohort == "all") and (len(fake["events"]) == 0) == (cohort == "all")
+    earlier = [{"attempt": 1, "id": "1" * 32, "status": "failed", "error": "RuntimeError",
+                "started_utc": "2026-11-23T01:00:00+00:00", "finished_utc": "2026-11-23T01:05:00+00:00",
+                "git_commit": "a" * 40}]
+    checks = {"backbone_recheck_min_cosine": {"dinov2_b": 1.0, RFG: 0.9999995},
+              "val_b_reproduced_max_abs_diff": holdout.verify(fixed, rows, dev_emb, cfg)[1]}
+    recovery = {"of_attempt": 1, "status_found": "failed", "mutex": "no live holdout process held the mutex"}
+    lock = holdout.new_lock(earlier, inputs, fixed, checks, cfg, recovery)
     names = ALL_MODELS if cohort == "diabetes" else ALL_MODELS[:4]
     assert [m["name"] for m in lock["models"]] == names == [m["name"] for m in holdout.model_list(cfg)]
     assert [(m["name"], m["unit"]) for m in lock["models"] if m["role"] == "primary"] == [("Q0", "image"), ("F1", "patient")]
     now = lock["attempts"][-1]
     assert lock["attempts"][0] == earlier[0] and now["attempt"] == 2 and now["status"] == "started"
-    assert now["fixed_before_test"]["thresholds_val_b"] == fixed["thresholds"] and set(fixed["thresholds"]) == set(names)
-    assert now["fixed_before_test"]["hyperparameters"] == fixed["chosen"]
+    assert len(now["id"]) == 32 and now["id"] != holdout.new_lock(earlier, inputs, fixed, checks, cfg)["attempts"][-1]["id"]
+    assert now["resumes"] == recovery and "resumes" not in holdout.new_lock([], inputs, fixed, checks, cfg)["attempts"][0]
+    frozen = now["fixed_before_test"]
+    assert frozen["thresholds_val_b"] == fixed["thresholds"] and set(fixed["thresholds"]) == set(names)
+    assert frozen["hyperparameters"] == fixed["chosen"] and frozen["snapshot_sha256"] == holdout._sha(tmp_path / "work" / FROZEN)
+    assert frozen["cnn_checkpoint_sha256"] == (fixed["cnn"] and holdout._sha(fixed["cnn"]["ckpt"]))
+    assert set(frozen["val_b_reproduced_max_abs_diff"]) == set(names) - set(holdout.FUSION)
+    assert max(frozen["val_b_reproduced_max_abs_diff"].values()) == 0  # the frozen models, applied again to val_b
     assert now["inputs"]["stage4_selection"]["config_hash"] == "c" * 64 and now["inputs"]["stage3_selected"] == RFG
     assert now["inputs"]["preproc_selection"]["selected"] == "crop" and len(now["git_commit"]) in (7, 40)
     assert lock["note"] == holdout.LOCK_NOTE and lock["cohort"] == cohort
@@ -345,7 +493,7 @@ def test_report_lists_models_roles_selection_lock_and_attempts(cohort, tmp_path,
     if fixed["cnn"]:
         p["CNN"] = cnn_cv.predict_rows(test, cfg, fixed["cnn"]["ckpt"])
     core, units = holdout.evaluate_test(test, p, fixed["thresholds"], cfg)
-    holdout.plots(units, core, cfg, tmp_path)
+    holdout.plots(units, core, cfg, tmp_path, 2)
     assert all((tmp_path / f).stat().st_size > 5000 for f in ("roc.png", "calibration.png"))
     now.update(status="completed", finished_utc="2026-11-23T03:00:00+00:00")
     meta = holdout.embedding_facts(dev_facts, {b: facts(len(test)) for b in emb}, 10)
@@ -357,10 +505,28 @@ def test_report_lists_models_roles_selection_lock_and_attempts(cohort, tmp_path,
     assert h["counts"]["test_patients"] == test["patient_id"].nunique()
     referable = test.groupby("patient_id")["y"].max()
     assert h["counts"]["test_patients_referable"] == stage4._show(int(referable.sum()), len(referable), 10)
-    assert (res["cnn"] is None) == (cohort == "all") and "ckpt" not in (res["cnn"] or {})
-    assert "SUBSET RUN" in md and "Second analysis" in md and "**NOTE: this is attempt 2.**" in md
-    assert "| 1 | 2026-11-23T01:00:00+00:00 | 2026-11-23T01:05:00+00:00 | failed (RuntimeError) | `aaaaaaaaaaaa` |" in md
-    assert "| 2 | " in md and "| completed | `" in md and holdout.LOCK_NOTE in md
+    assert (res["cnn"] is None) == (cohort == "all") and not {"ckpt", "key"} & set(res["cnn"] or {})
+    assert str(tmp_path) not in json.dumps(res) + md  # the checkpoint and its recipe key (local paths) stay local
+    assert "SUBSET RUN" in md and "Second analysis" in md
+    # a report of a retry does not say "once": it names the attempt and the earlier openings of the test split
+    assert md.startswith("# Final holdout (test split, evaluation completed at attempt 2): cohort")
+    assert "**Evaluation completed at attempt 2.** The test split was opened before this attempt: attempt 1 (started " \
+           "2026-11-23T01:00:00+00:00, failed: RuntimeError)." in md and "evaluated once" not in md
+    assert f"Report of attempt 2, id `{now['id']}`." in md
+    assert "Attempt 2 resumed after attempt 1 (found as `failed`): no live holdout process held the mutex." in md
+    assert ("| 1 | `111111111111` | 2026-11-23T01:00:00+00:00 | 2026-11-23T01:05:00+00:00 | failed (RuntimeError) | "
+            "`aaaaaaaaaaaa` |") in md
+    assert f"| 2 | `{now['id'][:12]}` | " in md and "| completed | `" in md and holdout.LOCK_NOTE in md
+    assert holdout.SHARED in md and holdout.SHARED in holdout.LOCK_NOTE  # the label file is read whole: said, not hidden
+    assert f"snapshot `{frozen['snapshot_sha256'][:12]}`" in md and ("CNN checkpoint `" in md) == (cohort == "diabetes")
+    assert "gave their stored val_b probabilities: largest absolute difference `Q0` 0.0e+00" in md
+    first = holdout.new_lock([], inputs, fixed, checks, cfg)  # a first attempt: once
+    first["attempts"][0].update(status="completed", finished_utc="2026-11-23T03:00:00+00:00")
+    once = holdout.build(core, cfg, sel, fixed, first, meta, {}, res["header"]["counts"], res["header"]["seconds"])[1]
+    assert once.startswith("# Final holdout (test split, evaluated once): cohort")
+    assert "The test split was evaluated once, after `holdout_lock.json` was written." in once
+    assert "Evaluation completed at attempt" not in once and "resumed after" not in once
+    assert (holdout._once(1), holdout._once(3)) == ("evaluated once", "evaluation completed at attempt 3")
     for m in lock["models"]:
         assert f"| {m['name']} | {m['role']} | {m['unit']} | {m['what']} |" in md  # list and roles
         assert md.count(f"| {m['name']} | {m['role']} | ") == 2  # ... and one row of results
@@ -377,6 +543,116 @@ def test_report_lists_models_roles_selection_lock_and_attempts(cohort, tmp_path,
     assert f"(this folder's `fm_selection.json`: `{RFG}`)" in full
     bare = holdout.build(core, cfg, {**sel, "stage3_selected": None}, fixed, lock, meta, {}, h["counts"], h["seconds"])[1]
     assert "(no `fm_selection.json` is in this folder)" in bare and "`None`" not in bare
+
+
+def test_resume_reuses_the_frozen_snapshot_and_refuses_anything_else(tmp_path, monkeypatch, fake_cnn):
+    df, emb, cfg = toy_run(tmp_path)
+    rows, dev_emb = dev_part(df, emb)
+    work, inputs = folder(tmp_path), holdout.lock_inputs(stand_in_selection())
+    fixed = holdout.freeze(holdout.fit_models(rows, dev_emb, cfg, work), inputs, cfg, work)
+    assert fixed["snapshot_sha256"] == holdout._sha(work / FROZEN) and not list(work.glob("*.tmp"))
+    earlier = holdout.new_lock([], inputs, fixed, {}, cfg)["attempts"]  # what the lock of the first attempt recorded
+
+    # a resumed run: nothing is fitted or trained; models, hyperparameters, thresholds and checkpoint are the frozen ones
+    n_events = len(fake_cnn["events"])
+    for name in ("search", "fit"):
+        monkeypatch.setattr(stage4, name, lambda *a, **k: pytest.fail("Q0 was fitted again"))
+    monkeypatch.setattr(probe, "fit_probe", lambda *a, **k: pytest.fail("the probe was fitted again"))
+    monkeypatch.setattr(cnn_cv, "run_fold", lambda *a, **k: pytest.fail("the CNN was trained again"))
+    again = holdout.thaw(earlier, inputs, rows, cfg, work)
+    assert len(fake_cnn["events"]) == n_events and again["snapshot_sha256"] == fixed["snapshot_sha256"]
+    assert again["thresholds"] == fixed["thresholds"] and again["chosen"] == fixed["chosen"]
+    assert again["cnn"] == fixed["cnn"] and again["cnn"]["ckpt"].parent == work and again["cnn"]["ckpt"].is_file()
+    vb, te = (rows["split"] == "val_b").to_numpy(), (df["split"] == "test").to_numpy()
+    for name, (model, backbone) in again["fitted"].items():
+        assert backbone == fixed["fitted"][name][1] and np.array_equal(again["val_b"][name], fixed["val_b"][name])
+        for X in (dev_emb[backbone][vb], emb[backbone][te]):  # the same model: the same probabilities, test rows included
+            assert np.array_equal(model.predict_proba(X), fixed["fitted"][name][0].predict_proba(X))
+    assert np.array_equal(again["val_b"]["CNN"], fixed["val_b"]["CNN"])
+    net, diff = holdout.verify(again, rows, dev_emb, cfg)
+    assert net == fixed["cnn"]["ckpt"] and diff == {"Q0": 0.0, RFG: 0.0, "CNN": 0.0}
+    n_events = len(fake_cnn["events"])  # with the one val_b prediction of verify
+
+    # anything that differs from the snapshot is a protocol deviation, not a resume
+    deviation = "Continuing would be a protocol deviation, not a resume.*No test-split value was used"
+
+    def refused(what, *a):
+        with pytest.raises(SystemExit, match=rf"(?s){what}.*{deviation}") as e:
+            holdout.thaw(*a)
+        assert e.value.code not in (None, 0) and len(fake_cnn["events"]) == n_events
+
+    remade = {**inputs, "selection_files_sha256": {"stage4_selection.json": "0" * 64},
+              "stage4_selection": {**inputs["stage4_selection"], "created_utc": "2026-11-24T00:00:00+00:00"}}
+    refused(r"differs from the snapshot frozen before attempt 1 in: inputs \(selection_files_sha256, stage4_selection\)",
+            earlier, remade, rows, cfg, work)  # a selection made again after the first attempt
+    other_split = {**inputs, "stage4_selection": {**inputs["stage4_selection"], "split_sha256": "9" * 64}}
+    refused(r"in: inputs \(stage4_selection\)", earlier, other_split, rows, cfg, work)
+    recipe = {**cfg, "train": {**cfg["train"], "batch_size": 4}}  # no selection hash covers the CNN recipe
+    refused(r"in: cnn \(train.batch_size\)", earlier, inputs, rows, recipe, work)
+    flipped = rows.assign(y=rows["y"].where(rows.index != 0, 1 - rows["y"]))
+    refused(r"in: cnn \(development rows of the fold \(ids, labels\)\)", earlier, inputs, flipped, cfg, work)
+    _, _, cfg_all = toy_run(tmp_path, cohort="all")  # another model list
+    refused(r"in: models\.", earlier, inputs, rows, cfg_all, work)
+    saved = (work / FROZEN).read_bytes()
+    (work / FROZEN).write_bytes(saved + b" ")  # not the file the lock recorded
+    refused(rf"{FROZEN} is missing or is not the snapshot recorded in {LOCK} \(sha256\)", earlier, inputs, rows, cfg, work)
+    (work / FROZEN).unlink()
+    refused(rf"{FROZEN} is missing or is not the snapshot", earlier, inputs, rows, cfg, work)
+    (work / FROZEN).write_bytes(saved)
+    no_record = [{**earlier[0], "fixed_before_test": {}}]  # a lock without a snapshot hash vouches for no file
+    refused(rf"{FROZEN} is missing or is not the snapshot", no_record, inputs, rows, cfg, work)
+    assert holdout.thaw(earlier, inputs, rows, cfg, work)["thresholds"] == fixed["thresholds"]  # restored: accepted
+
+
+def test_frozen_models_must_reproduce_val_b_and_the_cnn_checkpoint_is_checked_before_the_lock(tmp_path, monkeypatch, fake_cnn):
+    df, emb, cfg = toy_run(tmp_path)
+    rows, dev_emb = dev_part(df, emb)
+    work = folder(tmp_path)
+    fixed = holdout.fit_models(rows, dev_emb, cfg, work)
+    ckpt, img = fixed["cnn"]["ckpt"], rows["image_id"].to_numpy()
+    loaded, real_load = [], cnn_cv.load_net
+    monkeypatch.setattr(cnn_cv, "load_net", lambda cfg, f: (loaded.append(Path(f)), real_load(cfg, f))[1])
+    n_events = len(fake_cnn["events"])
+
+    # the chosen checkpoint is loaded once and predicts val_b through the path used for the test rows
+    net, diff = holdout.verify(fixed, rows, dev_emb, cfg)
+    assert loaded == [ckpt] and net == ckpt and diff == {"Q0": 0.0, RFG: 0.0, "CNN": 0.0}
+    (event,) = fake_cnn["events"][n_events:]
+    assert event[:3] == ("predict", 0, fixed["cnn"]["lr"]) and event[3] == tuple(img[(rows["split"] == "val_b").to_numpy()])
+    # ... and that loaded network, not the file, predicts the test rows after the lock
+    test = df[df["split"] == "test"]
+    assert np.array_equal(cnn_cv.predict_net(net, test, cfg), cnn_cv.predict_rows(test, cfg, ckpt)) and loaded == [ckpt]
+
+    def stops(match, f=fixed, E=dev_emb):
+        state = (len(loaded), len(fake_cnn["events"]))
+        with pytest.raises(SystemExit, match=rf"(?s){match}.*No test-split value was used") as e:
+            holdout.verify(f, rows, E, cfg)
+        assert e.value.code not in (None, 0)
+        return (len(loaded), len(fake_cnn["events"])) == state  # True: stopped before the checkpoint was loaded
+
+    # a damaged, replaced or missing checkpoint stops before it is loaded
+    saved = ckpt.read_bytes()
+    ckpt.write_bytes(saved + b"x")
+    assert stops(rf"{ckpt.name} is missing or is not the checkpoint that was frozen \(sha256 ")
+    ckpt.unlink()
+    assert stops(rf"{ckpt.name} is missing or is not the checkpoint that was frozen")
+    ckpt.write_bytes(saved)
+
+    # stored val_b probabilities that the models do not give any more: the thresholds would not fit the predictions
+    for name, shift, limit in (("Q0", 1e-5, holdout.ATOL), (RFG, 1e-5, holdout.ATOL), ("CNN", 2e-3, holdout.ATOL_CNN)):
+        moved = {**fixed, "val_b": {**fixed["val_b"], name: np.asarray(fixed["val_b"][name], float) + shift}}
+        stops(rf"no longer give their stored val_b probabilities \(largest difference: \{{'{name}': ", f=moved)
+        assert shift > limit
+        within = {**fixed, "val_b": {**fixed["val_b"], name: np.asarray(fixed["val_b"][name], float) + limit / 10}}
+        assert holdout.verify(within, rows, dev_emb, cfg)[1][name] == pytest.approx(limit / 10, rel=0.05)
+    other = {b: X + (0.5 if b == "dinov2_b" else 0) for b, X in dev_emb.items()}  # the cache gives other embeddings
+    stops(r"no longer give their stored val_b probabilities \(largest difference: \{'Q0': ", E=other)
+
+    # all patients: no CNN, nothing to load
+    _, _, cfg_all = toy_run(tmp_path, cohort="all")
+    fixed_all = holdout.fit_models(rows, dev_emb, cfg_all, work)
+    n = len(loaded)
+    assert holdout.verify(fixed_all, rows, dev_emb, cfg_all) == (None, {"Q0": 0.0, RFG: 0.0}) and len(loaded) == n
 
 
 def test_split_counts_hide_the_test_patients_when_the_split_is_hidden():
@@ -413,7 +689,7 @@ def test_recheck_stops_when_the_backbone_no_longer_reproduces_the_cached_embeddi
     other = E.copy()
     other[np.flatnonzero(rows["split"] == "train")[3]] *= -1  # one train image no longer matches its cached embedding
     with pytest.raises(SystemExit, match=r"dinov2_b: \d+ train images extracted again differ.*lowest cosine similarity "
-                                         r"-1\.0.*The test split was not read"):
+                                         r"-1\.0.*No test-split value was used"):
         holdout.recheck("dinov2_b", rows, other, cfg, work)
     assert list(work.iterdir()) == []
     other = E.copy()
@@ -452,6 +728,7 @@ def test_gitignore_keeps_the_holdout_reports_and_ignores_the_local_files():
     for f in (LOCK, *holdout.OWN):
         assert not ignored(f"reports/diabetes_icdr2_fm_full/{f}"), f
     for f in ("runs/diabetes_icdr2_fm_full/holdout/predictions.csv", "runs/diabetes_icdr2_fm_full/holdout/fold0_lr0.pt",
+              "runs/diabetes_icdr2_fm_full/holdout/frozen.joblib", "reports/diabetes_icdr2_fm_full/frozen.joblib",
               "reports/diabetes_icdr2_fm_full/predictions.csv", "reports/diabetes_icdr2_fm_full/fold0_lr0.pt"):
         assert ignored(f), f
 
@@ -511,7 +788,7 @@ def test_holdout_end_to_end_checks_then_lock_then_test_split_once(tmp_path, stea
     dev_ids = set(rows["image_id"])
     assert not dev_ids & test_ids and len(test_ids) > 60
 
-    opened, loaded, made, scored, asked = [], [], [], [], []
+    opened, loaded, made, scored, asked, used, fits, nets = [], [], [], [], [], [], [], []
     real_open, real_load, real_auc, real_rows = Image.open, np.load, train.roc_auc_score, holdout._with_split
 
     class Spy(train.FundusDataset):
@@ -532,35 +809,58 @@ def test_holdout_end_to_end_checks_then_lock_then_test_split_once(tmp_path, stea
             return real(f, *a, **k)
         return spy
 
+    def call(log, real, what=lambda *a: None):  # every call, with what it was given and the lock status at that moment
+        def spy(*a, **k):
+            log.append((what(*a), lock_status()))
+            return real(*a, **k)
+        return spy
+
+    def has_test(raw, cfg):  # the rows whose values are used: schema check, targets, quality labels, eyes
+        return bool(set(raw["patient_id"].str.strip()) & test_patients)
+
     monkeypatch.setattr(train, "FundusDataset", Spy)
     monkeypatch.setattr(train, "roc_auc_score", lambda y, s: (scored.append([int(v) for v in y]), real_auc(y, s))[1])
     monkeypatch.setattr(holdout, "_with_split", with_split)
     monkeypatch.setattr(Image, "open", read(opened, real_open))
     monkeypatch.setattr(np, "load", read(loaded, real_load))
+    for module, name in ((run_mod, "schema_report"), (run_mod, "prepare"), (stage4, "quality_flags"), (stage4, "eyes")):
+        monkeypatch.setattr(module, name, call(used, getattr(module, name), has_test))
+    for module, name in ((stage4, "search"), (probe, "fit_probe"), (cnn_cv, "run_fold")):
+        monkeypatch.setattr(module, name, call(fits, getattr(module, name)))
+    monkeypatch.setattr(cnn_cv, "load_net", call(nets, cnn_cv.load_net))
+
+    held = [*args]  # the arguments of the run that finds the mutex taken
 
     def test_reads():
-        return [x for x in (*opened, *loaded) if x[0] in test_ids], [a for a in asked if a[0] is None]
+        return ([x for x in (*opened, *loaded) if x[0] in test_ids], [a for a in asked if a[0] is None],
+                [u for u in used if u[0]])
 
-    def refused(match, argv=args):
-        state = (set(tmp_path.rglob("*")), len(made), mock["images"], test_reads())
+    def files():  # everything under tmp_path but the folder of the mutex, which every run creates
+        return {p for p in tmp_path.rglob("*") if p != work and p.name != holdout.MUTEX}
+
+    def refused(match, argv=args, lock=None, rechecked=0):
+        state = (files(), len(made), len(fits), len(nets), mock["images"] + rechecked, test_reads())
         with pytest.raises(SystemExit, match=match) as e:
             holdout.main(argv)
         assert e.value.code not in (None, 0)
-        # no lock, no file, no training, no backbone pass, and nothing of the test split asked for, opened or loaded
-        assert (set(tmp_path.rglob("*")), len(made), mock["images"], test_reads()) == state and state[3] == ([], [])
-        assert not (rep / LOCK).exists() and not work.exists()
+        # no file, no fit, no training, no backbone pass (but the dry run on `rechecked` train images); no test value
+        # used, no test image or embedding touched
+        assert (files(), len(made), len(fits), len(nets), mock["images"], test_reads()) == state
+        assert ((rep / LOCK).read_bytes() if (rep / LOCK).exists() else None) == lock  # no lock, or the lock as it was
+        assert not (work / holdout.PID).exists() or argv is held
 
-    # ---- 1. the checks stop the run before the lock and before any test row, image or embedding is read ----
+    # ---- 1. the checks stop the run before the lock: no test value is used, no test image or embedding is read.
+    # (The label file itself is read whole, as in every stage: the sentinels in its test rows stay unused.) ----
     conf = yaml.safe_load(Path(args[1]).read_text())
     other = tmp_path / "other.yaml"
     for over, part in (({"stage4": {**FAST4, "Cs": [0.1]}}, "stage4"), ({"fm": {**conf["fm"], "Cs": [0.01, 1.0]}}, "fm"),
                        ({"eval": {"n_bootstrap": 41}}, "eval")):
         other.write_text(yaml.safe_dump({**conf, **over}))
-        refused(rf"(?s)stage4_selection.json was made with a different config \(differs in: {part}\).*The test split "
-                "was not read", ["--config", str(other), "--preset", args[3]])
+        refused(rf"(?s)stage4_selection.json was made with a different config \(differs in: {part}\).*No test-split "
+                "value was used", ["--config", str(other), "--preset", args[3]])
     saved = (run / "split.csv").read_bytes()
     split.iloc[::-1].to_csv(run / "split.csv", index=False)  # the same patients in another file
-    refused(r"(?s)stage4_selection.json was made with a different split_sha256.*was not read")
+    refused(r"(?s)stage4_selection.json was made with a different split_sha256.*no test image, embedding")
     (run / "split.csv").write_bytes(saved)
     row = rows[rows["split"] == "train"].iloc[0]
     focus = lab.loc[lab["image_id"] == row["image_id"], "focus"].item()
@@ -569,21 +869,22 @@ def test_holdout_end_to_end_checks_then_lock_then_test_split_once(tmp_path, stea
         changed = poisoned.copy()  # one development row changes; the test rows stay poisoned
         changed.loc[changed["image_id"] == row["image_id"], column] = value
         changed.to_csv(tmp_path / "labels.csv", index=False)
-        refused(rf"(?s)stage4_selection.json was made with a different dev_inputs \(differs in: {part}\).*was not read")
+        refused(rf"(?s)stage4_selection.json was made with a different dev_inputs \(differs in: {part}\).*No test-split "
+                "value was used")
     poisoned.to_csv(tmp_path / "labels.csv", index=False)
     for variants in (("Q1", "F1"), ("Q0", "F0"), ("Q0", "F2")):  # another final list than the one this command evaluates
         s4_file.write_text(json.dumps({**s4, "final_models": [{**m, "variant": v} for m, v in zip(s4["final_models"], variants)]}))
-        refused(rf"lists \{{'K1': '{variants[0]}', 'K2': '{variants[1]}'\}} as the final models.*was not read")
+        refused(rf"lists \{{'K1': '{variants[0]}', 'K2': '{variants[1]}'\}} as the final models.*No test-split value was used")
     s4_file.unlink()
-    refused(r"stage4_selection.json not found.*python -m brset_fusion.stage4.*was not read")
+    refused(r"stage4_selection.json not found.*python -m brset_fusion.stage4.*No test-split value was used")
     s4_file.write_bytes(before["stage4_selection.json"])
     write_preproc(rep, cfg, rows, "squash")
-    refused(r"preproc_selection.json selected `squash`.*evaluates the crop input \(`dinov2_b`\) only.*was not read")
+    refused(r"preproc_selection.json selected `squash`.*evaluates the crop input \(`dinov2_b`\) only.*No test-split value")
     (rep / "preproc_selection.json").write_text(json.dumps(
         {**json.loads(before["preproc_selection.json"]), "split_sha256": "0" * 64}))
-    refused(r"(?s)preproc_selection.json was made with a different split_sha256.*was not read")
+    refused(r"(?s)preproc_selection.json was made with a different split_sha256.*No test-split value was used")
     (rep / "preproc_selection.json").unlink()
-    refused(r"preproc_selection.json not found.*python -m brset_fusion.preproc.*was not read")
+    refused(r"preproc_selection.json not found.*python -m brset_fusion.preproc.*No test-split value was used")
     (rep / "preproc_selection.json").write_bytes(before["preproc_selection.json"])
     (rep / "fm_holdout.json").write_text("SENTINEL old holdout")  # `probe --stage holdout` ran in this folder
     refused(r"fm_holdout.json exists: the test split of this run was already evaluated by `python -m brset_fusion.probe")
@@ -591,8 +892,11 @@ def test_holdout_end_to_end_checks_then_lock_then_test_split_once(tmp_path, stea
     assert (rep / "fm_holdout.json").read_text() == "SENTINEL old holdout"
     (rep / "fm_holdout.json").unlink()
     refused(r"--resume-after-failure was given, but .* does not exist", [*args, "--resume-after-failure"])
-    assert {f.name: f.read_bytes() for f in rep.iterdir()} == before and not made
+    with holdout.mutex(work):  # a holdout run of this folder is alive (here: this process holds the mutex)
+        refused(r"is held: another holdout run of this folder is running \(PID \d+\).*Nothing was read", held)
+    assert {f.name: f.read_bytes() for f in rep.iterdir()} == before and not made and not fits and not nets
     assert len(asked) == 13 and all(a == (DEV, None) for a in asked)  # development rows only, in every refused run
+    assert len(used) == 13 * 4 and not any(test for test, _ in used)  # no value of a test row was checked or used
 
     # ---- 2. first attempt: everything is fitted and fixed on development rows, the lock is written, and only then
     # the test rows are asked for (they are poisoned, so the run fails there) ----
@@ -608,9 +912,15 @@ def test_holdout_end_to_end_checks_then_lock_then_test_split_once(tmp_path, stea
     assert asked[-2:] == [(DEV, None), (None, "started")]  # test rows: asked for once, with the lock on disk
     assert test_reads()[0] == [] and {i for i, _ in (*opened, *loaded)} == dev_ids  # and nothing else of the test split
     assert all(status is None for _, status in (*opened, *loaded))  # all of it before the lock
+    # values of test rows: none was checked or used before the lock; the first use is the schema check after it
+    assert [u for u in used if u[0]] == [(True, "started")] and used[-1] == (True, "started")
+    assert not any(test for test, status in used if status is None) and len([u for u in used if u[1] is None]) == 14 * 4
     assert not any((rep / f).exists() for f in holdout.OWN)
-    # the CNN: per learning rate fitted on train (augmented) with val_a for early stopping; the chosen one predicts val_b
-    assert made == [(ids["train"], True), (ids["val_a"], False)] * 2 + [(ids["val_b"], False)]
+    # the CNN: per learning rate fitted on train (augmented) with val_a for early stopping; the chosen one predicts
+    # val_b; before the lock the chosen checkpoint is loaded, once, and predicts val_b again through the test path
+    assert made == [(ids["train"], True), (ids["val_a"], False)] * 2 + [(ids["val_b"], False)] * 2
+    # Q0, RETFound-Green and the CNN were fitted once; the chosen network was loaded by run_fold and then by verify
+    assert len(fits) == 3 and nets == [(None, None)] * 2
     label = dict(zip(rows["image_id"], rows["y"].tolist()))
     assert scored == [[label[i] for i in ids["val_a"]]] * 2  # early stopping and the lr choice score val_a only
     hp = first["fixed_before_test"]["hyperparameters"]
@@ -623,6 +933,13 @@ def test_holdout_end_to_end_checks_then_lock_then_test_split_once(tmp_path, stea
                                                               "fm_selection.json"}
     assert first["inputs"]["stage3_selected"] == json.loads(before["fm_selection.json"])["selected"]
     assert len(first["git_commit"]) == 40 or first["git_commit"] == "unknown"
+    # frozen before the lock: the snapshot (models, thresholds, recipe) and the chosen checkpoint, by sha256
+    frozen = first["fixed_before_test"]
+    assert len(first["id"]) == 32 and "resumes" not in first and frozen["snapshot_sha256"] == holdout._sha(work / FROZEN)
+    chosen = work / f"fold0_lr{int(np.argmax(hp['CNN']['val_a_auroc']))}.pt"
+    assert frozen["cnn_checkpoint_sha256"] == holdout._sha(chosen)
+    assert set(frozen["val_b_reproduced_max_abs_diff"]) == {"Q0", RFG, "CNN"}
+    assert max(frozen["val_b_reproduced_max_abs_diff"].values()) <= 1e-6
 
     # ---- 3. a locked run is refused; --resume-after-failure records further attempts ----
     (tmp_path / "labels.csv").write_bytes(original)
@@ -631,11 +948,52 @@ def test_holdout_end_to_end_checks_then_lock_then_test_split_once(tmp_path, stea
         holdout.main(args)
     assert len(asked) == n_asked and json.loads((rep / LOCK).read_text()) == lock  # refused before anything is read
     resume = [*args, "--resume-after-failure"]
+    locked = (rep / LOCK).read_bytes()
+    with holdout.mutex(work):  # resume while a holdout run of this folder is alive: the flag alone proves no failure
+        refused(r"is held: another holdout run of this folder is running.*--resume-after-failure applies only when no "
+                "run is alive", held, lock=locked)
+    held = [*resume]
+    with holdout.mutex(work):
+        refused(r"is held: another holdout run of this folder is running", held, lock=locked)
+
+    # a resume runs with the snapshot frozen before attempt 1, or not at all
+    deviation = r"(?s){}.*would be a protocol deviation, not a resume.*No test-split value was used"
+    remade = {**s4, "created_utc": "2026-11-24T00:00:00+00:00"}  # a selection made again: valid hashes, another file
+    s4_file.write_text(json.dumps(remade, indent=2))
+    refused(deviation.format(r"differs from the snapshot frozen before attempt 1 in: inputs \(selection_files_sha256, "
+                             r"stage4_selection\)"), resume, lock=locked)
+    s4_file.write_bytes(before["stage4_selection.json"])
+    other.write_text(yaml.safe_dump({**conf, "train": {**conf["train"], "batch_size": 4}}))  # in no selection hash
+    refused(deviation.format(r"in: cnn \(train.batch_size\)"),
+            ["--config", str(other), "--preset", args[3], "--resume-after-failure"], lock=locked)
+    snapshot = (work / FROZEN).read_bytes()
+    for change in (lambda: (work / FROZEN).write_bytes(snapshot + b" "), lambda: (work / FROZEN).unlink()):
+        change()
+        refused(deviation.format(rf"{FROZEN} is missing or is not the snapshot recorded in {LOCK}"), resume, lock=locked)
+        (work / FROZEN).write_bytes(snapshot)
+    weights = chosen.read_bytes()
+    for change in (lambda: chosen.write_bytes(weights[:-1] + b"x"), lambda: chosen.unlink()):  # damaged, missing
+        change()
+        refused(rf"(?s){chosen.name} is missing or is not the checkpoint that was frozen.*No test-split value was used",
+                resume, lock=locked, rechecked=2 * holdout.RECHECK_N)
+        chosen.write_bytes(weights)
+    assert len(fits) == 3 and len(made) == 6 and len(nets) == 2  # none of them fitted, trained or loaded anything
+
+    (work / holdout.PID).write_text("999999")  # as a killed run leaves it: its PID file, no live owner of the mutex
+    capsys.readouterr()
     with pytest.raises(SystemExit, match=r"dinov2_b: \d+ embedding\(s\) contain NaN"):  # the cached test embeddings
         holdout.main(resume)
+    assert "an earlier holdout run (PID 999999) was killed" in capsys.readouterr().out
+    assert not (work / holdout.PID).exists()
+    second = json.loads((rep / LOCK).read_text())["attempts"][1]
+    assert second["resumes"] == {"of_attempt": 1, "status_found": "failed", "mutex": "no live holdout process held "
+                                 "the mutex of this run folder; a killed run (PID 999999) had left it behind"}
+    assert second["id"] != first["id"] and second["attempt"] == 2
     seen = [x for x in loaded if x[0] in test_ids]
     assert {i for i, _ in seen} == test_ids and all(status == "started" for _, status in seen)  # loaded after the lock
-    assert not [x for x in opened if x[0] in test_ids] and len(made) == 5  # the CNN was read back, not trained again
+    assert not [x for x in opened if x[0] in test_ids]
+    # nothing was fitted or trained again: the frozen checkpoint was loaded and predicted val_b, before the lock
+    assert len(fits) == 3 and made[6:] == [(ids["val_b"], False)] and nets[2:] == [(None, "failed")]
     for d in dirs:
         for i in test_ids:
             (d / f"{i}.npy").unlink()
@@ -647,28 +1005,62 @@ def test_holdout_end_to_end_checks_then_lock_then_test_split_once(tmp_path, stea
     lock = json.loads((rep / LOCK).read_text())
     assert [(a["status"], a["error"]) for a in lock["attempts"]] == [("failed", "SystemExit"), ("failed", "SystemExit"),
                                                                     ("failed", "UnidentifiedImageError")]
-    assert not any((rep / f).exists() for f in holdout.OWN)
+    assert not any((rep / f).exists() for f in holdout.OWN) and len(made) == 8 and len(fits) == 3
 
-    # ---- 4. the run that finishes ----
-    capsys.readouterr()
-    holdout.main(resume)
-    assert "The holdout of this run is done" in capsys.readouterr().out
-    assert sorted(f.name for f in rep.rglob("*")) == sorted([*before, LOCK, *holdout.OWN])
-    assert {f.name: f.read_bytes() for f in rep.iterdir() if f.name in before} == before  # the other reports are untouched
-    assert sorted(f.name for f in work.iterdir()) == ["fold0.json", "fold0_lr0.pt", "fold0_lr1.pt", "predictions.csv"]
+    # ---- 4. the run that finishes. Fault injection: the lock cannot be replaced after the reports were written ----
+    real_replace = os.replace
+
+    def no_completed_lock(src, dst):
+        if Path(dst).name == LOCK and '"completed"' in Path(src).read_text():
+            raise OSError("fault injection: the lock file cannot be replaced")
+        return real_replace(src, dst)
+
+    with monkeypatch.context() as m:
+        m.setattr(os, "replace", no_completed_lock)
+        with pytest.raises(OSError, match="fault injection"):
+            holdout.main(resume)
+    reports = {f: (rep / f).read_bytes() for f in holdout.OWN}  # complete, and they say completed ...
+    res = json.loads(reports["final_holdout.json"])
+    assert [a["status"] for a in res["lock"]["attempts"]] == ["failed"] * 3 + ["completed"]
+    lock = json.loads((rep / LOCK).read_text())  # ... while the lock on disk still lists the attempt as open
+    assert [a["status"] for a in lock["attempts"]] == ["failed"] * 3 + ["started"] and not list(rep.glob("*.tmp"))
+    assert lock["attempts"][3]["id"] == res["lock"]["attempts"][3]["id"]
     full = probe._with_split(cfg)
     te = full[full["split"] == "test"]
-    assert made[5:] == [(tuple(te["image_id"]), False)] and len(scored) == 2  # the chosen CNN predicts the test rows, once
+    # the frozen CNN: val_b again before the lock, then the test rows, once, by the network loaded before the lock
+    assert made[8:] == [(ids["val_b"], False), (tuple(te["image_id"]), False)] and len(scored) == 2
+    assert [status for _, status in nets] == [None, None, "failed", "failed", "failed"] and len(fits) == 3
+
+    # the next run, with or without the flag, only finalises the lock: no inference, no evaluation, no further attempt
+    state = (len(asked), len(opened), len(loaded), len(made), len(used), len(nets), mock["images"])
+    capsys.readouterr()
+    holdout.main(args)
+    assert "the reports of attempt 4 were complete" in capsys.readouterr().out
+    assert (len(asked), len(opened), len(loaded), len(made), len(used), len(nets), mock["images"]) == state
+    assert {f: (rep / f).read_bytes() for f in holdout.OWN} == reports
+    assert sorted(f.name for f in rep.rglob("*")) == sorted([*before, LOCK, *holdout.OWN])
+    assert {f.name: f.read_bytes() for f in rep.iterdir() if f.name in before} == before  # the other reports are untouched
+    assert {f.name for f in work.iterdir()} - {holdout.MUTEX} == {"fold0.json", "fold0_lr0.pt", "fold0_lr1.pt", FROZEN,
+                                                                  "predictions.csv"}
     lock = json.loads((rep / LOCK).read_text())
-    res = json.loads((rep / "final_holdout.json").read_text())
     md = (rep / "final_holdout.md").read_text(encoding="utf-8")
     text = (rep / "final_holdout.json").read_text() + md + (rep / LOCK).read_text()
     assert not any(i in text for i in [*lab["image_id"], *lab["patient_id"]]) and str(tmp_path) not in text
     assert "SENTINEL" not in text and '"p"' not in text and '"key"' not in text and "ckpt" not in text
     assert res["lock"] == lock and [a["status"] for a in lock["attempts"]] == ["failed"] * 3 + ["completed"]
-    assert "**NOTE: this is attempt 4.**" in md and md.count("| failed (") == 3 and "| completed |" in md
-    # what was fixed before the first (failed) attempt read anything of the test split is what the final attempt used
-    assert all(a["fixed_before_test"] == first["fixed_before_test"] and a["inputs"] == first["inputs"] for a in lock["attempts"])
+    assert len({a["id"] for a in lock["attempts"]}) == 4 and [bool(a.get("resumes")) for a in lock["attempts"]] == [0, 1, 1, 1]
+    # a report of attempt 4 does not say "evaluated once": it names the attempt and the earlier openings of the test split
+    assert md.startswith("# Final holdout (test split, evaluation completed at attempt 4): cohort `diabetes`")
+    assert "**Evaluation completed at attempt 4.** The test split was opened before this attempt: attempt 1 (started " in md
+    assert md.count("failed: SystemExit)") == 2 and "failed: UnidentifiedImageError)" in md and "evaluated once" not in md
+    assert md.count("| failed (") == 3 and "| completed |" in md and md.count(" resumed after attempt ") == 3
+    assert f"Report of attempt 4, id `{lock['attempts'][3]['id']}`." in md and holdout.SHARED in md
+    # what was frozen before the first (failed) attempt used anything of the test split is what every attempt ran with
+    def same(a):  # all but the measured difference of the dry run, which every attempt records for itself
+        return {k: v for k, v in a["fixed_before_test"].items() if k != "val_b_reproduced_max_abs_diff"}
+
+    assert all(same(a) == same(first) and a["inputs"] == first["inputs"] for a in lock["attempts"])
+    assert all(max(a["fixed_before_test"]["val_b_reproduced_max_abs_diff"].values()) <= 1e-6 for a in lock["attempts"])
 
     h = res["header"]
     assert h["analysis"] == "primary" and "Primary analysis (diabetes cohort)." in md and "SUBSET RUN" not in md
@@ -705,15 +1097,32 @@ def test_holdout_end_to_end_checks_then_lock_then_test_split_once(tmp_path, stea
         assert m["specificity"] == pytest.approx((b.loc[b["y"] == 0, "s"] < m["threshold"]).mean())
     assert all(0 <= m[k] <= 1 for m in res["models"].values() for k in ("auroc", "auprc", "brier", "ece", "sens_at_spec90"))
     assert res["cnn"]["lr"] == hp["CNN"]["lr"] and res["cnn"]["inner_auroc"] == hp["CNN"]["val_a_auroc"]
+    assert res["cnn"]["sha256"] == frozen["cnn_checkpoint_sha256"]
     assert all((rep / f).stat().st_size > 5000 for f in ("roc.png", "calibration.png"))
 
     # ---- 5. done: never again, with or without the flag; nothing changes ----
     done = {f.name: f.read_bytes() for f in rep.iterdir()}
-    state = (len(asked), len(opened), len(loaded), len(made), mock["images"])
+    state = (len(asked), len(opened), len(loaded), len(made), len(used), len(nets), mock["images"])
     with pytest.raises(SystemExit, match="was completed on .*evaluated once; nothing was read"):
         holdout.main(args)
     with pytest.raises(SystemExit, match="--resume-after-failure applies only after a failed run"):
         holdout.main(resume)
     assert {f.name: f.read_bytes() for f in rep.iterdir()} == done
-    assert (len(asked), len(opened), len(loaded), len(made), mock["images"]) == state
+
+    # Fault injection: the process dies right after the reports were written. The lock keeps `started`, without a
+    # finish time; the reports of that attempt are complete. The next run finalises the lock and does nothing else.
+    died = json.loads(done[LOCK])
+    died["attempts"][3] = {k: v for k, v in died["attempts"][3].items() if k != "finished_utc"} | {"status": "started"}
+    (rep / LOCK).write_text(json.dumps(died, indent=2))
+    holdout.main(resume)
+    assert {f.name: f.read_bytes() for f in rep.iterdir()} == done
+    # reports that belong to another attempt finalise nothing: the run stays open, and a plain run is refused
+    died["attempts"][3]["id"] = "0" * 32
+    (rep / LOCK).write_text(json.dumps(died, indent=2))
+    with pytest.raises(SystemExit, match=r"attempt 4 started on .* did not finish \(status `started`\)"):
+        holdout.main(args)
+    assert json.loads((rep / LOCK).read_text()) == died
+    (rep / LOCK).write_bytes(done[LOCK])
+    assert (len(asked), len(opened), len(loaded), len(made), len(used), len(nets), mock["images"]) == state
+    assert not (work / holdout.PID).exists()
 
