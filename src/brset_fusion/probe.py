@@ -66,13 +66,18 @@ def check_split(df, splits=SPLITS, tol=0.10) -> dict:
             "splits_checked": list(splits), "prevalence_warnings": warnings}
 
 
-def fit_predict(X, y, groups, X_out, fm, seed) -> np.ndarray:
+def fit_probe(X, y, groups, fm, seed):
     """Standardise + L2 logistic regression; C picked by AUROC over grouped inner folds of the fitting rows."""
     inner = list(StratifiedGroupKFold(fm["inner_folds"], shuffle=True, random_state=seed).split(X, y, groups))
     clf = make_pipeline(StandardScaler(),
                         LogisticRegressionCV(Cs=fm["Cs"], l1_ratios=(0.0,), cv=inner, scoring="roc_auc",
                                              max_iter=5000, use_legacy_attributes=False))
-    return clf.fit(X, y).predict_proba(X_out)[:, 1]
+    return clf.fit(X, y)
+
+
+def fit_predict(X, y, groups, X_out, fm, seed) -> np.ndarray:
+    """fit_probe on (X, y), probabilities for X_out."""
+    return fit_probe(X, y, groups, fm, seed).predict_proba(X_out)[:, 1]
 
 
 def select(models: dict, pairs: dict) -> tuple[str, list[str]]:
