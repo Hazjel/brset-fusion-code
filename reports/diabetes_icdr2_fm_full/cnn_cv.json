@@ -1,0 +1,242 @@
+{
+  "header": {
+    "cohort": "diabetes",
+    "target": "DR_ICDR >= 2",
+    "backbone": "dinov2_b",
+    "subset_patients": null,
+    "n_bootstrap": 2000,
+    "min_cell": 10,
+    "train": {
+      "image_size": 512,
+      "batch_size": 16,
+      "epochs": 20,
+      "patience": 4,
+      "weight_decay": 0.0001,
+      "pretrained": true,
+      "amp": true
+    },
+    "cnn_cv": {
+      "lrs": [
+        0.0001,
+        0.0003
+      ],
+      "inner_val_frac": 0.15,
+      "seed": 0
+    },
+    "split_seed": 42,
+    "inner_folds": 3,
+    "Cs": [
+      0.001,
+      0.01,
+      0.1,
+      1.0
+    ],
+    "device": "cuda",
+    "counts": {
+      "train": {
+        "images": 1795,
+        "patients": 942,
+        "positives": 400
+      },
+      "val_a": {
+        "images": 198,
+        "patients": 101,
+        "positives": 50
+      },
+      "val_b": {
+        "images": 196,
+        "patients": 101,
+        "positives": 41
+      }
+    },
+    "stage3_auroc_mean": 0.9585117230945297,
+    "q0_reproduces_stage3": true,
+    "embeddings": {
+      "dim": 768,
+      "image_size": 392,
+      "device": "cuda",
+      "fp16": true,
+      "n_reused": 2189,
+      "n_extracted": 0
+    },
+    "fm_holdout_report_existed": false,
+    "git_commit": "9373cb91241d8871673fdb0388584d3303f6566a",
+    "seconds": 3373,
+    "checks": {
+      "patients_disjoint_across_splits": true,
+      "both_classes_in_every_split": true,
+      "splits_checked": [
+        "train",
+        "val_a",
+        "val_b"
+      ],
+      "prevalence_warnings": []
+    },
+    "limitations": [
+      "One training seed per fold and learning rate. The SD over folds is given; the variation between seeds is not measured.",
+      "The CNN is trained on the fit rows of a fold (its training patients minus the inner validation patients, which early stopping and the choice of the learning rate need); Q0 is fitted on all training rows of the fold and picks C by inner CV on them. Neither sees the fold's test rows before the final prediction.",
+      "Only the learning rate is tuned, over the grid of `cnn_cv.lrs`; the rest of the recipe (`train:`) is fixed. Other architectures, more seeds and metadata fusion are not covered.",
+      "The pooled AUROC puts the probabilities of the fold models on one scale; the mean over folds is given next to it. The CNN uses class-weighted BCE, so its probabilities are shifted upward; AUROC does not depend on that.",
+      "Planned for the diabetes cohort only (primary analysis); all patients would take about six times as long.",
+      "Q0 here is the stage-3 probe (row S3 of `stage4_cv.md`). Stage 4 gives the name Q0 to the same model tuned with its wider grid; `Q0 - S3` in that report is the difference between the two."
+    ]
+  },
+  "n_folds": 5,
+  "note": "Descriptive comparison of a fine-tuned CNN with the frozen foundation-model probe, on the same images, folds and target. It is not a selection rule: the final model list stays as stage 4 fixed it (`stage4_selection.json`). A difference in favour of the CNN is to be discussed with the data owner before the holdout; nothing changes automatically.",
+  "image": {
+    "estimand": "AUROC(CNN) - AUROC(Q0) on the pooled OOF probabilities of the same images",
+    "models": {
+      "CNN": {
+        "what": "EfficientNet-B0, ImageNet weights, every layer fine-tuned",
+        "auroc_oof": 0.9638534852312173,
+        "auprc_oof": 0.9106160654047756,
+        "auroc_folds": [
+          0.9784513805522209,
+          0.9756486665462645,
+          0.9624862191233873,
+          0.9798919567827131,
+          0.9515606242496999
+        ],
+        "auroc_mean": 0.969607769450857,
+        "auroc_sd": 0.012215587716975715,
+        "auprc_mean": 0.9182233918746604,
+        "auprc_sd": 0.029103999367795997
+      },
+      "Q0": {
+        "what": "frozen embedding + logistic regression with the stage-3 procedure (probe.fit_predict)",
+        "auroc_oof": 0.9575875775741918,
+        "auprc_oof": 0.8924479245981177,
+        "auroc_folds": [
+          0.9600240096038415,
+          0.9703208717115165,
+          0.9462173355978666,
+          0.9443877551020409,
+          0.971608643457383
+        ],
+        "auroc_mean": 0.9585117230945297,
+        "auroc_sd": 0.01288323290469247,
+        "auprc_mean": 0.8950601794044045,
+        "auprc_sd": 0.0366310328473568
+      }
+    },
+    "delta": {
+      "delta": 0.0062659076570255046,
+      "ci95": [
+        -0.003733723239022088,
+        0.016795549104148003
+      ]
+    }
+  },
+  "patient": {
+    "estimand": "AUROC(F1-CNN) - AUROC(F1-Q0); F1 = mean of the patient's image probabilities, patient referable when any image is",
+    "n": 1144,
+    "positives": 297,
+    "models": {
+      "F1-CNN": {
+        "auroc_oof": 0.9657853624795774,
+        "auprc_oof": 0.927720901595688,
+        "auroc_folds": [
+          0.9752281616688396,
+          0.9890329012961117,
+          0.9593688362919132,
+          0.977810650887574,
+          0.9457627118644067
+        ],
+        "auroc_mean": 0.969440652401769,
+        "auroc_sd": 0.016952099447769677,
+        "auprc_mean": 0.9360654002821999,
+        "auprc_sd": 0.029311524157070633
+      },
+      "F1-Q0": {
+        "auroc_oof": 0.957683883303718,
+        "auprc_oof": 0.9147503649990286,
+        "auroc_folds": [
+          0.9580784274395747,
+          0.978963110667996,
+          0.9423076923076923,
+          0.9449704142011834,
+          0.9713858424725823
+        ],
+        "auroc_mean": 0.9591410974178057,
+        "auroc_sd": 0.016032366081281342,
+        "auprc_mean": 0.9173741292856166,
+        "auprc_sd": 0.03437600134756024
+      }
+    },
+    "delta": {
+      "delta": 0.008101479175859572,
+      "ci95": [
+        -0.0024322361567445856,
+        0.01986490859881072
+      ]
+    }
+  },
+  "folds": [
+    {
+      "lr": 0.0001,
+      "inner_auroc": [
+        0.9884777123633305,
+        0.9793103448275862
+      ],
+      "epochs": [
+        8,
+        9
+      ],
+      "seconds": 338,
+      "peak_gpu_mb": 3699
+    },
+    {
+      "lr": 0.0001,
+      "inner_auroc": [
+        0.9811153969784635,
+        0.9698649951783991
+      ],
+      "epochs": [
+        20,
+        9
+      ],
+      "seconds": 521,
+      "peak_gpu_mb": 3699
+    },
+    {
+      "lr": 0.0001,
+      "inner_auroc": [
+        0.9770141810815022,
+        0.9745597631291881
+      ],
+      "epochs": [
+        11,
+        6
+      ],
+      "seconds": 331,
+      "peak_gpu_mb": 3700
+    },
+    {
+      "lr": 0.0001,
+      "inner_auroc": [
+        0.9918225315354502,
+        0.9797738147020444
+      ],
+      "epochs": [
+        20,
+        8
+      ],
+      "seconds": 658,
+      "peak_gpu_mb": 3699
+    },
+    {
+      "lr": 0.0003,
+      "inner_auroc": [
+        0.9670303605313093,
+        0.974067046173308
+      ],
+      "epochs": [
+        13,
+        5
+      ],
+      "seconds": 1487,
+      "peak_gpu_mb": 3700
+    }
+  ],
+  "train_seconds": 3335
+}
