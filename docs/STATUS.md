@@ -1,6 +1,6 @@
 # Status proyek brset-fusion
 
-Terakhir diperbarui: 2026-11-22. File ini adalah satu-satunya ringkasan progres. Perbarui setiap ada langkah baru.
+Terakhir diperbarui: 2026-11-23. Arti kode K1–K4, Q0–Q3, F0–F3 dan lainnya: README, bagian "Legenda kode dan istilah". File ini adalah satu-satunya ringkasan progres. Perbarui setiap ada langkah baru.
 
 ## Tujuan
 

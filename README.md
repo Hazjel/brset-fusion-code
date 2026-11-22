@@ -2,7 +2,7 @@
 
 Frozen retinal foundation models for referable diabetic retinopathy screening on BRSET v1.0.2: do image-quality labels and two-eye fusion help under patient-level evaluation?
 
-Results so far (aggregate CV reports only): [`notebooks/fm_results.ipynb`](notebooks/fm_results.ipynb); project status: [`docs/STATUS.md`](docs/STATUS.md).
+Results: [`notebooks/fm_results.ipynb`](notebooks/fm_results.ipynb) (CV) and `reports/<run>/final_holdout.md` (test split, evaluated once); project status: [`docs/STATUS.md`](docs/STATUS.md). Codes such as K1, Q0, F1: see "Legenda kode dan istilah" below.
 
 Status: restarted on 2026-11-17. Earlier work (phase-2 SAP, literature review, S1 simulation outputs, first full-run reports) is archived in branch and tag `arsip-2026-11-17`.
 
@@ -17,7 +17,7 @@ Alur penelitian:
 4. Embedding dari foundation model beku.
 5. Perbandingan backbone (tahap 3).
 6. Label kualitas dan fusi kedua mata pada DINOv2-B (tahap 4).
-7. Evaluasi sekali di data uji (direncanakan).
+7. Evaluasi sekali di data uji (selesai 2026-11-22; `reports/<run>/final_holdout.md`).
 
 Langkah 5–6 hanya memakai data pengembangan.
 
@@ -29,6 +29,69 @@ Arsitektur model final (Q0 + F1):
 - skor pasien adalah rata-rata probabilitas semua gambarnya (F1), dan pasien dirujuk bila skornya ≥ threshold dari val_b.
 
 Rincian blok Transformer ada di [`fig_encoder_block`](figures/diagrams/fig_encoder_block.png). Caption lengkap ketiga gambar ada di [`figures/diagrams/CAPTIONS.md`](figures/diagrams/CAPTIONS.md). Gambar fundus di diagram adalah skematis, bukan foto pasien.
+
+## Legenda kode dan istilah
+
+Kode singkat yang dipakai di README, `docs/STATUS.md`, notebook dan laporan di `reports/`.
+
+**K = Kontribusi penelitian**
+
+| Kode | Arti | Status singkat |
+|---|---|---|
+| **K1** | Label kualitas foto (focus, illumination, image field, artifacts) dipakai di dalam model | Diuji: tidak menaikkan AUROC; model sudah tahan terhadap foto berkualitas buruk |
+| **K2** | Fusi kedua mata: skor beberapa foto satu pasien digabung menjadi skor pasien | CV: rata-rata (F1) lebih baik secara nyata; data uji: arah sama, tetapi tidak nyata |
+| **K3** | Evaluasi ulang pilihan evaluasi paper lain: K3a split per gambar (tipe Ribeiro), K3b status diabetes sebagai input (tipe Rispoli), K3c InSight (ditunda) | K3a: kenaikan kecil; K3b: AUROC naik +0,009 karena status diabetes |
+| **K4** | Foundation model beku sudah cukup untuk skrining | Data uji: AUROC 0,953 (pasien diabetes), 0,960 (semua pasien) |
+
+**Q = varian label kualitas (bagian K1), dinilai per foto**
+
+| Kode | Arti |
+|---|---|
+| **Q0** | Tanpa info kualitas: embedding DINOv2-B + regresi logistik (pembanding; **model final per foto**) |
+| Q1 | Ditambah 5 penanda kualitas sebagai input |
+| Q2 | Foto berkualitas buruk diberi bobot lebih kecil saat model belajar |
+| Q3 | Model hanya belajar dari foto berkualitas baik (cara beberapa paper lain) |
+| S3 | Probe tahap 3 apa adanya; cek bahwa hasilnya sama dengan tahap 3 |
+
+**F = varian fusi foto per pasien (bagian K2), dinilai per pasien**
+
+| Kode | Arti |
+|---|---|
+| F0 | Skor pasien = skor foto tertinggi (pembanding) |
+| **F1** | Skor pasien = rata-rata skor semua fotonya (**model final per pasien**) |
+| F2 | Embedding mata kanan dan kiri digabung lalu dinilai sekali |
+| F3 | Attention pooling: model kecil yang belajar foto mana yang penting (sekunder) |
+| QF | Gabungan Q dan F terbaik; hanya eksplorasi, tidak ikut aturan |
+
+**M, D, A = varian K3b (status diabetes sebagai input)**
+
+| Kode | Arti |
+|---|---|
+| M0 | Embedding saja |
+| M1 / M2 | M1 = embedding + usia + jenis kelamin; M2 = M1 + status diabetes (dengan penanda nilai kosong) |
+| M1' / M2' | Sama dengan M1 / M2, tanpa penanda nilai kosong (analisis sensitivitas) |
+| D | Status diabetes saja, tanpa foto |
+| A | Penanda "usia kosong" saja |
+
+**Skema split K3a:** **P** = per pasien (benar; semua foto satu pasien di satu sisi); **I** = per gambar (bocor; mata kanan dan kiri satu pasien bisa terpisah antara latih dan uji).
+
+**Pra-pemrosesan:** **crop** = potong persegi di tengah (dipakai); **squash** = seluruh foto dipaksa jadi persegi; **pad** = seluruh foto diberi pinggiran hitam jadi persegi.
+
+**Istilah lain**
+
+| Istilah | Arti |
+|---|---|
+| Referable DR | ICDR ≥ 2: pasien perlu dirujuk ke dokter mata |
+| Kelompok pasien | *Pasien diabetes* (analisis utama) dan *semua pasien* (pembanding dengan paper lain) |
+| train / val_a / val_b / test | Pembagian pasien 70/15/15. val_a untuk early stopping CNN, val_b untuk menentukan threshold, test hanya dibuka sekali di akhir (holdout) |
+| CV | 5-fold cross-validation per pasien, hanya pada data pengembangan (train + val) |
+| Holdout | Evaluasi sekali di data uji, setelah model final dikunci (`holdout_lock.json`) |
+| AUROC / AUPRC | Ukuran kemampuan memisahkan pasien yang perlu dirujuk dari yang tidak (1,0 = sempurna, 0,5 = acak) |
+| Δ (ΔAUROC) | Selisih AUROC dua model pada pasien yang sama |
+| CI 95% | Rentang keyakinan dari bootstrap per pasien (2.000 resample). **Beda nyata** bila CI tidak menyentuh 0 |
+| Frozen / beku | Bobot foundation model tidak diubah; hanya regresi logistik di atasnya yang dilatih |
+| Backbone | Foundation model yang mengubah foto menjadi embedding: DINOv2-S, DINOv2-B, RETFound-Green |
+| CNN | EfficientNet-B0 yang di-fine-tune penuh; pembanding sekunder |
 
 ## Isi repositori
 
