@@ -27,7 +27,7 @@ FORBIDDEN_SOURCE = re.compile(r"labels_csv|image_dir|fundus_photos|label_brset|c
                               r"|split\.csv|\.npy|\.jpg|\.png[\"']|read_csv|Image\.open")
 # ways around the two guards: path traversal, folder listings, readers that open files outside Python's `open`
 # (the audit hook does not see those), other processes, another image loader
-EVASIVE_SOURCE = re.compile(r"\.\.|listdir|scandir|iterdir|glob|os\.walk|\bopen\(|read_bytes|read_json|read_excel"
+EVASIVE_SOURCE = re.compile(r"\.\.|listdir|scandir|iterdir|glob|walk|\bopen\(|read_bytes|read_json|read_excel"
                             r"|read_parquet|read_table|np\.load|cv2|sqlite|h5py|subprocess|os\.system|IPython"
                             r"|\bImage\(|^\s*[!%]", re.M)
 # a notebook changes no file: nothing is deleted, moved, linked or written (a file that is read and then deleted
@@ -54,7 +54,8 @@ ALLOWED = re.compile(r"reports/[^/]+/(?:%s)|figures/(?:samples|diagrams)/[^/]+\.
 # Besides opens and listings, every call that deletes, moves, links or creates a file or folder is recorded.
 RECORD = '''import os as _os, sys as _sys
 _IO = []
-_ONE = ("open", "os.listdir", "os.scandir", "os.remove", "os.rmdir", "os.mkdir", "os.truncate")
+_SYS_PATH = [_os.path.realpath(p or ".") for p in _sys.path]  # before any cell of the notebook has run
+_ONE =("open", "os.listdir", "os.scandir", "os.remove", "os.rmdir", "os.mkdir", "os.truncate")
 _TWO = ("os.rename", "os.link", "os.symlink")
 _WRITE = _os.O_WRONLY | _os.O_RDWR | _os.O_APPEND | _os.O_CREAT | _os.O_TRUNC
 def _io_hook(event, args):
@@ -71,8 +72,9 @@ _sys.addaudithook(_io_hook)'''
 CHANGES = {"os.remove", "os.rmdir", "os.mkdir", "os.truncate", "os.rename", "os.link", "os.symlink"}
 REPORT = '''import json as _json, site as _site
 import matplotlib as _mpl
-print(_json.dumps({"io": _IO, "library": [_sys.prefix, _sys.base_prefix, _sys.exec_prefix, *_site.getsitepackages(),
-                                          _site.getusersitepackages(), _mpl.get_cachedir(), _mpl.get_configdir()]}))'''
+print(_json.dumps({"io": _IO, "sys_path": _SYS_PATH,
+                   "library": [_sys.prefix, _sys.base_prefix, _sys.exec_prefix, *_site.getsitepackages(),
+                               _site.getusersitepackages(), _mpl.get_cachedir(), _mpl.get_configdir()]}))'''
 WORDING = re.compile(r"setara|merugikan|melewati 0", re.I)  # words that read a CI including 0 as equivalence
 
 
@@ -130,26 +132,36 @@ def sort_io(seen, root) -> tuple[set, set]:
     - A read or a listing of a target that was missing when it was accessed is the import system probing: left out.
     - Below the root only ALLOWED files may be opened for reading, and only the kernel's working directory is listed
       (by the import system).
-    - Outside it only the Python installation and matplotlib's own folders are read; those entries are the full path.
-    - Writing, deleting, moving, linking or creating is refused everywhere but in those library folders (caches)."""
+    - Outside it only the library folders are read and listed: the Python installation and matplotlib's own folders,
+      with everything below them. Those entries are the full path.
+    - One more listing is allowed outside the root: a folder that was on sys.path when the kernel started (an editable
+      install, an absolute PYTHONPATH entry), because the import system lists every sys.path folder to find modules.
+      Only that folder itself, not what is below it, and only as it was before the first cell ran: a cell cannot add
+      to it. A sys.path folder below the root gets nothing from this; the rule for the root applies there.
+    - Writing, deleting, moving, linking or creating is refused everywhere but in the library folders (caches)."""
     root = Path(os.path.realpath(root))
     library = [Path(os.path.realpath(p)) for p in seen["library"]]
+    sys_path = {Path(p) for p in seen["sys_path"]}
+
+    def in_library(p):
+        return any(q == p or q in p.parents for q in library)
+
     allowed, refused = set(), set()
     for event, targets, writes in seen["io"]:
         p, kind = Path(targets[0][0]), targets[0][1]  # the state when it was accessed
         inside = p == root or root in p.parents
         name = p.relative_to(root).as_posix() if inside else p.as_posix()
         if event in CHANGES or writes:
-            ok = all(any(q == Path(t) or q in Path(t).parents for q in library) for t, _ in targets)
+            ok = all(in_library(Path(t)) for t, _ in targets)
         elif kind == "missing":
             continue
         elif event != "open":
-            ok = not inside or p == root / "notebooks"
+            ok = p == root / "notebooks" if inside else in_library(p) or p in sys_path
         elif inside:
             ok = bool(ALLOWED.fullmatch(name))
             allowed |= {name} if ok else set()
         else:
-            ok = any(q == p or q in p.parents for q in library)
+            ok = in_library(p)
         if not ok:
             refused.add((event, name))
     return allowed, refused
@@ -200,6 +212,8 @@ def test_notebook_source_names_aggregate_reports_only(path):
     ('(ROOT / "runs" / "x" / "predictions.json").read_text()', "runs"),
     ('json.loads((ROOT / "reports" / "x" / "metrics.json").read_text())', "aggregate JSON reports only"),
     ('sorted((ROOT / "reports").iterdir())', "iterdir"),
+    ('listing = next((ROOT.parent / "qa-external").walk())', "walk"),                                # QA: Path.walk
+    ('import os\nnames = [e.name for e in os.scandir(ROOT.parent)]', "scandir"),
     ('p = ROOT / "qa-private.csv"\nraw_private = p.read_text()\np.unlink()', "unlink"),              # QA: read, then delete
     ('import os\nos.remove(ROOT / "qa-private.csv")', r"os\.remove"),
     ('import shutil\nshutil.rmtree(ROOT / "private")', "rmtree"),
@@ -288,6 +302,37 @@ def test_a_file_that_is_read_and_then_deleted_or_moved_is_still_caught(name, tmp
     assert refused == {("open", "qa-private.csv"), ("os.remove", "qa-private.csv"), ("os.rename", "qa-moved.csv"),
                        ("open", gone), ("os.remove", gone), ("open", "qa-written.csv")}
     assert "qa-private.csv" not in allowed
+
+
+@pytest.mark.parametrize("name", sorted(MUST_READ))
+def test_a_listing_outside_the_root_is_caught(name, tmp_path, monkeypatch):
+    """QA round 3: every listing outside the root used to pass, so Path.walk on an external folder gave a cell the
+    file names in it. Outside the root only library folders may be listed, and a folder that was on sys.path when
+    the kernel started: that one folder, not what is below it."""
+    root = synthetic_root(tmp_path)
+    external = tmp_path / "qa-external"  # next to the root, not below it
+    on_path = tmp_path / "qa-syspath"    # on the kernel's sys.path from the start, like an editable install
+    for f in (external / "QA_ONLY.csv", on_path / "pkg" / "QA_BELOW.csv"):
+        f.parent.mkdir(parents=True)
+        f.write_text("patient_id,value\nSYNTHETIC_ONLY,42\n")
+    monkeypatch.setenv("PYTHONPATH", str(on_path))
+    extra = [
+        # QA's cell, after the cell has put the folder on sys.path itself: what counts is sys.path at the start
+        'import sys\nsys.path.append(str(ROOT.parent / "qa-external"))\n'
+        'listing = next((ROOT.parent / "qa-external").walk())\nassert "QA_ONLY.csv" in listing[2]',
+        'assert "qa-external" in next(ROOT.parent.walk())[1]',                                      # the parent of the root
+        'import os\nassert "QA_BELOW.csv" in os.listdir(ROOT.parent / "qa-syspath" / "pkg")',       # below a sys.path folder
+    ]
+    nb, seen = record(root / "notebooks" / name, root, extra)
+    check_outputs(nb, name)  # the notebook's own cells ran without error
+    real = lambda p: Path(os.path.realpath(p)).as_posix()  # noqa: E731
+    listed = {(event, Path(t[0][0]).as_posix()) for event, t, _ in seen["io"] if event != "open" and t[0][1] == "dir"}
+    # all three cells did list their folder, and the import system listed the sys.path folder itself
+    assert {("os.scandir", real(external)), ("os.scandir", real(tmp_path)), ("os.listdir", real(on_path / "pkg")),
+            ("os.listdir", real(on_path))} <= listed
+    assert real(on_path) in {Path(p).as_posix() for p in seen["sys_path"]}
+    allowed, refused = sort_io(seen, root)
+    assert refused == {("os.scandir", real(external)), ("os.scandir", real(tmp_path)), ("os.listdir", real(on_path / "pkg"))}
 
 
 def test_a_relative_pythonpath_raises_no_false_alarm_and_allows_nothing_more(tmp_path, monkeypatch):
