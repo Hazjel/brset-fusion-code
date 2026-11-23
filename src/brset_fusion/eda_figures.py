@@ -3,7 +3,7 @@
 The EDA figures for the paper, as PNG (300 dpi) and PDF, drawn from aggregate files only: reports/*/eda.json
 (python -m brset_fusion.eda), docs/literature/eda_literature.json (python -m brset_fusion.eda_literature) and, for
 our own AUROC, reports/*/final_holdout.json (read, never recomputed). No label file, image or run folder is opened.
-A hidden cell (`<10`, `tersembunyi`) is drawn as × without a bar."""
+The report has no hidden cell: small categories are merged there, and the figures draw the merged categories."""
 import argparse
 import json
 from pathlib import Path
@@ -24,7 +24,7 @@ COHORT = {"diabetes": "Pasien diabetes", "all": "Semua pasien"}
 REPORTED = {"ci_reported": "Interval kepercayaan (CI)", "calibration": "Kalibrasi", "subgroup_fairness": "Analisis subgrup",
             "explainability": "Explainability", "external_validation": "Validasi eksternal", "code_weights": "Kode atau bobot model"}
 COUNTED = {"year": "Tahun", "venue_type": "Jenis publikasi", "brset_version": "Versi BRSET yang disebut", "topic_group": "Topik"}
-HIDDEN_NOTE = "× = sel kecil (< {n}) atau pasangannya, disembunyikan"
+NOTE = "Kategori kecil digabung sampai tiap sel mewakili minimal {n} pasien; – = tidak dirinci"
 CAVEAT = ("Angka paper lain memakai split dan kelompok pasien yang berbeda,\nsehingga tidak bisa dibandingkan langsung "
           "dengan penelitian ini.")
 
@@ -37,21 +37,21 @@ def _style(ax, axis="y"):
     ax.tick_params(colors=MUTED, labelsize=7)
 
 
-def _shown(v) -> bool:
-    return isinstance(v, (int, float))
-
-
 def _bars(ax, labels, series: dict, ylabel):
-    """Grouped vertical bars. series: name -> (values, colour or one colour per bar). A hidden value is drawn as ×."""
+    """Grouped vertical bars. series: name -> (values, colour or one colour per bar). A value the report does not
+    give (None: its categories were merged, or it has no class columns) is drawn as – without a bar."""
     w = 0.8 / len(series)
     for j, (name, (vals, color)) in enumerate(series.items()):
         x = np.arange(len(labels)) - 0.4 + (j + 0.5) * w
-        ax.bar(x, [v if _shown(v) else 0 for v in vals], w * 0.9, color=color, label=name)
+        ax.bar(x, [0 if v is None else v for v in vals], w * 0.9, color=color, label=name)
         for xi, v in zip(x, vals):
-            ax.text(xi, v if _shown(v) else 0, f"{v:.1f}" if _shown(v) else "×", ha="center", va="bottom", fontsize=6, color=INK)
-    ax.set_xticks(range(len(labels)), labels)
+            ax.text(xi, v or 0, "–" if v is None else f"{v:.1f}", ha="center", va="bottom", fontsize=6, color=INK)
+    ax.set_xticks(range(len(labels)), [str(k).replace(" (", "\n(") for k in labels])
     ax.set_ylabel(ylabel, fontsize=7, color=MUTED)
     ax.margins(y=0.15)
+    if not labels:
+        ax.text(0.5, 0.5, "tabel ini tidak diterbitkan\n(sel terlalu kecil)", ha="center", va="center", fontsize=7,
+                color=MUTED, transform=ax.transAxes)
     _style(ax)
 
 
@@ -61,20 +61,28 @@ def _panels(eda: dict, width=3.6):
 
 def _finish(fig, eda, legend=None):
     if legend:
-        fig.legend(handles=legend, loc="lower center", ncol=len(legend), fontsize=7, frameon=False)
+        fig.legend(handles=legend, loc="lower center", bbox_to_anchor=(0.5, 0.05), ncol=len(legend), fontsize=7, frameon=False)
     mc = next(iter(eda.values()))["header"]["min_cell"]
-    fig.text(0.01, 0.005, HIDDEN_NOTE.format(n=mc), ha="left", va="bottom", fontsize=6, color=MUTED)
-    fig.tight_layout(rect=(0, 0.07, 1, 1))
+    fig.text(0.01, 0.005, NOTE.format(n=mc), ha="left", va="bottom", fontsize=6, color=MUTED)
+    fig.tight_layout(rect=(0, 0.13, 1, 1))
     return fig
 
 
+def _members(t: dict, label: str) -> list:
+    """The categories of one development row: itself, or what was merged into it."""
+    return t["merged"].get("dev", {}).get(label, [label])
+
+
 def fig_icdr(eda: dict):
-    """Share of the development images per ICDR grade, one panel per patient group."""
+    """Share of the development images per ICDR grade (or merged grades), one panel per patient group."""
     fig, axes = _panels(eda)
     for ax, (title, r) in zip(axes[0], eda.items()):
-        t, thr = r["images"]["ICDR"]["dev"], int(r["header"]["target"].split(">= ")[1])
-        _bars(ax, [f"ICDR {g}" for g in t], {"": ([c["pct"] for c in t.values()],
-                                               [REF if int(g) >= thr else NONREF for g in t])}, "% gambar (data pengembangan)")
+        t, thr = r["images"]["ICDR"], int(r["header"]["target"].split(">= ")[1])
+        part = t["dev"] or {}
+        kinds = [{int(g) >= thr for g in _members(t, k)} for k in part]  # a merged row can hold both classes
+        _bars(ax, [f"ICDR {k}" for k in part], {"": ([c["pct"] for c in part.values()],
+                                                    [MUTED if len(k) > 1 else REF if True in k else NONREF for k in kinds])},
+              "% gambar (data pengembangan)")
         ax.set_title(f"{title} (n = {r['counts']['images']['dev']} gambar)", fontsize=8, color=INK)
     return _finish(fig, eda, [Patch(color=NONREF, label="tidak referable"), Patch(color=REF, label="referable (perlu dirujuk)")])
 
@@ -84,16 +92,23 @@ def fig_referable_split(eda: dict):
     fig, axes = _panels(eda)
     for ax, (title, r) in zip(axes[0], eda.items()):
         s = r["splits"]
-        _bars(ax, list(s), {"per gambar": ([v["pct_referable_images"] for v in s.values()], IMAGE),
-                            "per pasien": ([v["pct_referable_patients"] for v in s.values()], PATIENT)}, "% referable")
+        _bars(ax, list(s), {"per gambar": ([v.get("pct_referable_images") for v in s.values()], IMAGE),
+                            "per pasien": ([v.get("pct_referable_patients") for v in s.values()], PATIENT)}, "% referable")
         ax.set_title(title, fontsize=8, color=INK)
     return _finish(fig, eda, [Patch(color=IMAGE, label="per gambar"), Patch(color=PATIENT, label="per pasien")])
 
 
 def _inadequate(t: dict, key: str):
-    """% of a class with a not-adequate value: the sum over the `(kurang)` rows, or the `ya` row; hidden if any is."""
-    vals = [c[key] for k, c in t.items() if k.endswith("(kurang)") or k == "ya"]
-    return None if any(v is None for v in vals) else float(sum(vals))
+    """% of a class with a not-adequate value: the `ya` row, or the sum over the rows whose values are all
+    `(kurang)`. None when the table does not tell them apart (merged with adequate values, no class columns, or not
+    printed)."""
+    part = t["dev"] or {}
+    if not part or key not in next(iter(part.values())):
+        return None
+    if set(part) <= {"ya", "tidak"}:
+        return float(part["ya"][key]) if "ya" in part else 0.0
+    kinds = {k: {m.endswith("(kurang)") for m in _members(t, k)} for k in part}
+    return None if any(len(v) > 1 for v in kinds.values()) else float(sum(part[k][key] for k, v in kinds.items() if True in v))
 
 
 def fig_quality(eda: dict):
@@ -102,8 +117,8 @@ def fig_quality(eda: dict):
     for ax, (title, r) in zip(axes[0], eda.items()):
         q = r["quality"]
         _bars(ax, [k.replace("minimal satu label kurang", "minimal\nsatu label") for k in q],
-              {"tidak referable": ([_inadequate(t["dev"], "pct_nonref") for t in q.values()], NONREF),
-               "referable": ([_inadequate(t["dev"], "pct_ref") for t in q.values()], REF)}, "% gambar dengan label kurang")
+              {"tidak referable": ([_inadequate(t, "pct_nonref") for t in q.values()], NONREF),
+               "referable": ([_inadequate(t, "pct_ref") for t in q.values()], REF)}, "% gambar dengan label kurang")
         ax.set_title(title, fontsize=8, color=INK)
     return _finish(fig, eda, [Patch(color=NONREF, label="tidak referable"), Patch(color=REF, label="referable")])
 
@@ -114,9 +129,9 @@ def fig_age_sex(eda: dict):
     fig, axes = plt.subplots(len(eda), 2, figsize=(7.2, 2.6 * len(eda)), squeeze=False)
     for row, (title, r) in zip(axes, eda.items()):
         for ax, key in zip(row, ("usia", "jenis kelamin")):
-            t = r["patients"][key]["dev"]
-            _bars(ax, list(t), {"tidak referable": ([c["pct_nonref"] for c in t.values()], NONREF),
-                                "referable": ([c["pct_ref"] for c in t.values()], REF)}, "% pasien di kelas itu")
+            t = r["patients"][key]["dev"] or {}
+            _bars(ax, list(t), {"tidak referable": ([c.get("pct_nonref") for c in t.values()], NONREF),
+                                "referable": ([c.get("pct_ref") for c in t.values()], REF)}, "% pasien di kelas itu")
             ax.set_title(f"{title}: {key} (per pasien)", fontsize=8, color=INK)
     return _finish(fig, eda, [Patch(color=NONREF, label="pasien tidak referable"), Patch(color=REF, label="pasien referable")])
 

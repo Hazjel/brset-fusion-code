@@ -437,7 +437,10 @@ def test_eda_notebook_runs_without_its_report_and_shows_it_once_it_exists(tmp_pa
     allowed, text = run(root)
     assert allowed == {LITERATURE} | holdout | {f"reports/{r}/eda.json" for r in ("diabetes_icdr2_fm_full", "all_icdr2_fm_full")}
     assert "belum ada eda.json" not in text and "eda.json ditemukan untuk: Pasien diabetes, Semua pasien" in text
-    assert "dibaca setelah holdout selesai" in text and "tersembunyi" in text and "persen pasien referable antar-split" in text
+    assert "dibaca setelah holdout selesai" in text and "persen pasien referable antar-split" in text
+    # small categories are merged and listed; nothing is hidden or marked
+    assert "Gabungan, Semua pasien, ICDR (per gambar, semua): 3–4 = 3, 4" in text
+    assert "tersembunyi" not in text and "&lt;10" not in text and "<10" not in text
     assert "usia (per pasien)" in text and "gambar per pasien (per pasien)" in text and "kamera (per gambar)" in text
     assert "Hanya 0 studi yang sebanding (kurang dari 3)" in text and text.count("<td>belum terkonfirmasi</td>") == 6
 
