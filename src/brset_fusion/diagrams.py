@@ -2,9 +2,9 @@
 
     python -m brset_fusion.diagrams --out figures/diagrams
 
-Writes fig_architecture, fig_encoder_block and fig_methodology as pdf, svg and png (600 dpi), drawn at print size
-(17.5 cm double column; the encoder block 8.5 cm single column) with no text under 6 pt (checked on every run).
-Every fundus image is a drawn schematic: no BRSET image is read."""
+Writes fig_architecture, fig_encoder_block, fig_methodology and preproc_examples as pdf, svg and png (600 dpi), drawn
+at print size (17.5 cm double column; the encoder block 8.5 cm single column) with no text under 6 pt (checked on
+every run). Every fundus image is a drawn schematic: no BRSET image is read."""
 import argparse
 import os
 from pathlib import Path
@@ -351,6 +351,39 @@ def methodology():
     save(fig, "fig_methodology")
 
 
+def preproc_inputs() -> dict:
+    """One drawn photo (800 x 600, the retina cut at the top and bottom, on black) and what each variant of the
+    preprocessing ablation makes of it: the model input before normalisation, from the code the extraction uses
+    (embed.square_input) with the parameters of configs/default.yaml."""
+    from . import embed  # torch is needed for this figure only
+    from .config import load_config
+    from .preproc_ablation import VARIANTS
+
+    cfg = load_config()
+    photo = Image.fromarray((fundus(808, seed=5)[104:704, 4:804] * 255).astype(np.uint8))
+    out = {"photo": np.asarray(photo)}
+    for v, b in VARIANTS.items():
+        out[v] = np.asarray(embed.square_input(photo, embed.BACKBONES[b], embed.input_size(cfg, b),
+                                               cfg["preproc_ablation"]))
+    return out
+
+
+def preproc_examples():
+    """Double-column width (17.5 cm): the drawn photo and the five inputs side by side."""
+    what = {"photo": "drawn photo\n800 × 600", "crop392": "crop392\ncentre crop (holdout)",
+            "retina392": "retina392\nretina crop + pad", "clahe392": "clahe392\nretina392 + CLAHE",
+            "graham392": "graham392\nretina392 + Ben Graham", "crop518": "crop518\ncentre crop, 518 px"}
+    fig, ax = canvas(6.89, (0, 17.2), (0, 3.6))
+    for k, (name, a) in enumerate(preproc_inputs().items()):
+        x, w = 0.15 + k * 2.85, 2.65
+        h = w * a.shape[0] / a.shape[1]
+        ax.imshow(a, extent=(x, x + w, 0.15 + (w - h) / 2, 0.15 + (w + h) / 2), interpolation="lanczos")
+        ax.text(x + w / 2, 3.2, what[name], ha="center", va="center", fontsize=6.5, color=C["ink"], linespacing=1.2)
+    ax.set_xlim(0, 17.2)  # imshow resets the limits
+    ax.set_ylim(0, 3.6)
+    save(fig, "preproc_examples")
+
+
 def main(argv=None):
     global OUT
     ap = argparse.ArgumentParser(prog="python -m brset_fusion.diagrams")
@@ -360,6 +393,7 @@ def main(argv=None):
     architecture()
     encoder_block()
     methodology()
+    preproc_examples()
     print(f"written to {OUT}")
 
 

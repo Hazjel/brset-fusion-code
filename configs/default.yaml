@@ -95,6 +95,16 @@ cnn_cv:
   inner_val_frac: 0.15    # share of a fold's training patients held out for early stopping and the lr choice
   seed: 0                 # training seed
 
+# Preprocessing ablation (python -m brset_fusion.preproc_ablation): fundus-specific inputs for frozen DINOv2-B, CV on
+# the development data only, run after the holdout as a sensitivity analysis. Fixed before the run, not tuned.
+# The 518 px variant has its size in embed.BACKBONES (dinov2_b_518).
+preproc_ablation:
+  retina_threshold: 10      # 0..255: a pixel belongs to the retina field when its red channel or its channel mean is above this
+  clahe_clip_limit: 2.0     # CLAHE on the L channel of LAB (cv2.createCLAHE clipLimit)
+  clahe_tile: 8             # CLAHE tile grid, 8 x 8
+  graham_sigma_div: 30      # Ben Graham: Gaussian sigma = input size / 30
+  graham_mask_radius: 0.9   # Ben Graham: outside a circle of 0.9 x the half side the input is grey (128)
+
 # Merged over everything above when --smoke is passed.
 smoke:
   subset_patients: 1000   # enough test positives/negatives (>= min_cell) to pass the export gate

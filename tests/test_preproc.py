@@ -79,7 +79,8 @@ def test_variants_share_the_dinov2_b_weights_and_have_their_own_cache_folder(tmp
                                                                "embed_cache": str(tmp_path / "cache")},
                                                      "train": {"device": "cpu"}}))
     cfg = load_config(tmp_path / "c.yaml", preset=Path(__file__).resolve().parents[1] / "configs" / "fm_diabetes_full.yaml")
-    assert preproc.VARIANTS == VARIANTS and list(embed.BACKBONES) == [*STAGE3, "dinov2_b_squash", "dinov2_b_pad"]
+    # the entries after these five belong to the preprocessing ablation (test_preproc_ablation.py)
+    assert preproc.VARIANTS == VARIANTS and list(embed.BACKBONES)[:5] == [*STAGE3, "dinov2_b_squash", "dinov2_b_pad"]
     same = ("timm", "dim", "params_m", "mean", "std")
     for how, b in VARIANTS.items():
         assert embed.BACKBONES[b]["resize"] == how

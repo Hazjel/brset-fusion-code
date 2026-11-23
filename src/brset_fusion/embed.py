@@ -5,8 +5,10 @@ same CLS output as torch.hub facebookresearch/dinov2 (checked once, max abs diff
 by the position-embedding interpolation. RETFound-Green follows its README (github.com/justinengelmann/RETFound_Green,
 weights v0.1, non-commercial research licence): 392 px squash resize, mean/std 0.5, average of the patch tokens.
 dinov2_b_squash and dinov2_b_pad are dinov2_b with another way of making the photo square (RESIZE), for the
-preprocessing check in preproc.py."""
+preprocessing check in preproc.py. dinov2_b_retina, dinov2_b_clahe, dinov2_b_graham (FUNDUS) and dinov2_b_518 are the
+inputs of the preprocessing ablation in preproc_ablation.py (CV only, after the holdout)."""
 import hashlib
+import json
 import os
 import re
 import time
@@ -46,6 +48,63 @@ for _how in ("squash", "pad"):  # same weights and pooling as dinov2_b; own cach
     BACKBONES[f"dinov2_b_{_how}"] = {**BACKBONES["dinov2_b"], "resize": _how}
 
 
+def retina(img, s, p):
+    """Crop to the bounding box of the retina field, then pad to a square and resize: the black margins go, the
+    retina fills the input and none of it is cut. Retina field: pixels above p["retina_threshold"] (0..255) in the
+    red channel or in the mean of the three channels. A photo with no such pixel is left whole."""
+    a = np.asarray(img)
+    t = p["retina_threshold"]
+    lit = (a[..., 0] > t) | (a[..., 0].astype(np.uint16) + a[..., 1] + a[..., 2] > 3 * t)  # mean > t, in integers
+    ys, xs = np.flatnonzero(lit.any(1)), np.flatnonzero(lit.any(0))
+    if len(ys):
+        img = img.crop((int(xs[0]), int(ys[0]), int(xs[-1]) + 1, int(ys[-1]) + 1))
+    return RESIZE["pad"](img, s)
+
+
+def clahe(img, s, p):
+    """retina, then CLAHE (OpenCV) on the L channel of LAB; the colour channels a and b are kept."""
+    import cv2  # only these two inputs need OpenCV
+
+    lab = cv2.cvtColor(np.asarray(retina(img, s, p)), cv2.COLOR_RGB2LAB)
+    eq = cv2.createCLAHE(clipLimit=p["clahe_clip_limit"], tileGridSize=(p["clahe_tile"],) * 2)
+    lab[..., 0] = eq.apply(np.ascontiguousarray(lab[..., 0]))
+    return Image.fromarray(cv2.cvtColor(lab, cv2.COLOR_LAB2RGB))
+
+
+def graham(img, s, p):
+    """retina, then Ben Graham's local-average subtraction (Kaggle Diabetic Retinopathy Detection 2015 report):
+    4 * img - 4 * GaussianBlur(img, sigma = s / p["graham_sigma_div"]) + 128, rounded and cut to 0..255. As in his
+    code, everything outside a centred circle of p["graham_mask_radius"] times the half side is set to grey (128),
+    which removes the bright ring the subtraction leaves at the rim of the retina."""
+    import cv2
+
+    a = np.asarray(retina(img, s, p))
+    a = cv2.addWeighted(a, 4, cv2.GaussianBlur(a, (0, 0), s / p["graham_sigma_div"]), -4, 128)
+    inside = np.hypot(*(np.mgrid[:s, :s] - (s - 1) / 2)) <= p["graham_mask_radius"] * s / 2
+    return Image.fromarray(np.where(inside[..., None], a, 128).astype(np.uint8))
+
+
+# Fundus-specific inputs of the preprocessing ablation. Unlike RESIZE they take parameters: p is the
+# `preproc_ablation` block of the config (fixed before the run, not tuned).
+FUNDUS = {"retina": retina, "clahe": clahe, "graham": graham}
+for _how in FUNDUS:
+    BACKBONES[f"dinov2_b_{_how}"] = {**BACKBONES["dinov2_b"], "resize": _how}
+# crop at DINOv2's native 518 px (37 x 37 patches): this entry fixes its own input size instead of fm.image_size
+BACKBONES["dinov2_b_518"] = {**BACKBONES["dinov2_b"], "image_size": 518}
+
+
+def input_size(cfg, name: str) -> int:
+    """fm.image_size, unless the backbone entry fixes its own (dinov2_b_518)."""
+    return BACKBONES[name].get("image_size", cfg["fm"]["image_size"])
+
+
+def square_input(img, spec: dict, size: int, params=None):
+    """The size x size RGB image a backbone entry gets, before normalisation. params: the `preproc_ablation` block,
+    needed by the FUNDUS inputs only."""
+    how = spec["resize"]
+    return FUNDUS[how](img, size, params) if how in FUNDUS else RESIZE[how](img, size)
+
+
 def load_backbone(name: str, image_size: int, pretrained: bool = True) -> torch.nn.Module:
     """Eval-mode backbone returning one vector per image: CLS token (DINOv2) or mean patch token (RETFound-Green)."""
     import timm
@@ -62,19 +121,19 @@ def load_backbone(name: str, image_size: int, pretrained: bool = True) -> torch.
 
 
 class Images(Dataset):
-    """Square model input, made the way the backbone's `resize` says (RESIZE)."""
+    """Square model input, made the way the backbone's `resize` says (RESIZE, FUNDUS)."""
 
     def __init__(self, image_ids, cfg, spec: dict, size: int):
         p = cfg["paths"]
         self.ids, self.dir, self.ext = list(image_ids), Path(p["image_dir"]), p["image_ext"]
-        self.spec, self.size = spec, size
+        self.spec, self.size, self.params = spec, size, cfg.get("preproc_ablation")
 
     def __len__(self):
         return len(self.ids)
 
     def __getitem__(self, i):
         img = Image.open(self.dir / f"{self.ids[i]}{self.ext}").convert("RGB")
-        img = RESIZE[self.spec["resize"]](img, self.size)
+        img = square_input(img, self.spec, self.size, self.params)
         return TF.normalize(TF.to_tensor(img), self.spec["mean"], self.spec["std"])
 
 
@@ -92,10 +151,14 @@ def source_id(cfg) -> str:
 def embed_dir(cfg, name: str) -> Path:
     """One folder per backbone + input size + precision + preprocessing version + image source (folder and
     extension), holding one <image_id>.npy per image. In paths.embed_cache when set (shared by pilot and full
-    runs), otherwise in run_dir/embeddings (this run only)."""
+    runs), otherwise in run_dir/embeddings (this run only). The FUNDUS inputs add a hash of their parameters, so
+    embeddings made with other parameters are never reused; the folder names of the other entries are unchanged."""
     root = cfg["paths"].get("embed_cache") or Path(cfg["paths"]["run_dir"]) / "embeddings"
-    return Path(root) / (f"{name}_{cfg['fm']['image_size']}px_{precision(cfg)}_v{PREPROC_VERSION}_"
-                         f"{source_id(cfg)[:12]}")
+    # ponytail: one hash of the whole block, so changing a CLAHE parameter also re-extracts retina and graham
+    tag = ("_p" + hashlib.sha256(json.dumps(cfg["preproc_ablation"], sort_keys=True).encode()).hexdigest()[:8]
+           if BACKBONES[name]["resize"] in FUNDUS else "")
+    return Path(root) / (f"{name}_{input_size(cfg, name)}px_{precision(cfg)}_v{PREPROC_VERSION}_"
+                         f"{source_id(cfg)[:12]}{tag}")
 
 
 def check_ids(ids):
@@ -128,7 +191,7 @@ def extract(name: str, image_ids, cfg) -> tuple[np.ndarray, dict]:
     """Embeddings for image_ids (row order kept). Ids with a file in the cache folder are read from it; only the
     missing ones are extracted and saved. Files of other ids are neither read nor rewritten."""
     fm, ids = cfg["fm"], [str(i) for i in image_ids]
-    spec, size = BACKBONES[name], fm["image_size"]
+    spec, size = BACKBONES[name], input_size(cfg, name)
     device = device_of(cfg)
     cuda = device.type == "cuda"
     check_ids(ids)  # before any file is listed, read or created

@@ -1,7 +1,7 @@
 # Figure captions
 
 Figures made by `python -m brset_fusion.diagrams`. They are drawn at print size, with no text under 6 pt:
-- fig_methodology and fig_architecture: 17.5 cm (double column);
+- fig_methodology, fig_architecture and preproc_examples: 17.5 cm (double column);
 - fig_encoder_block: 8.5 cm (single column).
 
 Insert them at these widths without rescaling, and check the target journal's minimum font size. Every fundus image is a drawn schematic, not a patient photograph. Numbers come from `reports/<run>/fm_cv.md` and `stage4_cv.md`.
@@ -38,3 +38,12 @@ Steps 5 and 6 (shaded) use the development data only.
 - The fundus images (drawn schematics) and the probabilities 0.82, 0.64 and 0.73 are illustrative.
 
 **fig_encoder_block.** One pre-norm transformer encoder block as used in DINOv2-B (12 blocks). Layer normalisation is followed by multi-head self-attention and a residual connection, then by layer normalisation, an MLP and a second residual connection. The block is simplified: LayerScale and the final output normalisation are not drawn.
+
+**preproc_examples.** The five inputs of the preprocessing ablation (`python -m brset_fusion.preproc_ablation`; cross-validation only, run after the holdout), made from one drawn photograph of 800 × 600 px in which the retina is cut at the top and bottom, as in a wide fundus photograph. Each panel is the model input before normalisation, produced by the code the extraction uses (`embed.square_input`) with the parameters of `configs/default.yaml`.
+- crop392: short side to 392 px, centre crop. This is the input of the pipeline and of the holdout; the left and right parts of the retina are cut.
+- retina392: crop to the bounding box of the retina field (pixels above 10/255 in the red channel or in the channel mean), pad to a square, resize to 392 px. The black margins are removed and the whole retina is kept.
+- clahe392: retina392, then CLAHE on the L channel of LAB (clip limit 2.0, 8 × 8 tiles).
+- graham392: retina392, then Ben Graham's local-average subtraction, 4·img − 4·GaussianBlur(img, σ = 392/30) + 128, cut to 0–255, grey outside a circle of 90% of the radius. Where the photograph cuts the retina (top and bottom here), the subtraction leaves a bright band that the circular mask does not remove.
+- crop518: as crop392 at 518 px, the native resolution of DINOv2 (37 × 37 patches).
+
+The photograph is a drawn schematic, so the colours after CLAHE and Ben Graham only illustrate the operations; they do not show how a patient photograph looks.
