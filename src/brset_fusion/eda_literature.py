@@ -99,25 +99,26 @@ REPORTING = {
              "third-party FM repos listed; own repo nr in text read"],
         UNCLEAR: ["reproducibility materials", "Zenodo record of patient ids", "ultralytics"]},
 }
-# label_definition texts that name a referable-DR target. Each such study is either a row of auroc_referable.csv
-# (its AUROC on BRSET, quoted from metrics_exact) or listed here with the reason it has no such row.
+# label_definition texts that name a referable-DR target: the candidates for the AUROC comparison. Each such study is
+# one row of auroc_referable.csv, with the text that shows its endpoint (endpoint_quote, copied from label_definition
+# or metrics_exact). A candidate is comparable only if that quote states the ICDR threshold itself, in one of the
+# forms of ICDR2_QUOTES, and metrics_exact holds an AUROC on BRSET. "Referable DR" alone is not taken as ICDR >= 2.
 REFERABLE_LABELS = [
     "ICDR >= 2", "ICDR {0,1} vs {2,3,4} (DR_ICDR >= 2)", "binary referable DR", "rDR", "referable DR",
     "NRDR vs RDR (referable) [label column not stated in excerpt]",
     "referable endpoint; patient positive if any graded image positive", "referable per three-ophthalmologist decision"]
-AUROC_EXCLUDED = {
-    "S015": "metrics_exact hanya memuat AUROC pada mBRSET (zero-shot), bukan pada BRSET",
-    "S019": "AUROC adalah median gabungan 3 model x 4 dataset, bukan angka khusus BRSET",
-    "S040": "metrics_exact tidak memuat AUROC",
-    "S070": "label dari keputusan tiga dokter mata pada gabungan 4 basis data, bukan DR_ICDR BRSET saja",
-}
+ICDR2_QUOTES = ("ICDR >= 2", "DR_ICDR >= 2")
+MIN_COMPARABLE = 3  # fewer comparable studies: a table instead of a chart
 AUROC_NOTES = [
     "Angka paper lain memakai split dan kelompok pasien yang berbeda dari penelitian ini, sehingga tidak bisa "
     "dibandingkan langsung.",
-    "Hanya studi yang label_definition-nya menyebut target referable DR (ICDR >= 2 atau istilah referable DR) dan "
-    "yang metrics_exact-nya memuat AUROC pada BRSET. Paper menulis \"AUC\" atau \"AUROC\"; keduanya dibaca sebagai "
-    "luas di bawah kurva ROC.",
-    "Angka disalin dari kolom metrics_exact CSV literatur, tidak dibaca ulang dari PDF.",
+    "Sebuah studi masuk himpunan sebanding hanya kalau (1) kutipan dari label_definition atau metrics_exact "
+    "menyatakan batas ICDR >= 2 sendiri, dan (2) metrics_exact memuat AUROC pada BRSET. Istilah \"referable DR\" "
+    "tanpa batas ICDR tidak dianggap sama dengan ICDR >= 2.",
+    "Kandidat yang tidak memenuhi kedua syarat tetap dicatat dengan alasannya. Itu berarti kesamaannya belum "
+    "terkonfirmasi dari CSV literatur, bukan bahwa endpoint studi itu pasti berbeda.",
+    "Paper menulis \"AUC\" atau \"AUROC\"; keduanya dibaca sebagai luas di bawah kurva ROC. Angka disalin dari "
+    "kolom metrics_exact CSV literatur, tidak dibaca ulang dari PDF.",
 ]
 
 
@@ -134,35 +135,45 @@ def _grouped(d: pd.DataFrame, col: str, table: dict) -> dict:
     return {k: {"n": int((g == k).sum()), "studies": d.loc[g == k, "study_id"].tolist()} for k in table}
 
 
-def auroc_rows(d: pd.DataFrame, lit: Path) -> list[dict]:
-    """auroc_referable.csv, checked against the CSV of studies: the quote is text of that study's metrics_exact and
-    holds the number as written."""
+def auroc_candidates(d: pd.DataFrame, lit: Path) -> list[dict]:
+    """auroc_referable.csv, checked against the CSV of studies. Every study with a referable-DR label has one row;
+    its endpoint_quote is text of its own label_definition or metrics_exact; an AUROC is quoted from its
+    metrics_exact and the quote holds the number as written; a row that is not comparable says why."""
     rows = pd.read_csv(lit / AUROC, dtype=str, keep_default_na=False)
     by_id = d.set_index("study_id")
+    if sorted(rows["study_id"]) != sorted(d.loc[d["label_definition"].isin(REFERABLE_LABELS), "study_id"]):
+        raise SystemExit(f"{AUROC} must have exactly one row for every study with a referable-DR label")
     out = []
     for r in rows.itertuples():
         s = by_id.loc[r.study_id]
-        if r.quote not in s["metrics_exact"] or r.auroc not in r.quote or s["label_definition"] not in REFERABLE_LABELS:
-            raise SystemExit(f"{AUROC}: {r.study_id} does not match {PAPERS} (quote, number or label)")
-        out.append({"study_id": r.study_id, "study": s["citation"].split("). ")[0] + ")", "auroc": float(r.auroc),
-                    "quote": r.quote, "label_definition": s["label_definition"], "cohort": s["cohort_inclusion"],
-                    "split_group": group(SPLIT, s["split_strategy"]), "split_note": r.split_note})
-    named = set(d.loc[d["label_definition"].isin(REFERABLE_LABELS), "study_id"])
-    if {r["study_id"] for r in out} | set(AUROC_EXCLUDED) != named or {r["study_id"] for r in out} & set(AUROC_EXCLUDED):
-        raise SystemExit(f"every study with a referable-DR label must be in {AUROC} or in AUROC_EXCLUDED, not both")
+        confirmed = r.endpoint_quote in ICDR2_QUOTES
+        comparable = confirmed and bool(r.auroc)
+        ok = (r.endpoint_quote and any(r.endpoint_quote in s[c] for c in ("label_definition", "metrics_exact"))
+              and bool(r.auroc) == bool(r.quote) and (not r.auroc or (r.quote in s["metrics_exact"] and r.auroc in r.quote))
+              and (comparable or r.reason))
+        if not ok:
+            raise SystemExit(f"{AUROC}: {r.study_id} does not match {PAPERS} (endpoint quote, AUROC quote, number or reason)")
+        out.append({"study_id": r.study_id, "study": s["citation"].split("). ")[0] + ")",
+                    "endpoint_quote": r.endpoint_quote, "icdr2_confirmed": confirmed, "comparable": comparable,
+                    "auroc": float(r.auroc) if r.auroc else None, "quote": r.quote,
+                    "label_definition": s["label_definition"], "cohort": s["cohort_inclusion"],
+                    "split_group": group(SPLIT, s["split_strategy"]), "split_note": r.split_note, "reason": r.reason})
     return out
 
 
 def summarise(lit: Path = LIT) -> dict:
     d = pd.read_csv(lit / PAPERS, dtype=str, keep_default_na=False)
-    return {
+    res = {
         "source": f"{LIT.as_posix()}/{PAPERS}", "n_studies": len(d),
         "counts": {c: {k: int(v) for k, v in d[c].value_counts().sort_index().items()} for c in COUNTED},
         "split_strategy": _grouped(d, "split_strategy", SPLIT),
         "reporting": {c: _grouped(d, c, t) for c, t in REPORTING.items()},
         "mapping": {"split_strategy": SPLIT, **REPORTING},
-        "auroc_referable": {"rows": auroc_rows(d, lit), "excluded": AUROC_EXCLUDED, "notes": AUROC_NOTES},
     }
+    candidates = auroc_candidates(d, lit)
+    res["auroc_referable"] = {"rows": [c for c in candidates if c["comparable"]], "candidates": candidates,
+                              "min_comparable": MIN_COMPARABLE, "notes": AUROC_NOTES}
+    return res
 
 
 def main(argv=None):

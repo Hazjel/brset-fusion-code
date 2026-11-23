@@ -1136,58 +1136,127 @@
     }
   },
   "auroc_referable": {
-    "rows": [
+    "rows": [],
+    "candidates": [
       {
         "study_id": "S014",
         "study": "Schapotschnikow et al. (2026)",
+        "endpoint_quote": "binary referable DR",
+        "icdr2_confirmed": false,
+        "comparable": false,
         "auroc": 0.97,
         "quote": "AUROC 0.97 on BRSET and DeepDRiD",
         "label_definition": "binary referable DR",
         "cohort": "nr",
         "split_group": "tidak berlaku",
-        "split_note": "Evaluasi eksternal alat komersial (tidak dilatih di BRSET), dinilai per gambar; kelompok pasien tidak dilaporkan"
+        "split_note": "Evaluasi eksternal alat komersial (tidak dilatih di BRSET), dinilai per gambar; kelompok pasien tidak dilaporkan",
+        "reason": "Batas ICDR tidak disebut di label_definition maupun metrics_exact (hanya \"binary referable DR\"), jadi kesamaan dengan ICDR >= 2 belum terkonfirmasi"
+      },
+      {
+        "study_id": "S015",
+        "study": "Tabibu & Abhyankar (2026)",
+        "endpoint_quote": "DR_ICDR >= 2",
+        "icdr2_confirmed": true,
+        "comparable": false,
+        "auroc": null,
+        "quote": "",
+        "label_definition": "ICDR {0,1} vs {2,3,4} (DR_ICDR >= 2)",
+        "cohort": "16,242 gradable images / 8,513 patients",
+        "split_group": "per pasien",
+        "split_note": "Split per pasien 60/15/10/15; 16.242 gambar gradable dari 8.513 pasien",
+        "reason": "Endpoint ICDR >= 2 terkonfirmasi, tetapi metrics_exact hanya memuat AUROC pada mBRSET (zero-shot), bukan pada BRSET"
+      },
+      {
+        "study_id": "S019",
+        "study": "Kim et al. (2026)",
+        "endpoint_quote": "ICDR >= 2",
+        "icdr2_confirmed": true,
+        "comparable": false,
+        "auroc": null,
+        "quote": "",
+        "label_definition": "ICDR >= 2",
+        "cohort": "quality-filtered with final_quality label",
+        "split_group": "per pasien",
+        "split_note": "Split per pasien 6:2:2; gambar disaring menurut label kualitas",
+        "reason": "Endpoint ICDR >= 2 terkonfirmasi, tetapi AUROC di metrics_exact adalah median gabungan 3 model x 4 dataset, bukan angka khusus BRSET"
       },
       {
         "study_id": "S020",
         "study": "Mwavu et al. (2026)",
+        "endpoint_quote": "rDR",
+        "icdr2_confirmed": false,
+        "comparable": false,
         "auroc": 0.9892,
         "quote": "EfficientNetB3 AUROC 0.9892 (0.9841-0.9934)",
         "label_definition": "rDR",
         "cohort": "nr",
         "split_group": "tidak dilaporkan",
-        "split_note": "Split tidak dilaporkan; kelompok pasien tidak dilaporkan; angka internal (validasi eksternal di MoDRIA terpisah)"
+        "split_note": "Split tidak dilaporkan; kelompok pasien tidak dilaporkan; angka internal (validasi eksternal di MoDRIA terpisah)",
+        "reason": "Batas ICDR tidak disebut di label_definition maupun metrics_exact (hanya \"rDR\"), jadi kesamaan dengan ICDR >= 2 belum terkonfirmasi"
+      },
+      {
+        "study_id": "S040",
+        "study": "Li et al. (2026)",
+        "endpoint_quote": "referable endpoint; patient positive if any graded image positive",
+        "icdr2_confirmed": false,
+        "comparable": false,
+        "auroc": null,
+        "quote": "",
+        "label_definition": "referable endpoint; patient positive if any graded image positive",
+        "cohort": "BRSET source 16,266 images / 8,524 patients; TRAIN/CAL/TEST 5,114 / 1,705 / 1,705 patients",
+        "split_group": "per pasien",
+        "split_note": "Split per pasien; 16.266 gambar dari 8.524 pasien",
+        "reason": "Batas ICDR tidak disebut, dan metrics_exact tidak memuat AUROC"
       },
       {
         "study_id": "S043",
         "study": "Araújo & Navaux (2026)",
+        "endpoint_quote": "referable DR",
+        "icdr2_confirmed": false,
+        "comparable": false,
         "auroc": 0.93,
         "quote": "MobileNet AUC 0.93",
         "label_definition": "referable DR",
         "cohort": "\"UNIFESP dataset\" = BRSET diabetic patients: 2,579 images / 1,252 patients, 550 referable (21.3%)",
         "split_group": "per pasien",
-        "split_note": "Split per pasien 70/30, terstratifikasi; hanya pasien diabetes (2.579 gambar, 1.252 pasien)"
+        "split_note": "Split per pasien 70/30, terstratifikasi; hanya pasien diabetes (2.579 gambar, 1.252 pasien)",
+        "reason": "Batas ICDR tidak disebut di label_definition maupun metrics_exact (hanya \"referable DR\"), jadi kesamaan dengan ICDR >= 2 belum terkonfirmasi"
+      },
+      {
+        "study_id": "S070",
+        "study": "Reis et al. (2024)",
+        "endpoint_quote": "referable per three-ophthalmologist decision",
+        "icdr2_confirmed": false,
+        "comparable": false,
+        "auroc": null,
+        "quote": "",
+        "label_definition": "referable per three-ophthalmologist decision",
+        "cohort": "15,816 images / 4,590 patients pooled; uninterpretable excluded; UNIFESP 2010-2020 data cited as BRSET",
+        "split_group": "per gambar atau tidak dikelompokkan",
+        "split_note": "Split 70/30 tanpa keterangan pengelompokan; gabungan 4 basis data (15.816 gambar, 4.590 pasien)",
+        "reason": "Label berasal dari keputusan tiga dokter mata pada gabungan 4 basis data, bukan DR_ICDR BRSET; AUC di metrics_exact adalah angka gabungan, bukan angka khusus BRSET"
       },
       {
         "study_id": "S072",
         "study": "Ribeiro et al. (2024)",
+        "endpoint_quote": "NRDR vs RDR (referable) [label column not stated in excerpt]",
+        "icdr2_confirmed": false,
+        "comparable": false,
         "auroc": 0.994,
         "quote": "RDR: Google F1 0.963, AUC 0.994",
         "label_definition": "NRDR vs RDR (referable) [label column not stated in excerpt]",
         "cohort": "BRSET images of diabetic patients only (\"Only images from diabetic patients were included from BRSET\"): 2,693 images (1,883 NRDR / 810 RDR)",
         "split_group": "tidak jelas",
-        "split_note": "Gambar diacak 80/10/10; pernyataan penulis tentang mata dari pasien yang sama ambigu, jadi pengelompokan per pasien tidak jelas; hanya pasien diabetes (2.693 gambar)"
+        "split_note": "Gambar diacak 80/10/10; pernyataan penulis tentang mata dari pasien yang sama ambigu, jadi pengelompokan per pasien tidak jelas; hanya pasien diabetes (2.693 gambar)",
+        "reason": "Kolom label tidak dinyatakan (\"label column not stated in excerpt\"), jadi kesamaan dengan ICDR >= 2 belum terkonfirmasi"
       }
     ],
-    "excluded": {
-      "S015": "metrics_exact hanya memuat AUROC pada mBRSET (zero-shot), bukan pada BRSET",
-      "S019": "AUROC adalah median gabungan 3 model x 4 dataset, bukan angka khusus BRSET",
-      "S040": "metrics_exact tidak memuat AUROC",
-      "S070": "label dari keputusan tiga dokter mata pada gabungan 4 basis data, bukan DR_ICDR BRSET saja"
-    },
+    "min_comparable": 3,
     "notes": [
       "Angka paper lain memakai split dan kelompok pasien yang berbeda dari penelitian ini, sehingga tidak bisa dibandingkan langsung.",
-      "Hanya studi yang label_definition-nya menyebut target referable DR (ICDR >= 2 atau istilah referable DR) dan yang metrics_exact-nya memuat AUROC pada BRSET. Paper menulis \"AUC\" atau \"AUROC\"; keduanya dibaca sebagai luas di bawah kurva ROC.",
-      "Angka disalin dari kolom metrics_exact CSV literatur, tidak dibaca ulang dari PDF."
+      "Sebuah studi masuk himpunan sebanding hanya kalau (1) kutipan dari label_definition atau metrics_exact menyatakan batas ICDR >= 2 sendiri, dan (2) metrics_exact memuat AUROC pada BRSET. Istilah \"referable DR\" tanpa batas ICDR tidak dianggap sama dengan ICDR >= 2.",
+      "Kandidat yang tidak memenuhi kedua syarat tetap dicatat dengan alasannya. Itu berarti kesamaannya belum terkonfirmasi dari CSV literatur, bukan bahwa endpoint studi itu pasti berbeda.",
+      "Paper menulis \"AUC\" atau \"AUROC\"; keduanya dibaca sebagai luas di bawah kurva ROC. Angka disalin dari kolom metrics_exact CSV literatur, tidak dibaca ulang dari PDF."
     ]
   }
 }

@@ -100,8 +100,9 @@ def check_source(code, name):
     assert not CHANGING_SOURCE.search(code), CHANGING_SOURCE.search(code).group(0)
     files = set(re.findall(r"[\w.-]+\.json", code)) - {Path(LITERATURE).name}
     assert files <= AGGREGATE, f"aggregate JSON reports only, not {files - AGGREGATE}"
-    if Path(LITERATURE).name in code:  # by its own path only: the folder holds the CSV of studies too
-        assert 'ROOT / "docs" / "literature" / "eda_literature.json"' in code and code.count('"literature"') == 1
+    # docs/literature: the summary by its own path only, once. The folder holds the CSV of studies and more.
+    assert code.count('"literature"') == code.count('ROOT / "docs" / "literature" / "eda_literature.json"') <= 1 and \
+        code.count(Path(LITERATURE).name) == code.count('"literature"'), "docs/literature: only eda_literature.json"
     assert MUST_READ[name] in code and 'ROOT / "reports"' in code
 
 
@@ -232,6 +233,9 @@ def test_notebook_source_names_aggregate_reports_only(path):
     ('import shutil\nshutil.rmtree(ROOT / "private")', "rmtree"),
     ('import os\nos.replace(ROOT / "qa-moved.csv", ROOT / "reports" / "x" / "preproc_cv.json")', r"os\.replace"),
     ('(ROOT / "reports" / "x" / "preproc_cv.json").write_text("{}")', "write_text"),
+    ('(ROOT / "docs" / "literature" / "brset-papers.csv").read_text()', "docs/literature: only"),      # QA: another literature file
+    ('(ROOT / "docs" / "literature" / "eda_literature.json.bak").read_text()', "docs/literature: only"),
+    ('LIT = ROOT / "docs" / "literature"\n(LIT / "eda_literature.json").read_text()', "docs/literature: only"),  # the folder as a name
 ])
 def test_source_guard_catches_forbidden_reads(bad, caught):
     read = 'cv = json.loads((ROOT / "reports" / "x" / "preproc_cv.json").read_text())\n'
@@ -434,3 +438,35 @@ def test_eda_notebook_runs_without_its_report_and_shows_it_once_it_exists(tmp_pa
     assert allowed == {LITERATURE} | holdout | {f"reports/{r}/eda.json" for r in ("diabetes_icdr2_fm_full", "all_icdr2_fm_full")}
     assert "belum ada eda.json" not in text and "eda.json ditemukan untuk: Pasien diabetes, Semua pasien" in text
     assert "dibaca setelah holdout selesai" in text and "tersembunyi" in text and "persen pasien referable antar-split" in text
+    assert "usia (per pasien)" in text and "gambar per pasien (per pasien)" in text and "kamera (per gambar)" in text
+    assert "Hanya 0 studi yang sebanding (kurang dari 3)" in text and text.count("<td>belum terkonfirmasi</td>") == 6
+
+
+def test_only_the_literature_summary_may_be_read_from_docs_literature(tmp_path):
+    """QA: an allowlist widened to every file of docs/literature passed all tests. The allowlist names one path:
+    the summary. The CSV of studies, the AUROC table, any other JSON and a file next to the summary are refused,
+    by the pattern and when the EDA notebook really opens them."""
+    others = ["brset-papers.csv", "brset-excluded.csv", "auroc_referable.csv", "private.json", "eda_literature.json.bak",
+              "eda_literature.json/x.json", "sub/eda_literature.json"]
+    assert ALLOWED.fullmatch(LITERATURE)
+    for name in others:
+        assert not ALLOWED.fullmatch(f"docs/literature/{name}"), name
+    assert not ALLOWED.fullmatch("docs/eda_literature.json") and not ALLOWED.fullmatch("reports/x/eda_literature.json")
+
+    root = synthetic_root(tmp_path)
+    opened = others[:5]
+    for name in opened:
+        (root / "docs" / "literature" / name).write_text("study_id,note\nSYNTHETIC,made for this test\n")
+    extra = [f'(ROOT / "docs" / ("litera" + "ture") / {name!r}).read_text()' for name in opened]  # past the source guard
+    nb, allowed, refused = run_recorded(root / "notebooks" / "eda.ipynb", root, extra)
+    check_outputs(nb, "eda.ipynb")  # the notebook's own cells ran without error
+    assert refused == {("open", f"docs/literature/{name}") for name in opened}
+    assert LITERATURE in allowed and not any(f.startswith("docs/") for f in allowed - {LITERATURE})
+
+
+@pytest.mark.parametrize("path", NOTEBOOKS, ids=lambda p: p.name)
+def test_notebook_text_is_not_mojibake(path):
+    """`jupyter execute` reads the notebook in the locale encoding (cp1252 on Windows), which turns `–`, `≥` and
+    `×` into `â€“`, `â‰¥` and `Ã—` and saves them. Run notebooks in UTF-8 mode (README, "EDA")."""
+    text = path.read_text(encoding="utf-8")
+    assert not re.search("â€|â‰|Ã—|Ã©|Ã¢", text)

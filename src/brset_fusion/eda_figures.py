@@ -15,7 +15,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
 
-from .eda_literature import FLAG, LIT, NA, NR, OUT, UNCLEAR  # noqa: E402
+from .eda_literature import FLAG, LIT, MIN_COMPARABLE, NA, NR, OUT, UNCLEAR  # noqa: E402
 
 INK, MUTED, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 NONREF, REF, IMAGE, PATIENT, OURS = "#2a78d6", "#eb6834", "#1baf7a", "#6250d6", "#eb6834"  # validated palette slots
@@ -27,7 +27,6 @@ COUNTED = {"year": "Tahun", "venue_type": "Jenis publikasi", "brset_version": "V
 HIDDEN_NOTE = "× = sel kecil (< {n}) atau pasangannya, disembunyikan"
 CAVEAT = ("Angka paper lain memakai split dan kelompok pasien yang berbeda,\nsehingga tidak bisa dibandingkan langsung "
           "dengan penelitian ini.")
-MIN_CHART = 3  # fewer comparable studies: a table instead of a chart
 
 
 def _style(ax, axis="y"):
@@ -73,7 +72,7 @@ def fig_icdr(eda: dict):
     """Share of the development images per ICDR grade, one panel per patient group."""
     fig, axes = _panels(eda)
     for ax, (title, r) in zip(axes[0], eda.items()):
-        t, thr = r["images"]["ICDR"], int(r["header"]["target"].split(">= ")[1])
+        t, thr = r["images"]["ICDR"]["dev"], int(r["header"]["target"].split(">= ")[1])
         _bars(ax, [f"ICDR {g}" for g in t], {"": ([c["pct"] for c in t.values()],
                                                [REF if int(g) >= thr else NONREF for g in t])}, "% gambar (data pengembangan)")
         ax.set_title(f"{title} (n = {r['counts']['images']['dev']} gambar)", fontsize=8, color=INK)
@@ -103,22 +102,23 @@ def fig_quality(eda: dict):
     for ax, (title, r) in zip(axes[0], eda.items()):
         q = r["quality"]
         _bars(ax, [k.replace("minimal satu label kurang", "minimal\nsatu label") for k in q],
-              {"tidak referable": ([_inadequate(t, "pct_nonref") for t in q.values()], NONREF),
-               "referable": ([_inadequate(t, "pct_ref") for t in q.values()], REF)}, "% gambar dengan label kurang")
+              {"tidak referable": ([_inadequate(t["dev"], "pct_nonref") for t in q.values()], NONREF),
+               "referable": ([_inadequate(t["dev"], "pct_ref") for t in q.values()], REF)}, "% gambar dengan label kurang")
         ax.set_title(title, fontsize=8, color=INK)
     return _finish(fig, eda, [Patch(color=NONREF, label="tidak referable"), Patch(color=REF, label="referable")])
 
 
 def fig_age_sex(eda: dict):
-    """Age band and sex of the development images, as shares within each class; one row per patient group."""
+    """Age band and sex of the development patients, as shares within each class (a patient is referable when any
+    image is); one row per patient group."""
     fig, axes = plt.subplots(len(eda), 2, figsize=(7.2, 2.6 * len(eda)), squeeze=False)
     for row, (title, r) in zip(axes, eda.items()):
         for ax, key in zip(row, ("usia", "jenis kelamin")):
-            t = r["images"][key]
+            t = r["patients"][key]["dev"]
             _bars(ax, list(t), {"tidak referable": ([c["pct_nonref"] for c in t.values()], NONREF),
-                                "referable": ([c["pct_ref"] for c in t.values()], REF)}, "% gambar di kelas itu")
-            ax.set_title(f"{title}: {key}", fontsize=8, color=INK)
-    return _finish(fig, eda, [Patch(color=NONREF, label="tidak referable"), Patch(color=REF, label="referable")])
+                                "referable": ([c["pct_ref"] for c in t.values()], REF)}, "% pasien di kelas itu")
+            ax.set_title(f"{title}: {key} (per pasien)", fontsize=8, color=INK)
+    return _finish(fig, eda, [Patch(color=NONREF, label="pasien tidak referable"), Patch(color=REF, label="pasien referable")])
 
 
 def _hbars(ax, counts: dict, title):
@@ -193,22 +193,31 @@ def our_results(root: Path) -> list[dict]:
 
 
 def fig_lit_auroc(lit: dict, ours: list[dict]):
-    """AUROC for referable DR on BRSET in other papers, with our test-split results marked. With fewer than
-    MIN_CHART comparable studies a table is drawn instead and says why."""
-    rows = lit["auroc_referable"]["rows"]
+    """AUROC for referable DR on BRSET in the comparable studies (endpoint ICDR >= 2 confirmed and an AUROC on BRSET
+    in the CSV of studies), with our test-split results marked. With fewer than MIN_COMPARABLE such studies a table
+    is drawn instead and says why; it also lists the candidates that are not comparable."""
+    rows = sorted(lit["auroc_referable"]["rows"], key=lambda r: r["auroc"])
     unit = {"image": "per gambar", "patient": "per pasien"}
     mine = [(f"Penelitian ini: {COHORT[r['cohort']].lower()}, {unit[r['unit']]} ({r['model']})", r) for r in ours]
-    if len(rows) < MIN_CHART:
-        fig, ax = plt.subplots(figsize=(7.2, 1.2 + 0.3 * (len(rows) + len(mine))))
+    if len(rows) < MIN_COMPARABLE:
+        other = [c for c in lit["auroc_referable"]["candidates"] if not c["comparable"]]
+        cells = [[r["study"], f"{r['auroc']:.3f}", "ya", "sebanding"] for r in rows]
+        cells += [[name, f"{r['auroc']:.3f} [{r['ci95'][0]:.3f}; {r['ci95'][1]:.3f}]", "ya", "penelitian ini, data uji"]
+                  for name, r in mine]
+        cells += [[c["study"], "tidak ada di CSV" if c["auroc"] is None else f"{c['auroc']:.3f}",
+                   "ya" if c["icdr2_confirmed"] else "belum terkonfirmasi", "tidak sebanding"] for c in other]
+        fig, ax = plt.subplots(figsize=(7.2, 1.1 + 0.22 * len(cells)))
         ax.axis("off")
-        cells = [[r["study"], f"{r['auroc']:.3f}", r["split_group"]] for r in rows]
-        cells += [[name, f"{r['auroc']:.3f} [{r['ci95'][0]:.3f}; {r['ci95'][1]:.3f}]", "per pasien (data uji)"] for name, r in mine]
-        ax.table(cells, colLabels=["Studi", "AUROC referable DR", "Split"], loc="center").set_fontsize(7)
-        ax.set_title(f"Hanya {len(rows)} studi yang sebanding (kurang dari {MIN_CHART}), jadi ditampilkan sebagai tabel, "
-                     f"bukan grafik.\n{CAVEAT}", fontsize=7, color=INK)
+        t = ax.table(cells, colLabels=["Studi", "AUROC referable DR pada BRSET", "Endpoint ICDR >= 2", "Status"],
+                     bbox=[0, 0, 1, 1], cellLoc="left", colWidths=[0.4, 0.22, 0.17, 0.21])
+        t.auto_set_font_size(False)
+        t.set_fontsize(6)
+        ax.set_title(f"Hanya {len(rows)} studi yang sebanding (kurang dari {MIN_COMPARABLE}), jadi ditampilkan sebagai "
+                     "tabel, bukan grafik.\nSebanding = endpoint ICDR >= 2 terkonfirmasi dan AUROC pada BRSET tercatat di "
+                     f"CSV literatur.\n{CAVEAT}", fontsize=7, color=INK)
+        fig.tight_layout()
         return fig
     fig, ax = plt.subplots(figsize=(7.2, 0.8 + 0.36 * (len(rows) + len(mine))))
-    rows = sorted(rows, key=lambda r: r["auroc"])
     names = [f"{r['study']}\nsplit: {r['split_group']}" for r in rows] + [n for n, _ in mine]
     ax.plot([r["auroc"] for r in rows], range(len(rows)), "o", color=NONREF, ms=6, label="paper lain (angka yang dilaporkan)")
     for y, (_, r) in enumerate(mine, len(rows)):
