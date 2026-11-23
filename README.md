@@ -101,10 +101,10 @@ Mulai baca dari [`docs/STATUS.md`](docs/STATUS.md) (progres dan langkah berikutn
 |---|---|
 | [`docs/STATUS.md`](docs/STATUS.md) | Ringkasan progres, lokasi semua bagian, urutan run berikutnya |
 | [`docs/literature/`](docs/literature/) | Literature review BRSET 2023–2026: laporan, tabel bahasa Indonesia, 90 studi (CSV), studi yang dikeluarkan, search log |
-| [`notebooks/`](notebooks/) | Penyajian hasil (tabel dan grafik), hanya membaca laporan agregat di `reports/` |
+| [`notebooks/`](notebooks/) | Penyajian hasil (tabel dan grafik): `fm_results.ipynb` (hasil utama CV) dan `preprocessing.ipynb` (pra-pemrosesan); hanya membaca laporan agregat di `reports/` |
 | [`reports/`](reports/) | Hasil agregat per run (AUROC/AUPRC per fold, perbandingan berpasangan, backbone terpilih, ringkasan kolom data) |
 | [`figures/samples/`](figures/samples/) | Contoh foto fundus BRSET, satu per derajat ICDR 0–4, tanpa identitas (diperkecil, tanpa metadata, diperiksa pemilik data); satu-satunya pengecualian dari aturan data, lihat "Data rules" |
-| [`figures/diagrams/`](figures/diagrams/) | Diagram metodologi, arsitektur dan blok encoder (PNG 600 dpi, PDF, SVG) beserta caption; dibuat ulang dengan `python -m brset_fusion.diagrams`, fundus skematis |
+| [`figures/diagrams/`](figures/diagrams/) | Diagram metodologi, arsitektur dan blok encoder, serta contoh kelima input ablation pra-pemrosesan (PNG 600 dpi, PDF, SVG) beserta caption; dibuat ulang dengan `python -m brset_fusion.diagrams`, fundus skematis |
 | [`src/brset_fusion/`](src/brset_fusion/) | Kode pipeline: data dan split per pasien, ekstraksi embedding foundation model, probe regresi logistik, evaluasi |
 | [`configs/`](configs/) | Pengaturan run: `default.yaml` dan preset smoke, pilot, data penuh pasien diabetes, data penuh semua pasien |
 | [`tests/`](tests/) | Test dengan data sintetis (`python -m pytest`); data BRSET asli tidak pernah dipakai di test |
@@ -352,6 +352,45 @@ Do **not** run `python -m brset_fusion.probe ... --stage holdout` (the older sta
 
 Send back `reports/diabetes_icdr2_fm_full/` and `reports/all_icdr2_fm_full/` only. Do not send `runs/`.
 
+## Preprocessing ablation (CV only, after the holdout)
+
+**The final holdout was already run (2026-11-22) with the crop input, and its results stay the main results of the study.** This section is a sensitivity analysis added afterwards (suggestion from a consultation, owner decision 2026-11-23): cross-validation on the development data only. The test split is not read, no final model is replaced, and this command writes no selection file, so nothing here can reach `brset_fusion.holdout`. A gain seen here is a CV result and must not be reported as a test-split result. Using the best variant on the test split would be a post-hoc analysis: it needs a separate decision of the owner, and there is no command for it.
+
+It asks whether inputs made for fundus photographs raise the CV AUROC of frozen DINOv2-B. Five variants, same weights, CLS token, ImageNet normalisation and fp16:
+
+| variant | backbone entry (`embed.BACKBONES`) | how the photo becomes the square input |
+|---|---|---|
+| crop392 (reference: the pipeline and the holdout) | `dinov2_b` | short side to 392, centre crop; read from the stage-3 cache |
+| retina392 | `dinov2_b_retina` | crop to the bounding box of the retina field, pad to a square, resize to 392. Retina field: pixels above 10/255 in the red channel or in the mean of the three channels. The black margins are removed and none of the retina is cut |
+| clahe392 | `dinov2_b_clahe` | retina392, then CLAHE on the L channel of LAB (clip limit 2.0, 8 × 8 tiles; OpenCV) |
+| graham392 | `dinov2_b_graham` | retina392, then Ben Graham's local-average subtraction: `4·img − 4·GaussianBlur(img, σ = 392/30) + 128`, cut to 0–255, grey (128) outside a circle of 90% of the radius |
+| crop518 | `dinov2_b_518` | as crop392 at 518 px, the native resolution of DINOv2 (37 × 37 patches) |
+
+The parameters are the `preproc_ablation` block of `configs/default.yaml`. They were fixed before the run and are not tuned; the report prints them. `figures/diagrams/preproc_examples.png` shows the five inputs for one drawn photo (no patient photo).
+
+Run it after stage 3 of the same preset, once per patient group, with `pip install -r requirements.txt` done first (OpenCV is pinned there; it is used by clahe392 and graham392):
+
+```sh
+python -m brset_fusion.preproc_ablation --config config.local.yaml --preset configs/fm_diabetes_full.yaml   # diabetes cohort (the rule applies here)
+python -m brset_fusion.preproc_ablation --config config.local.yaml --preset configs/fm_all_full.yaml        # all patients (reported next to it)
+```
+
+- Data and method: as in "Preprocessing check" above. Train + val_a + val_b only, loaded like the model-selection stage, so the label rows, images and cached embeddings of test-split patients are not read. The CV is `probe.cv` itself: the 5 folds, the logistic-regression probe and the paired patient bootstrap (2,000 resamples) of stage 3. The crop392 row must therefore equal the DINOv2-B row of `fm_cv.json` (0.959 diabetes, 0.971 all patients); the report says `reproduced` or `NOT reproduced`.
+- Reporting rule, fixed before any result: the report is descriptive. A variant is called "better" only if the 95% CI of its ΔAUROC against crop392 in the whole diabetes cohort lies entirely above 0. The all-patients run calls nothing better. A variant can also come out worse; that is reported as it is.
+- Embeddings: every new variant has its own cache folder, so the existing caches stay valid and unchanged (`PREPROC_VERSION` is unchanged; the entries and inputs of the five older backbones are the ones of `main`, which a test checks). The folder name of `dinov2_b_518` carries its own input size (518 px instead of `fm.image_size`). The folders of retina392, clahe392 and graham392 end in a hash of the `preproc_ablation` block: with other parameters, embeddings are extracted again instead of reused. Crop392 is read from the stage-3 cache; nothing is extracted for it.
+- Output, aggregates only, next to the other reports: `reports/<run>/preproc_ablation.json` and `preproc_ablation.md` (AUROC and AUPRC per variant as mean ± SD over folds, ΔAUROC against crop392 with 95% CI, whether the rule calls the variant better, the other pairs, extraction time and peak GPU memory per variant, and whether `holdout_lock.json` was in the folder). No other file is written or changed: `fm_*`, `preproc_cv.*`, `preproc_selection.json`, `stage4_*`, `k3_*`, `cnn_cv.*`, `final_holdout.*` and `holdout_lock.json` stay as they are, and `brset_fusion.holdout` still refuses a second run.
+- Limits of the retina crop: it is a fixed threshold and a bounding box. A bright mark outside the retina (a printed label, a reflection in a corner) widens the box, and a photo whose retina already fills the frame changes little. Nothing was looked at on BRSET photos to set the threshold.
+- Stage 4, K3, the CNN baseline and the holdout do not use these variants. Setting `stage4.backbone` to one of them is outside this analysis.
+- Expected run time on the RTX 3060 (6 GB). This is an estimate, not a measurement on BRSET. It rests on two things.
+  - The measured extraction times of the earlier preprocessing check: pad took 85 s for the 2,189 development images of the diabetes run and 513 s for the 11,961 images of the all-patients run that were not cached yet (squash: 69 s and 452 s).
+  - A synthetic smoke of this command on this GPU (336 drawn images of 1820 × 1400 px, batch 32, 2 workers, the real DINOv2-B weights). Extraction took 10.5 and 16.8 s for crop392 (two runs), 12.1 s for pad, 22.0 s for retina392, 21.7 s for clahe392, 18.5 s for graham392 and 15.2 s for crop518; the whole command took 2 min 6 s. On the CPU, making one input costs 23 ms (retina392), 24 ms (clahe392) and 32 ms (graham392), against 13 ms for pad and 7 ms for crop.
+
+  So each of the three retina-based variants is expected to take 1.2 to 1.8 times as long as pad, and crop518 1.0 to 1.5 times as long as squash: about 6 to 10 minutes of extraction for the diabetes run and about 40 to 60 minutes for the all-patients run, plus the CV (five probes and ten pairs instead of three; minutes). With a cold disk or another program on the GPU it can take several times longer (stage 3 ran at 3 images per second on its first pass). Each report gives the measured time per variant.
+- Memory: peak GPU memory in the smoke was 1.2 GB at 392 px and 1.6 GB at 518 px (batch 32, fp16). On a CUDA out-of-memory error set `fm.batch_size: 16` in `config.local.yaml` and run again; the batch size is not part of the cache folder name.
+- Presentation: `notebooks/preprocessing.ipynb` (Indonesian, plain language) shows the example figure, the crop / squash / pad check and this ablation as tables and forest plots, from the aggregate reports only. Until `preproc_ablation.json` exists, its section 4 prints "belum ada hasil ablation"; run the notebook again after the two commands above.
+
+Send back `reports/diabetes_icdr2_fm_full/` and `reports/all_icdr2_fm_full/` only (`preproc_ablation.json`, `preproc_ablation.md`). Do not send `runs/`.
+
 ## What the pipeline does
 
 - Cohort: `diabetes` = yes (primary), or everyone (`--cohort all`). Target: `DR_ICDR >= 2` (secondary `>= 1`).
@@ -372,4 +411,4 @@ Send back `reports/diabetes_icdr2_fm_full/` and `reports/all_icdr2_fm_full/` onl
   - Subgroups by sex, age band (<50, 50–64, ≥65) and camera.
   - Grad-CAM for the top 8 test images, saved to `runs/<run>/gradcam_LOCAL_ONLY/` only.
 
-Layout: `src/brset_fusion/{config,data,split,models,train,evaluate,report,run}.py`, frozen-embedding probes in `embed.py` and `probe.py`, stage 4 in `stage4.py`, the preprocessing check in `preproc.py`, K3 in `k3.py`, the fine-tuned CNN baseline in `cnn_cv.py`, the final holdout in `holdout.py`, `configs/{default,fm_smoke,fm_pilot,fm_diabetes_full,fm_all_full}.yaml`, `tests/`.
+Layout: `src/brset_fusion/{config,data,split,models,train,evaluate,report,run}.py`, frozen-embedding probes in `embed.py` and `probe.py`, stage 4 in `stage4.py`, the preprocessing check in `preproc.py`, the preprocessing ablation (CV only, after the holdout) in `preproc_ablation.py`, K3 in `k3.py`, the fine-tuned CNN baseline in `cnn_cv.py`, the final holdout in `holdout.py`, `configs/{default,fm_smoke,fm_pilot,fm_diabetes_full,fm_all_full}.yaml`, `tests/`.
