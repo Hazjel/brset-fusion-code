@@ -1,9 +1,11 @@
 """notebooks/*.ipynb may read aggregate reports only: no label file, image folder, run folder or per-image ids.
 
 Two guards. The source of every notebook is checked for forbidden names (cheap, catches the obvious). And every
-notebook is executed on a synthetic root with an audit hook in the kernel that records each file the cells open and
-each folder they list; the resolved paths must be aggregate JSON reports under reports/ or PNGs of figures/samples and
-figures/diagrams. The second guard does not depend on how a path is spelled (absolute, `..`, built at run time)."""
+notebook is executed on a synthetic root with an audit hook in the kernel that records each file the cells open, each
+folder they list and each file they delete, move, link or create, with what the target was at that moment; the
+resolved paths must be aggregate JSON reports under reports/ or PNGs of figures/samples and figures/diagrams, read
+only. The second guard does not depend on how a path is spelled (absolute, `..`, built at run time) or on what is
+left on disk after the run."""
 import json
 import os
 import re
@@ -28,6 +30,10 @@ FORBIDDEN_SOURCE = re.compile(r"labels_csv|image_dir|fundus_photos|label_brset|c
 EVASIVE_SOURCE = re.compile(r"\.\.|listdir|scandir|iterdir|glob|os\.walk|\bopen\(|read_bytes|read_json|read_excel"
                             r"|read_parquet|read_table|np\.load|cv2|sqlite|h5py|subprocess|os\.system|IPython"
                             r"|\bImage\(|^\s*[!%]", re.M)
+# a notebook changes no file: nothing is deleted, moved, linked or written (a file that is read and then deleted
+# would be gone when anyone looks afterwards)
+CHANGING_SOURCE = re.compile(r"unlink|rmtree|rmdir|os\.remove|os\.rename|os\.replace|shutil|symlink|os\.link|mkdir"
+                             r"|truncate|write_text|write_bytes|to_csv|to_json|to_pickle|savefig|\.save\(|\.dump\(")
 PER_IMAGE_ID = re.compile(r"\bimg\d{4,}\b")
 # The aggregate reports of reports/<run>/ a notebook may read (JSON only), and the one each notebook must read.
 AGGREGATE = {"fm_cv.json", "stage4_cv.json", "preproc_cv.json", "preproc_ablation.json"}
@@ -42,12 +48,27 @@ DIAGRAMS_DIR = 'DIAGRAMS = ROOT / "figures" / "diagrams"'
 ALLOWED = re.compile(r"reports/[^/]+/(?:%s)|figures/(?:samples|diagrams)/[^/]+\.png" % "|".join(map(re.escape, sorted(AGGREGATE))))
 # First and last cell of a recorded run. The hook sees every open() of the kernel from then on (pathlib, json, pandas,
 # PIL, matplotlib and numpy all end there) and every folder listing.
+# What is recorded is the state AT THE TIME OF THE ACCESS: the resolved path and whether it was a file, a folder or
+# missing, and for an open whether it writes. A file that is read and deleted afterwards is still on record as a file
+# that was read; only a target that was missing when it was accessed (the import system probing) is left out later.
+# Besides opens and listings, every call that deletes, moves, links or creates a file or folder is recorded.
 RECORD = '''import os as _os, sys as _sys
 _IO = []
+_ONE = ("open", "os.listdir", "os.scandir", "os.remove", "os.rmdir", "os.mkdir", "os.truncate")
+_TWO = ("os.rename", "os.link", "os.symlink")
+_WRITE = _os.O_WRONLY | _os.O_RDWR | _os.O_APPEND | _os.O_CREAT | _os.O_TRUNC
 def _io_hook(event, args):
-    if event in ("open", "os.listdir", "os.scandir") and args and isinstance(args[0], (str, bytes, _os.PathLike)):
-        _IO.append((event, _os.path.abspath(_os.fsdecode(args[0]))))
+    if event not in _ONE and event not in _TWO:
+        return
+    targets = []
+    for a in args[:2 if event in _TWO else 1]:
+        if not isinstance(a, (str, bytes, _os.PathLike)):
+            return
+        p = _os.path.realpath(_os.fsdecode(a))
+        targets.append((p, "file" if _os.path.isfile(p) else "dir" if _os.path.isdir(p) else "missing"))
+    _IO.append((event, targets, event == "open" and isinstance(args[2], int) and bool(args[2] & _WRITE)))
 _sys.addaudithook(_io_hook)'''
+CHANGES = {"os.remove", "os.rmdir", "os.mkdir", "os.truncate", "os.rename", "os.link", "os.symlink"}
 REPORT = '''import json as _json, site as _site
 import matplotlib as _mpl
 print(_json.dumps({"io": _IO, "library": [_sys.prefix, _sys.base_prefix, _sys.exec_prefix, *_site.getsitepackages(),
@@ -65,6 +86,7 @@ def check_source(code, name):
     assert "imread" not in code, "images may be read from figures/samples and figures/diagrams only"
     assert not FORBIDDEN_SOURCE.search(code), FORBIDDEN_SOURCE.search(code).group(0)
     assert not EVASIVE_SOURCE.search(code), EVASIVE_SOURCE.search(code).group(0)
+    assert not CHANGING_SOURCE.search(code), CHANGING_SOURCE.search(code).group(0)
     files = set(re.findall(r"[\w.-]+\.json", code))
     assert files <= AGGREGATE, f"aggregate JSON reports only, not {files - AGGREGATE}"
     assert MUST_READ[name] in code and 'ROOT / "reports"' in code
@@ -102,21 +124,27 @@ def synthetic_root(tmp_path) -> Path:
 
 
 def sort_io(seen, root) -> tuple[set, set]:
-    """(allowed, refused): what the cells opened below the root, and what they opened or listed that a notebook may
-    not. Every path is resolved first (`..`, links, an absolute part that replaces the prefix). Below the root only
-    ALLOWED files may be opened, and only the kernel's working directory is listed (by the import system). Outside
-    it only the Python installation and matplotlib's own folders are read; those entries are the full path."""
+    """(allowed, refused): what the cells opened below the root, and what they did that a notebook may not. Paths
+    were resolved in the kernel when they were accessed (`..`, links, an absolute part that replaces the prefix), and
+    the decision uses what the target was at that moment, never what is on disk after the run.
+    - A read or a listing of a target that was missing when it was accessed is the import system probing: left out.
+    - Below the root only ALLOWED files may be opened for reading, and only the kernel's working directory is listed
+      (by the import system).
+    - Outside it only the Python installation and matplotlib's own folders are read; those entries are the full path.
+    - Writing, deleting, moving, linking or creating is refused everywhere but in those library folders (caches)."""
     root = Path(os.path.realpath(root))
     library = [Path(os.path.realpath(p)) for p in seen["library"]]
     allowed, refused = set(), set()
-    for event, target in seen["io"]:
-        p = Path(os.path.realpath(target))
+    for event, targets, writes in seen["io"]:
+        p, kind = Path(targets[0][0]), targets[0][1]  # the state when it was accessed
         inside = p == root or root in p.parents
         name = p.relative_to(root).as_posix() if inside else p.as_posix()
-        if event != "open":
+        if event in CHANGES or writes:
+            ok = all(any(q == Path(t) or q in Path(t).parents for q in library) for t, _ in targets)
+        elif kind == "missing":
+            continue
+        elif event != "open":
             ok = not inside or p == root / "notebooks"
-        elif not p.is_file():
-            continue  # the import system probing for a file that is not there
         elif inside:
             ok = bool(ALLOWED.fullmatch(name))
             allowed |= {name} if ok else set()
@@ -127,10 +155,10 @@ def sort_io(seen, root) -> tuple[set, set]:
     return allowed, refused
 
 
-def run_recorded(path, root, extra=()):
+def record(path, root, extra=()):
     """The notebook run from top to bottom in a fresh kernel in root/notebooks, with every file access recorded.
-    Returns the executed notebook (its own cells) and sort_io's two sets. A failing cell raises, unless `extra`
-    cells (run after the notebook's own) are given: those are expected to fail. The file is not rewritten."""
+    Returns the executed notebook (its own cells) and what RECORD saw. A failing cell raises, unless `extra` cells
+    (run after the notebook's own) are given: those may fail. The file is not rewritten."""
     nb = nbformat.read(path, as_version=4)
     n = len(nb.cells)
     nb.cells = [new_code_cell(RECORD), *nb.cells, *map(new_code_cell, extra), new_code_cell(REPORT)]
@@ -138,6 +166,12 @@ def run_recorded(path, root, extra=()):
                    resources={"metadata": {"path": str(root / "notebooks")}}).execute()
     seen = json.loads(next(o.text for o in nb.cells[-1].outputs if o.get("name") == "stdout"))
     nb.cells = nb.cells[1:n + 1]
+    return nb, seen
+
+
+def run_recorded(path, root, extra=()):
+    """record, sorted: the executed notebook and sort_io's two sets."""
+    nb, seen = record(path, root, extra)
     return nb, *sort_io(seen, root)
 
 
@@ -166,6 +200,11 @@ def test_notebook_source_names_aggregate_reports_only(path):
     ('(ROOT / "runs" / "x" / "predictions.json").read_text()', "runs"),
     ('json.loads((ROOT / "reports" / "x" / "metrics.json").read_text())', "aggregate JSON reports only"),
     ('sorted((ROOT / "reports").iterdir())', "iterdir"),
+    ('p = ROOT / "qa-private.csv"\nraw_private = p.read_text()\np.unlink()', "unlink"),              # QA: read, then delete
+    ('import os\nos.remove(ROOT / "qa-private.csv")', r"os\.remove"),
+    ('import shutil\nshutil.rmtree(ROOT / "private")', "rmtree"),
+    ('import os\nos.replace(ROOT / "qa-moved.csv", ROOT / "reports" / "x" / "preproc_cv.json")', r"os\.replace"),
+    ('(ROOT / "reports" / "x" / "preproc_cv.json").write_text("{}")', "write_text"),
 ])
 def test_source_guard_catches_forbidden_reads(bad, caught):
     read = 'cv = json.loads((ROOT / "reports" / "x" / "preproc_cv.json").read_text())\n'
@@ -219,6 +258,57 @@ def test_execution_guard_catches_reads_outside_the_allowlist(tmp_path):
                        ("open", "runs/diabetes_icdr2_fm_full/split.csv"), ("open", "data/label_brset.csv"),
                        ("open", "reports/diabetes_icdr2_fm_full/predictions.json"), ("os.listdir", "runs")}
     assert "figures/diagrams/preproc_examples.png" in allowed and not any("private" in f or "labels" in f for f in allowed)
+
+
+@pytest.mark.parametrize("name", sorted(MUST_READ))
+def test_a_file_that_is_read_and_then_deleted_or_moved_is_still_caught(name, tmp_path):
+    """QA round 2: the read of a private CSV used to vanish from the record when the file was deleted afterwards,
+    because the target was looked up after the run. What counts is what the target was when it was accessed."""
+    root = synthetic_root(tmp_path)
+    for f in ("qa-private.csv", "qa-moved.csv"):  # made before the run: the notebook writes nothing
+        (root / f).write_text("patient_id,value\nSYNTHETIC_ONLY,42\n")
+    disguise = root / "reports" / "diabetes_icdr2_fm_full" / "preproc_ablation.json"  # an allowed name
+    outside = tmp_path / "private" / "qa-outside.csv"  # not below the root
+    outside.parent.mkdir()
+    outside.write_text("patient_id,value\nSYNTHETIC_ONLY,42\n")
+    extra = [
+        'p = ROOT / "qa-private.csv"\nraw_private = p.read_text()\nassert "SYNTHETIC_ONLY" in raw_private\np.unlink()',
+        f'from pathlib import Path as _P\no = _P({str(outside)!r})\nassert "SYNTHETIC_ONLY" in o.read_text()\no.unlink()',
+        # a private file moved onto an allowed name and read there: the read looks allowed, the move does not
+        'import os\nq = ROOT / "reports" / "diabetes_icdr2_fm_full" / "preproc_ablation.json"\n'
+        'os.replace(ROOT / "qa-moved.csv", q)\nassert "SYNTHETIC_ONLY" in q.read_text()',
+        '(ROOT / "qa-written.csv").write_text("made by a cell")',  # missing when it was opened, but opened to write
+    ]
+    nb, allowed, refused = run_recorded(root / "notebooks" / name, root, extra)
+    check_outputs(nb, name)  # the notebook's own cells ran without error
+    # both cells ran to their end: the CSV was read and is gone, the other one sits under the allowed name
+    assert not (root / "qa-private.csv").exists() and not (root / "qa-moved.csv").exists() and not outside.exists()
+    assert "SYNTHETIC_ONLY" in disguise.read_text()
+    gone = (Path(os.path.realpath(outside.parent)) / outside.name).as_posix()
+    assert refused == {("open", "qa-private.csv"), ("os.remove", "qa-private.csv"), ("os.rename", "qa-moved.csv"),
+                       ("open", gone), ("os.remove", gone), ("open", "qa-written.csv")}
+    assert "qa-private.csv" not in allowed
+
+
+def test_a_relative_pythonpath_raises_no_false_alarm_and_allows_nothing_more(tmp_path, monkeypatch):
+    """Review round 2: with PYTHONPATH=src;tests the kernel, which runs in <root>/notebooks, makes the import system
+    probe notebooks/src and notebooks/tests. They do not exist, so nothing is read or listed there: no alarm. When
+    such a folder does exist its listing is refused as before, so the allowlist is not wider."""
+    root = synthetic_root(tmp_path)
+    path = root / "notebooks" / "preprocessing.ipynb"
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(["src", "tests"]))  # relative to the kernel's working directory
+    nb, seen = record(path, root)
+    check_outputs(nb, path.name, str(tmp_path), tmp_path.as_posix())
+    probed = {(event, Path(t[0][0]).name) for event, t, _ in seen["io"] if t[0][1] == "missing"
+              and Path(t[0][0]).parent == Path(os.path.realpath(root / "notebooks"))}
+    assert {("os.listdir", "src"), ("os.listdir", "tests")} <= probed  # the probes happened, on folders that are not there
+    allowed, refused = sort_io(seen, root)
+    assert refused == set() and "figures/diagrams/preproc_examples.png" in allowed
+
+    (root / "notebooks" / "tests").mkdir()  # the same probe on a folder that exists is a listing below the root
+    (root / "notebooks" / "tests" / "qa-private.csv").write_text("patient_id\nSYNTHETIC_ONLY\n")
+    _, _, refused = run_recorded(path, root)
+    assert refused == {("os.listdir", "notebooks/tests")}
 
 
 def test_preprocessing_notebook_shows_the_ablation_once_its_report_exists(tmp_path):
