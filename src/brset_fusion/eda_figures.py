@@ -1,0 +1,269 @@
+"""python -m brset_fusion.eda_figures [--root .] [--out figures/eda]
+
+The EDA figures for the paper, as PNG (300 dpi) and PDF, drawn from aggregate files only: reports/*/eda.json
+(python -m brset_fusion.eda), docs/literature/eda_literature.json (python -m brset_fusion.eda_literature) and, for
+our own AUROC, reports/*/final_holdout.json (read, never recomputed). No label file, image or run folder is opened.
+A hidden cell (`<10`, `tersembunyi`) is drawn as × without a bar."""
+import argparse
+import json
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+from matplotlib.patches import Patch  # noqa: E402
+
+from .eda_literature import FLAG, LIT, NA, NR, OUT, UNCLEAR  # noqa: E402
+
+INK, MUTED, GRID = "#0b0b0b", "#52514e", "#e4e3df"
+NONREF, REF, IMAGE, PATIENT, OURS = "#2a78d6", "#eb6834", "#1baf7a", "#6250d6", "#eb6834"  # validated palette slots
+GROUP_COLOR = {"ya": "#2a78d6", FLAG: "#1baf7a", "tidak": "#eb6834", NR: "#c9c7c0", NA: "#e4e3df", UNCLEAR: "#8f8d86"}
+COHORT = {"diabetes": "Pasien diabetes", "all": "Semua pasien"}
+REPORTED = {"ci_reported": "Interval kepercayaan (CI)", "calibration": "Kalibrasi", "subgroup_fairness": "Analisis subgrup",
+            "explainability": "Explainability", "external_validation": "Validasi eksternal", "code_weights": "Kode atau bobot model"}
+COUNTED = {"year": "Tahun", "venue_type": "Jenis publikasi", "brset_version": "Versi BRSET yang disebut", "topic_group": "Topik"}
+HIDDEN_NOTE = "× = sel kecil (< {n}) atau pasangannya, disembunyikan"
+CAVEAT = ("Angka paper lain memakai split dan kelompok pasien yang berbeda,\nsehingga tidak bisa dibandingkan langsung "
+          "dengan penelitian ini.")
+MIN_CHART = 3  # fewer comparable studies: a table instead of a chart
+
+
+def _style(ax, axis="y"):
+    ax.grid(axis=axis, color=GRID, lw=0.6)
+    ax.set_axisbelow(True)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    ax.tick_params(colors=MUTED, labelsize=7)
+
+
+def _shown(v) -> bool:
+    return isinstance(v, (int, float))
+
+
+def _bars(ax, labels, series: dict, ylabel):
+    """Grouped vertical bars. series: name -> (values, colour or one colour per bar). A hidden value is drawn as ×."""
+    w = 0.8 / len(series)
+    for j, (name, (vals, color)) in enumerate(series.items()):
+        x = np.arange(len(labels)) - 0.4 + (j + 0.5) * w
+        ax.bar(x, [v if _shown(v) else 0 for v in vals], w * 0.9, color=color, label=name)
+        for xi, v in zip(x, vals):
+            ax.text(xi, v if _shown(v) else 0, f"{v:.1f}" if _shown(v) else "×", ha="center", va="bottom", fontsize=6, color=INK)
+    ax.set_xticks(range(len(labels)), labels)
+    ax.set_ylabel(ylabel, fontsize=7, color=MUTED)
+    ax.margins(y=0.15)
+    _style(ax)
+
+
+def _panels(eda: dict, width=3.6):
+    return plt.subplots(1, len(eda), figsize=(width * len(eda), 2.8), squeeze=False)
+
+
+def _finish(fig, eda, legend=None):
+    if legend:
+        fig.legend(handles=legend, loc="lower center", ncol=len(legend), fontsize=7, frameon=False)
+    mc = next(iter(eda.values()))["header"]["min_cell"]
+    fig.text(0.01, 0.005, HIDDEN_NOTE.format(n=mc), ha="left", va="bottom", fontsize=6, color=MUTED)
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
+    return fig
+
+
+def fig_icdr(eda: dict):
+    """Share of the development images per ICDR grade, one panel per patient group."""
+    fig, axes = _panels(eda)
+    for ax, (title, r) in zip(axes[0], eda.items()):
+        t, thr = r["images"]["ICDR"], int(r["header"]["target"].split(">= ")[1])
+        _bars(ax, [f"ICDR {g}" for g in t], {"": ([c["pct"] for c in t.values()],
+                                               [REF if int(g) >= thr else NONREF for g in t])}, "% gambar (data pengembangan)")
+        ax.set_title(f"{title} (n = {r['counts']['images']['dev']} gambar)", fontsize=8, color=INK)
+    return _finish(fig, eda, [Patch(color=NONREF, label="tidak referable"), Patch(color=REF, label="referable (perlu dirujuk)")])
+
+
+def fig_referable_split(eda: dict):
+    """Referable share per split, per image and per patient: the splits are balanced."""
+    fig, axes = _panels(eda)
+    for ax, (title, r) in zip(axes[0], eda.items()):
+        s = r["splits"]
+        _bars(ax, list(s), {"per gambar": ([v["pct_referable_images"] for v in s.values()], IMAGE),
+                            "per pasien": ([v["pct_referable_patients"] for v in s.values()], PATIENT)}, "% referable")
+        ax.set_title(title, fontsize=8, color=INK)
+    return _finish(fig, eda, [Patch(color=IMAGE, label="per gambar"), Patch(color=PATIENT, label="per pasien")])
+
+
+def _inadequate(t: dict, key: str):
+    """% of a class with a not-adequate value: the sum over the `(kurang)` rows, or the `ya` row; hidden if any is."""
+    vals = [c[key] for k, c in t.items() if k.endswith("(kurang)") or k == "ya"]
+    return None if any(v is None for v in vals) else float(sum(vals))
+
+
+def fig_quality(eda: dict):
+    """Share of images with a not-adequate quality label, among non-referable and referable images."""
+    fig, axes = _panels(eda, width=4.6)
+    for ax, (title, r) in zip(axes[0], eda.items()):
+        q = r["quality"]
+        _bars(ax, [k.replace("minimal satu label kurang", "minimal\nsatu label") for k in q],
+              {"tidak referable": ([_inadequate(t, "pct_nonref") for t in q.values()], NONREF),
+               "referable": ([_inadequate(t, "pct_ref") for t in q.values()], REF)}, "% gambar dengan label kurang")
+        ax.set_title(title, fontsize=8, color=INK)
+    return _finish(fig, eda, [Patch(color=NONREF, label="tidak referable"), Patch(color=REF, label="referable")])
+
+
+def fig_age_sex(eda: dict):
+    """Age band and sex of the development images, as shares within each class; one row per patient group."""
+    fig, axes = plt.subplots(len(eda), 2, figsize=(7.2, 2.6 * len(eda)), squeeze=False)
+    for row, (title, r) in zip(axes, eda.items()):
+        for ax, key in zip(row, ("usia", "jenis kelamin")):
+            t = r["images"][key]
+            _bars(ax, list(t), {"tidak referable": ([c["pct_nonref"] for c in t.values()], NONREF),
+                                "referable": ([c["pct_ref"] for c in t.values()], REF)}, "% gambar di kelas itu")
+            ax.set_title(f"{title}: {key}", fontsize=8, color=INK)
+    return _finish(fig, eda, [Patch(color=NONREF, label="tidak referable"), Patch(color=REF, label="referable")])
+
+
+def _hbars(ax, counts: dict, title):
+    names = list(counts)[::-1]
+    ax.barh(names, [counts[k] for k in names], color=NONREF, height=0.7)
+    for k in names:
+        ax.text(counts[k], k, f" {counts[k]}", va="center", fontsize=6, color=INK)
+    ax.set_title(title, fontsize=8, color=INK)
+    ax.margins(x=0.12)
+    _style(ax, "x")
+
+
+def fig_lit_overview(lit: dict):
+    """Number of studies per year, publication type, stated BRSET version and topic."""
+    fig, axes = plt.subplots(2, 2, figsize=(7.2, 5.4), gridspec_kw={"height_ratios": [1, 1.6]})
+    for ax, (key, title) in zip(axes.flat, COUNTED.items()):
+        c = lit["counts"][key]
+        if key == "topic_group":  # 59 topics: those with at least 2 studies, the rest in one bar
+            once = sum(v == 1 for v in c.values())
+            c = {**dict(sorted(((k, v) for k, v in c.items() if v > 1), key=lambda kv: -kv[1])),
+                 f"topik lain (masing-masing 1 studi)": once}
+        elif key == "venue_type":
+            c = dict(sorted(c.items(), key=lambda kv: -kv[1]))
+        _hbars(ax, {("tidak disebut" if k == "nr" else k): v for k, v in c.items()}, title)
+    fig.suptitle(f"Studi yang memakai BRSET (n = {lit['n_studies']})", fontsize=9, color=INK)
+    fig.tight_layout()
+    return fig
+
+
+def fig_lit_split(lit: dict):
+    """How the studies split their data."""
+    fig, ax = plt.subplots(figsize=(5.2, 2.4))
+    n = lit["n_studies"]
+    _hbars(ax, {f"{k}": v["n"] for k, v in lit["split_strategy"].items()}, f"Cara membagi data di {n} studi BRSET")
+    ax.set_xlabel("jumlah studi", fontsize=7, color=MUTED)
+    fig.tight_layout()
+    return fig
+
+
+def fig_lit_reporting(lit: dict):
+    """What the studies report: one stacked bar per item, one segment per group."""
+    fig, ax = plt.subplots(figsize=(7.2, 3.2))
+    rows = list(REPORTED)[::-1]
+    for g, color in GROUP_COLOR.items():
+        left = [sum(v["n"] for k, v in lit["reporting"][c].items() if list(GROUP_COLOR).index(k) < list(GROUP_COLOR).index(g))
+                for c in rows]
+        n = [lit["reporting"][c].get(g, {"n": 0})["n"] for c in rows]
+        ax.barh([REPORTED[c] for c in rows], n, left=left, color=color, edgecolor="white", linewidth=1, height=0.7, label=g)
+        for y, (x0, k) in enumerate(zip(left, n)):
+            if k >= 4:
+                ax.text(x0 + k / 2, y, str(k), ha="center", va="center", fontsize=6, color=INK)
+    ax.set_xlim(0, lit["n_studies"])
+    ax.set_xlabel(f"jumlah studi (n = {lit['n_studies']})", fontsize=7, color=MUTED)
+    ax.set_title("Apa yang dilaporkan studi BRSET", fontsize=8, color=INK)
+    _style(ax, "x")
+    fig.legend(loc="lower center", ncol=3, fontsize=7, frameon=False)
+    fig.tight_layout(rect=(0, 0.14, 1, 1))
+    return fig
+
+
+def our_results(root: Path) -> list[dict]:
+    """AUROC and 95% CI of the primary models, as written in reports/*/final_holdout.json."""
+    out = []
+    for f in sorted((root / "reports").glob("*/final_holdout.json")):
+        h = json.loads(f.read_text(encoding="utf-8"))
+        for m in h["lock"]["models"]:
+            if m["role"] == "primary":
+                v = h["models"][m["name"]]
+                out.append({"run": f.parent.name, "cohort": h["header"]["cohort"], "model": m["name"], "unit": m["unit"],
+                            "auroc": v["auroc"], "ci95": v["auroc_ci95"]})
+    return sorted(out, key=lambda r: r["cohort"] != "diabetes")
+
+
+def fig_lit_auroc(lit: dict, ours: list[dict]):
+    """AUROC for referable DR on BRSET in other papers, with our test-split results marked. With fewer than
+    MIN_CHART comparable studies a table is drawn instead and says why."""
+    rows = lit["auroc_referable"]["rows"]
+    unit = {"image": "per gambar", "patient": "per pasien"}
+    mine = [(f"Penelitian ini: {COHORT[r['cohort']].lower()}, {unit[r['unit']]} ({r['model']})", r) for r in ours]
+    if len(rows) < MIN_CHART:
+        fig, ax = plt.subplots(figsize=(7.2, 1.2 + 0.3 * (len(rows) + len(mine))))
+        ax.axis("off")
+        cells = [[r["study"], f"{r['auroc']:.3f}", r["split_group"]] for r in rows]
+        cells += [[name, f"{r['auroc']:.3f} [{r['ci95'][0]:.3f}; {r['ci95'][1]:.3f}]", "per pasien (data uji)"] for name, r in mine]
+        ax.table(cells, colLabels=["Studi", "AUROC referable DR", "Split"], loc="center").set_fontsize(7)
+        ax.set_title(f"Hanya {len(rows)} studi yang sebanding (kurang dari {MIN_CHART}), jadi ditampilkan sebagai tabel, "
+                     f"bukan grafik.\n{CAVEAT}", fontsize=7, color=INK)
+        return fig
+    fig, ax = plt.subplots(figsize=(7.2, 0.8 + 0.36 * (len(rows) + len(mine))))
+    rows = sorted(rows, key=lambda r: r["auroc"])
+    names = [f"{r['study']}\nsplit: {r['split_group']}" for r in rows] + [n for n, _ in mine]
+    ax.plot([r["auroc"] for r in rows], range(len(rows)), "o", color=NONREF, ms=6, label="paper lain (angka yang dilaporkan)")
+    for y, (_, r) in enumerate(mine, len(rows)):
+        lo, hi = r["ci95"]
+        ax.errorbar(r["auroc"], y, xerr=[[r["auroc"] - lo], [hi - r["auroc"]]], fmt="D", color=OURS, ms=6, capsize=3,
+                    label="penelitian ini, data uji (CI 95%)" if y == len(rows) else None)
+    for y, v in enumerate([r["auroc"] for r in rows] + [r["auroc"] for _, r in mine]):
+        ax.text(v, y + 0.28, f"{v:.3f}", ha="center", fontsize=6, color=INK)
+    ax.set_yticks(range(len(names)), names, fontsize=6)
+    ax.set_ylim(-0.6, len(names) - 0.2)
+    ax.set_xlabel("AUROC referable DR pada BRSET", fontsize=7, color=MUTED)
+    _style(ax, "x")
+    fig.legend(fontsize=6, frameon=False, loc="lower right")
+    fig.text(0.01, 0.01, CAVEAT, fontsize=6, color=MUTED, va="bottom")
+    fig.tight_layout(rect=(0, 0.1, 1, 1))
+    return fig
+
+
+def load_eda(root: Path) -> dict:
+    """{panel title: eda.json} of every run that has one; the diabetes cohort first."""
+    found = [(f.parent.name, json.loads(f.read_text(encoding="utf-8"))) for f in sorted((root / "reports").glob("*/eda.json"))]
+    found.sort(key=lambda fr: fr[1]["header"]["cohort"] != "diabetes")
+    same = len({r["header"]["cohort"] for _, r in found}) < len(found)  # two runs of one cohort: name the folder
+    return {COHORT[r["header"]["cohort"]] + (f" ({name})" if same else ""): r for name, r in found}
+
+
+def figures(root=".", out="figures/eda") -> list[Path]:
+    """Every figure as <out>/<name>.png (300 dpi) and .pdf. Without any eda.json only the literature figures."""
+    root, out = Path(root), Path(out)
+    lit = json.loads((root / LIT / OUT).read_text(encoding="utf-8"))
+    eda = load_eda(root)
+    figs = {"lit_overview": fig_lit_overview(lit), "lit_split": fig_lit_split(lit), "lit_reporting": fig_lit_reporting(lit),
+            "lit_auroc": fig_lit_auroc(lit, our_results(root))}
+    if eda:
+        figs.update(eda_icdr=fig_icdr(eda), eda_referable_split=fig_referable_split(eda), eda_quality=fig_quality(eda),
+                    eda_age_sex=fig_age_sex(eda))
+    else:
+        print("no reports/*/eda.json found: only the literature figures are written (run python -m brset_fusion.eda first)")
+    out.mkdir(parents=True, exist_ok=True)
+    written = []
+    for name, fig in figs.items():
+        for ext in ("png", "pdf"):
+            fig.savefig(out / f"{name}.{ext}", dpi=300)
+            written.append(out / f"{name}.{ext}")
+        plt.close(fig)
+    return written
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="python -m brset_fusion.eda_figures")
+    ap.add_argument("--root", default=".", help="the repository (reports/ and docs/literature/ are read below it)")
+    ap.add_argument("--out", default="figures/eda")
+    a = ap.parse_args(argv)
+    print("\n".join(str(f) for f in figures(a.root, a.out)))
+
+
+if __name__ == "__main__":
+    main()

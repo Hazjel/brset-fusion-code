@@ -1,0 +1,1193 @@
+{
+  "source": "docs/literature/brset-papers.csv",
+  "n_studies": 90,
+  "counts": {
+    "year": {
+      "2024": 22,
+      "2025": 20,
+      "2026": 48
+    },
+    "venue_type": {
+      "book chapter": 1,
+      "conference": 19,
+      "conference abstract": 1,
+      "journal": 31,
+      "preprint": 33,
+      "thesis": 5
+    },
+    "topic_group": {
+      "DR": 3,
+      "DR / FM / calibration": 1,
+      "DR / dataset": 2,
+      "DR / quality / multi-image": 1,
+      "DR / systemic / sex": 1,
+      "DR fusion": 3,
+      "DR fusion (tabular)": 1,
+      "DR fusion / VLM": 1,
+      "DR fusion / quality": 1,
+      "DR generalization / bias": 1,
+      "DR grading": 2,
+      "DR grading + DME": 1,
+      "DR grading generalization": 1,
+      "DR transfer to mobile": 1,
+      "FM": 2,
+      "FM benchmark": 2,
+      "FM platform": 1,
+      "LLM explanation": 1,
+      "MLLM": 5,
+      "MLLM RAG": 1,
+      "MLLM benchmark": 1,
+      "VLM": 2,
+      "VLM benchmark": 1,
+      "VLM embeddings": 1,
+      "VLM pretraining": 4,
+      "VLM zero-shot": 1,
+      "anomaly detection": 1,
+      "camera shift / multi-task": 1,
+      "causal": 1,
+      "explainability": 2,
+      "fairness": 1,
+      "fairness / FM": 1,
+      "fairness / hidden subgroups": 1,
+      "fairness benchmark": 1,
+      "federated VLP": 1,
+      "few-shot": 3,
+      "generalist FM": 1,
+      "generalist MLLM": 1,
+      "glaucoma sign": 1,
+      "hemorrhage etiology": 1,
+      "multi-class": 2,
+      "multi-class external": 1,
+      "multi-label": 4,
+      "multi-label FM": 1,
+      "multi-label app": 1,
+      "multi-label fusion": 2,
+      "multi-label transfer": 1,
+      "oculomics": 2,
+      "quality": 2,
+      "referable DR": 2,
+      "referable DR (commercial tool)": 1,
+      "referable DR / calibration / camera": 1,
+      "referable DR / deployment": 1,
+      "referable DR / efficiency": 3,
+      "referable DR multi-dataset": 1,
+      "replication": 1,
+      "retinal age": 3,
+      "screening": 1,
+      "synthetic data": 1
+    },
+    "brset_version": {
+      "1.0.0": 17,
+      "1.0.1": 11,
+      "1.0.2": 2,
+      "nr": 60
+    }
+  },
+  "split_strategy": {
+    "per pasien": {
+      "n": 17,
+      "studies": [
+        "S007",
+        "S010",
+        "S011",
+        "S015",
+        "S019",
+        "S026",
+        "S028",
+        "S029",
+        "S038",
+        "S040",
+        "S042",
+        "S043",
+        "S046",
+        "S053",
+        "S057",
+        "S058",
+        "S066"
+      ]
+    },
+    "per gambar atau tidak dikelompokkan": {
+      "n": 13,
+      "studies": [
+        "S003",
+        "S009",
+        "S013",
+        "S016",
+        "S062",
+        "S063",
+        "S070",
+        "S073",
+        "S074",
+        "S080",
+        "S085",
+        "S086",
+        "S087"
+      ]
+    },
+    "tidak dilaporkan": {
+      "n": 45,
+      "studies": [
+        "S001",
+        "S004",
+        "S005",
+        "S008",
+        "S012",
+        "S017",
+        "S018",
+        "S020",
+        "S022",
+        "S023",
+        "S024",
+        "S025",
+        "S027",
+        "S031",
+        "S032",
+        "S033",
+        "S034",
+        "S035",
+        "S036",
+        "S039",
+        "S041",
+        "S044",
+        "S045",
+        "S047",
+        "S049",
+        "S051",
+        "S054",
+        "S055",
+        "S056",
+        "S060",
+        "S061",
+        "S064",
+        "S067",
+        "S068",
+        "S069",
+        "S071",
+        "S075",
+        "S076",
+        "S077",
+        "S078",
+        "S081",
+        "S082",
+        "S083",
+        "S088",
+        "S089"
+      ]
+    },
+    "tidak berlaku": {
+      "n": 10,
+      "studies": [
+        "S002",
+        "S006",
+        "S014",
+        "S030",
+        "S048",
+        "S050",
+        "S059",
+        "S065",
+        "S084",
+        "S090"
+      ]
+    },
+    "tidak jelas": {
+      "n": 5,
+      "studies": [
+        "S021",
+        "S037",
+        "S052",
+        "S072",
+        "S079"
+      ]
+    }
+  },
+  "reporting": {
+    "ci_reported": {
+      "ya": {
+        "n": 17,
+        "studies": [
+          "S002",
+          "S011",
+          "S015",
+          "S019",
+          "S020",
+          "S025",
+          "S026",
+          "S030",
+          "S032",
+          "S040",
+          "S041",
+          "S051",
+          "S066",
+          "S067",
+          "S070",
+          "S082",
+          "S084"
+        ]
+      },
+      "disebut saja (belum dikonfirmasi)": {
+        "n": 13,
+        "studies": [
+          "S008",
+          "S016",
+          "S031",
+          "S033",
+          "S042",
+          "S044",
+          "S045",
+          "S046",
+          "S047",
+          "S052",
+          "S055",
+          "S058",
+          "S063"
+        ]
+      },
+      "tidak": {
+        "n": 20,
+        "studies": [
+          "S004",
+          "S007",
+          "S009",
+          "S024",
+          "S029",
+          "S038",
+          "S043",
+          "S053",
+          "S057",
+          "S059",
+          "S062",
+          "S068",
+          "S072",
+          "S073",
+          "S074",
+          "S076",
+          "S080",
+          "S086",
+          "S087",
+          "S088"
+        ]
+      },
+      "tidak dilaporkan": {
+        "n": 39,
+        "studies": [
+          "S001",
+          "S003",
+          "S005",
+          "S006",
+          "S010",
+          "S012",
+          "S013",
+          "S014",
+          "S017",
+          "S018",
+          "S021",
+          "S022",
+          "S023",
+          "S028",
+          "S034",
+          "S035",
+          "S036",
+          "S037",
+          "S039",
+          "S048",
+          "S049",
+          "S050",
+          "S054",
+          "S056",
+          "S060",
+          "S061",
+          "S064",
+          "S065",
+          "S069",
+          "S071",
+          "S075",
+          "S077",
+          "S078",
+          "S079",
+          "S081",
+          "S083",
+          "S085",
+          "S089",
+          "S090"
+        ]
+      },
+      "tidak jelas": {
+        "n": 1,
+        "studies": [
+          "S027"
+        ]
+      }
+    },
+    "calibration": {
+      "ya": {
+        "n": 10,
+        "studies": [
+          "S007",
+          "S011",
+          "S015",
+          "S019",
+          "S020",
+          "S025",
+          "S030",
+          "S040",
+          "S041",
+          "S082"
+        ]
+      },
+      "disebut saja (belum dikonfirmasi)": {
+        "n": 7,
+        "studies": [
+          "S004",
+          "S005",
+          "S008",
+          "S042",
+          "S044",
+          "S055",
+          "S077"
+        ]
+      },
+      "tidak": {
+        "n": 15,
+        "studies": [
+          "S009",
+          "S024",
+          "S043",
+          "S057",
+          "S059",
+          "S062",
+          "S068",
+          "S072",
+          "S073",
+          "S074",
+          "S076",
+          "S080",
+          "S086",
+          "S087",
+          "S088"
+        ]
+      },
+      "tidak dilaporkan": {
+        "n": 57,
+        "studies": [
+          "S001",
+          "S002",
+          "S003",
+          "S006",
+          "S010",
+          "S012",
+          "S013",
+          "S014",
+          "S016",
+          "S017",
+          "S018",
+          "S021",
+          "S022",
+          "S023",
+          "S026",
+          "S027",
+          "S028",
+          "S029",
+          "S031",
+          "S032",
+          "S033",
+          "S034",
+          "S035",
+          "S036",
+          "S037",
+          "S039",
+          "S045",
+          "S046",
+          "S047",
+          "S048",
+          "S049",
+          "S050",
+          "S051",
+          "S052",
+          "S053",
+          "S054",
+          "S056",
+          "S058",
+          "S060",
+          "S061",
+          "S063",
+          "S064",
+          "S065",
+          "S066",
+          "S067",
+          "S069",
+          "S070",
+          "S071",
+          "S075",
+          "S078",
+          "S079",
+          "S081",
+          "S083",
+          "S084",
+          "S085",
+          "S089",
+          "S090"
+        ]
+      },
+      "tidak jelas": {
+        "n": 1,
+        "studies": [
+          "S038"
+        ]
+      }
+    },
+    "subgroup_fairness": {
+      "ya": {
+        "n": 13,
+        "studies": [
+          "S001",
+          "S005",
+          "S007",
+          "S014",
+          "S019",
+          "S025",
+          "S026",
+          "S028",
+          "S030",
+          "S032",
+          "S060",
+          "S080",
+          "S082"
+        ]
+      },
+      "tidak": {
+        "n": 17,
+        "studies": [
+          "S004",
+          "S009",
+          "S024",
+          "S029",
+          "S038",
+          "S043",
+          "S053",
+          "S057",
+          "S059",
+          "S062",
+          "S068",
+          "S072",
+          "S073",
+          "S074",
+          "S086",
+          "S087",
+          "S088"
+        ]
+      },
+      "tidak dilaporkan": {
+        "n": 58,
+        "studies": [
+          "S002",
+          "S003",
+          "S006",
+          "S008",
+          "S010",
+          "S011",
+          "S012",
+          "S013",
+          "S015",
+          "S016",
+          "S017",
+          "S018",
+          "S020",
+          "S021",
+          "S022",
+          "S023",
+          "S027",
+          "S031",
+          "S033",
+          "S034",
+          "S035",
+          "S036",
+          "S037",
+          "S039",
+          "S040",
+          "S041",
+          "S042",
+          "S044",
+          "S045",
+          "S046",
+          "S047",
+          "S048",
+          "S049",
+          "S050",
+          "S051",
+          "S052",
+          "S054",
+          "S055",
+          "S056",
+          "S058",
+          "S061",
+          "S063",
+          "S064",
+          "S065",
+          "S067",
+          "S069",
+          "S070",
+          "S071",
+          "S075",
+          "S076",
+          "S077",
+          "S078",
+          "S079",
+          "S081",
+          "S083",
+          "S085",
+          "S089",
+          "S090"
+        ]
+      },
+      "tidak jelas": {
+        "n": 2,
+        "studies": [
+          "S066",
+          "S084"
+        ]
+      }
+    },
+    "explainability": {
+      "ya": {
+        "n": 32,
+        "studies": [
+          "S001",
+          "S005",
+          "S007",
+          "S008",
+          "S013",
+          "S016",
+          "S021",
+          "S022",
+          "S023",
+          "S024",
+          "S025",
+          "S027",
+          "S029",
+          "S034",
+          "S037",
+          "S038",
+          "S042",
+          "S046",
+          "S049",
+          "S051",
+          "S057",
+          "S058",
+          "S061",
+          "S062",
+          "S063",
+          "S068",
+          "S072",
+          "S073",
+          "S081",
+          "S085",
+          "S086",
+          "S089"
+        ]
+      },
+      "tidak": {
+        "n": 12,
+        "studies": [
+          "S015",
+          "S019",
+          "S026",
+          "S030",
+          "S040",
+          "S043",
+          "S059",
+          "S074",
+          "S080",
+          "S084",
+          "S087",
+          "S088"
+        ]
+      },
+      "tidak dilaporkan": {
+        "n": 40,
+        "studies": [
+          "S002",
+          "S003",
+          "S004",
+          "S006",
+          "S010",
+          "S012",
+          "S014",
+          "S017",
+          "S018",
+          "S020",
+          "S028",
+          "S031",
+          "S032",
+          "S033",
+          "S035",
+          "S036",
+          "S039",
+          "S041",
+          "S044",
+          "S045",
+          "S047",
+          "S050",
+          "S052",
+          "S053",
+          "S054",
+          "S055",
+          "S060",
+          "S064",
+          "S065",
+          "S067",
+          "S069",
+          "S070",
+          "S071",
+          "S075",
+          "S076",
+          "S077",
+          "S078",
+          "S079",
+          "S082",
+          "S090"
+        ]
+      },
+      "tidak jelas": {
+        "n": 6,
+        "studies": [
+          "S009",
+          "S011",
+          "S048",
+          "S056",
+          "S066",
+          "S083"
+        ]
+      }
+    },
+    "external_validation": {
+      "ya": {
+        "n": 29,
+        "studies": [
+          "S001",
+          "S002",
+          "S007",
+          "S011",
+          "S014",
+          "S015",
+          "S016",
+          "S018",
+          "S019",
+          "S020",
+          "S025",
+          "S028",
+          "S030",
+          "S034",
+          "S037",
+          "S038",
+          "S040",
+          "S042",
+          "S046",
+          "S050",
+          "S052",
+          "S058",
+          "S065",
+          "S066",
+          "S072",
+          "S079",
+          "S081",
+          "S084",
+          "S090"
+        ]
+      },
+      "tidak": {
+        "n": 16,
+        "studies": [
+          "S004",
+          "S009",
+          "S024",
+          "S029",
+          "S043",
+          "S053",
+          "S057",
+          "S068",
+          "S070",
+          "S073",
+          "S074",
+          "S076",
+          "S080",
+          "S086",
+          "S087",
+          "S088"
+        ]
+      },
+      "tidak dilaporkan": {
+        "n": 39,
+        "studies": [
+          "S003",
+          "S005",
+          "S006",
+          "S008",
+          "S010",
+          "S012",
+          "S017",
+          "S021",
+          "S022",
+          "S023",
+          "S031",
+          "S032",
+          "S033",
+          "S035",
+          "S036",
+          "S039",
+          "S041",
+          "S044",
+          "S045",
+          "S047",
+          "S049",
+          "S051",
+          "S054",
+          "S055",
+          "S056",
+          "S060",
+          "S061",
+          "S063",
+          "S064",
+          "S067",
+          "S069",
+          "S071",
+          "S075",
+          "S077",
+          "S078",
+          "S082",
+          "S083",
+          "S085",
+          "S089"
+        ]
+      },
+      "tidak berlaku": {
+        "n": 2,
+        "studies": [
+          "S048",
+          "S059"
+        ]
+      },
+      "tidak jelas": {
+        "n": 4,
+        "studies": [
+          "S013",
+          "S026",
+          "S027",
+          "S062"
+        ]
+      }
+    },
+    "code_weights": {
+      "ya": {
+        "n": 31,
+        "studies": [
+          "S005",
+          "S011",
+          "S016",
+          "S023",
+          "S024",
+          "S027",
+          "S029",
+          "S030",
+          "S031",
+          "S036",
+          "S037",
+          "S038",
+          "S041",
+          "S043",
+          "S044",
+          "S049",
+          "S052",
+          "S054",
+          "S056",
+          "S062",
+          "S066",
+          "S067",
+          "S068",
+          "S069",
+          "S073",
+          "S076",
+          "S083",
+          "S084",
+          "S086",
+          "S088",
+          "S090"
+        ]
+      },
+      "tidak": {
+        "n": 2,
+        "studies": [
+          "S014",
+          "S072"
+        ]
+      },
+      "tidak dilaporkan": {
+        "n": 54,
+        "studies": [
+          "S001",
+          "S002",
+          "S003",
+          "S004",
+          "S006",
+          "S007",
+          "S008",
+          "S009",
+          "S010",
+          "S012",
+          "S013",
+          "S015",
+          "S017",
+          "S018",
+          "S019",
+          "S020",
+          "S021",
+          "S022",
+          "S025",
+          "S026",
+          "S028",
+          "S032",
+          "S033",
+          "S034",
+          "S035",
+          "S039",
+          "S045",
+          "S046",
+          "S047",
+          "S048",
+          "S050",
+          "S051",
+          "S053",
+          "S055",
+          "S057",
+          "S058",
+          "S060",
+          "S061",
+          "S063",
+          "S064",
+          "S065",
+          "S070",
+          "S071",
+          "S074",
+          "S075",
+          "S077",
+          "S078",
+          "S079",
+          "S080",
+          "S081",
+          "S082",
+          "S085",
+          "S087",
+          "S089"
+        ]
+      },
+      "tidak jelas": {
+        "n": 3,
+        "studies": [
+          "S040",
+          "S042",
+          "S059"
+        ]
+      }
+    }
+  },
+  "mapping": {
+    "split_strategy": {
+      "per pasien": [
+        "patient-level",
+        "three patient-wise folds",
+        "patient-level, mutually exclusive train / validation / test (30%)",
+        "patient-disjoint 60/15/10/15 (train/val/calibration/test)",
+        "patient-level 6:2:2 stratified by referable DR",
+        "patient-level partitions throughout",
+        "patient-disjoint",
+        "patient-level multi-label stratification 70/15/15",
+        "patient-level 70/15/15",
+        "patient-level using patient identifier",
+        "70/30 stratified at the patient level",
+        "patient-grouped 5-fold on development data",
+        "patient-wise train/val/test (80/10/10 per repo review)",
+        "patient-wise 75/25",
+        "90:10 stratified at patient level within training sources",
+        "patient-level random 80/20"
+      ],
+      "per gambar atau tidak dikelompokkan": [
+        "train/val/test, grouping not stated",
+        "stratified 5-fold CV + independent test; grouping not stated",
+        "0.5 / 0.25 / 0.25; grouping not stated",
+        "stratified 70% train (20% of it validation) / 30% test; no patient grouping stated",
+        "\"evaluated using 60% of the data fo[r ...]\" (rest of sentence not captured); grouping not stated",
+        "random 80/20",
+        "random 70/30",
+        "random 20% (no official split)",
+        "10-fold CV, image-level [Inference]",
+        "80/20 by sample count [Inference: image-level]",
+        "80:10:10",
+        "70/30",
+        "pooled 34,032 / 3,813 / 3,267 images"
+      ],
+      "tidak dilaporkan": [
+        "nr"
+      ],
+      "tidak berlaku": [
+        "n/a",
+        "n/a (evaluation only), image-by-image",
+        "n/a for BRSET (external)"
+      ],
+      "tidak jelas": [
+        "BRSET in train/val",
+        "BRSET = pretraining client",
+        "class-disjoint",
+        "images randomized 80/10/10 (training / optimization-validation / testing); authors state \"we chose not to divide eyes from the same patient into different subsets, although it could introduce bias into our findings\" (wording ambiguous)"
+      ]
+    },
+    "ci_reported": {
+      "ya": [
+        "yes",
+        "yes (5 seeds; bootstrap 2,000; DeLong)",
+        "95% bootstrap",
+        "bootstrap",
+        "conditional patient-cluster intervals"
+      ],
+      "disebut saja (belum dikonfirmasi)": [
+        "yes (flag)"
+      ],
+      "tidak": [
+        "no",
+        "no (mean ± SD)",
+        "no (mean ± SD, 5 seeds)",
+        "no (mean ± SD over 5-fold CV)"
+      ],
+      "tidak dilaporkan": [
+        "nr"
+      ],
+      "tidak jelas": [
+        "p-values"
+      ]
+    },
+    "calibration": {
+      "ya": [
+        "yes",
+        "yes (central)",
+        "calibrated posteriors",
+        "ECE, calibration plots",
+        "Brier",
+        "external calibration"
+      ],
+      "disebut saja (belum dikonfirmasi)": [
+        "yes (flag)",
+        "mentioned"
+      ],
+      "tidak": [
+        "no"
+      ],
+      "tidak dilaporkan": [
+        "nr"
+      ],
+      "tidak jelas": [
+        "confidence"
+      ]
+    },
+    "subgroup_fairness": {
+      "ya": [
+        "yes",
+        "central",
+        "camera",
+        "image-attribute bias indices",
+        "sex",
+        "pigmentation",
+        "group-specific thresholds",
+        "demographics, quality",
+        "age",
+        "age 40-60 vs 60+, sex"
+      ],
+      "tidak": [
+        "no",
+        "proposed, not reported"
+      ],
+      "tidak dilaporkan": [
+        "nr"
+      ],
+      "tidak jelas": [
+        "diabetes subset",
+        "T1D"
+      ]
+    },
+    "explainability": {
+      "ya": [
+        "yes",
+        "saliency maps",
+        "heatmaps",
+        "Grad-CAM, IG, LIME, SHAP",
+        "central",
+        "case-based",
+        "grounding",
+        "rule-based",
+        "explainable-by-design",
+        "attention + GAT coefficients",
+        "Grad-CAM++",
+        "Grad-CAM",
+        "expert-compared maps (50 HR images)",
+        "saliency",
+        "modality contribution metric",
+        "platform feature attribution",
+        "region grounding"
+      ],
+      "tidak": [
+        "no"
+      ],
+      "tidak dilaporkan": [
+        "nr"
+      ],
+      "tidak jelas": [
+        "qualitative error review",
+        "UMAP (exploratory)",
+        "probes",
+        "positioning",
+        "representation plots",
+        "qualitative"
+      ]
+    },
+    "external_validation": {
+      "ya": [
+        "yes",
+        "yes (BRSET is external)",
+        "yes (BRSET held out)",
+        "BRSET",
+        "BRSET external",
+        "BRSET unseen",
+        "mBRSET",
+        "mBRSET, APTOS",
+        "mBRSET (separate)",
+        "mBRSET, DeepDRiD",
+        "OOD sets",
+        "six external datasets",
+        "MoDRIA",
+        "cross-dataset",
+        "APTOS",
+        "RFMiD",
+        "RIADD, JSIEC",
+        "transportability IDRiD/BRSET/Messidor2",
+        "IDRiD"
+      ],
+      "tidak": [
+        "no"
+      ],
+      "tidak dilaporkan": [
+        "nr"
+      ],
+      "tidak berlaku": [
+        "n/a"
+      ],
+      "tidak jelas": [
+        "749 annotated images",
+        "Nikon subset",
+        "3 sources",
+        "mBRSET (joint training)"
+      ]
+    },
+    "code_weights": {
+      "ya": [
+        "github.com/Alxchirayath/OpthoAI",
+        "github.com/Anisha234/InSight",
+        "github.com/Anisha234/SureSight",
+        "github.com/ChristianGappGit/MC_MMD",
+        "github.com/DopamineLcy/BenchReAD",
+        "github.com/HORIZONHealthcare/RAG-RTM",
+        "github.com/HUANGLIZI/MGLL",
+        "github.com/HUANGLIZI/VisionUnite",
+        "github.com/Lewislou/conceptVLM",
+        "github.com/MeteorElf/FundusExpert",
+        "github.com/Mr-Talon/MedKCO",
+        "github.com/PKUTHM/EyeVQA",
+        "github.com/PolskieStronk/synthetic-fundus-scaling",
+        "github.com/Qaisar256/Opthom-CAD",
+        "github.com/berenslab/pmo-experiments",
+        "github.com/chrisnielsen/foundation-distributed-learning",
+        "github.com/cm090999/ocularbench",
+        "github.com/dewigould/BRESTMultiLabelOpthalmology",
+        "github.com/gabjp/FSL-retina",
+        "github.com/gabjp/few-shot-BRSET",
+        "github.com/hulmanlab/brset_mlcp",
+        "github.com/jusiro/FLAIR",
+        "github.com/justinengelmann/RETFound_Green",
+        "github.com/luisnakayama/BRSET",
+        "github.com/mbzuai-oryx/UniMed-CLIP",
+        "github.com/penway/FunPiQ",
+        "github.com/pramath-haritz/dr-xai",
+        "github.com/proshanto-c/ca-mlc-refactor",
+        "github.com/thanhst/Fuzzy-Knowledge-Graph",
+        "github.com/tsilvaaraujo/sbac-pad2025",
+        "github.com/victor-nasc/SimpleFewShot"
+      ],
+      "tidak": [
+        "no",
+        "no (platforms)"
+      ],
+      "tidak dilaporkan": [
+        "nr",
+        "nr (cites third-party RETFound repo)",
+        "links to datasets / third-party code; own code nr",
+        "third-party FM repos listed; own repo nr in text read"
+      ],
+      "tidak jelas": [
+        "reproducibility materials",
+        "Zenodo record of patient ids",
+        "ultralytics"
+      ]
+    }
+  },
+  "auroc_referable": {
+    "rows": [
+      {
+        "study_id": "S014",
+        "study": "Schapotschnikow et al. (2026)",
+        "auroc": 0.97,
+        "quote": "AUROC 0.97 on BRSET and DeepDRiD",
+        "label_definition": "binary referable DR",
+        "cohort": "nr",
+        "split_group": "tidak berlaku",
+        "split_note": "Evaluasi eksternal alat komersial (tidak dilatih di BRSET), dinilai per gambar; kelompok pasien tidak dilaporkan"
+      },
+      {
+        "study_id": "S020",
+        "study": "Mwavu et al. (2026)",
+        "auroc": 0.9892,
+        "quote": "EfficientNetB3 AUROC 0.9892 (0.9841-0.9934)",
+        "label_definition": "rDR",
+        "cohort": "nr",
+        "split_group": "tidak dilaporkan",
+        "split_note": "Split tidak dilaporkan; kelompok pasien tidak dilaporkan; angka internal (validasi eksternal di MoDRIA terpisah)"
+      },
+      {
+        "study_id": "S043",
+        "study": "Araújo & Navaux (2026)",
+        "auroc": 0.93,
+        "quote": "MobileNet AUC 0.93",
+        "label_definition": "referable DR",
+        "cohort": "\"UNIFESP dataset\" = BRSET diabetic patients: 2,579 images / 1,252 patients, 550 referable (21.3%)",
+        "split_group": "per pasien",
+        "split_note": "Split per pasien 70/30, terstratifikasi; hanya pasien diabetes (2.579 gambar, 1.252 pasien)"
+      },
+      {
+        "study_id": "S072",
+        "study": "Ribeiro et al. (2024)",
+        "auroc": 0.994,
+        "quote": "RDR: Google F1 0.963, AUC 0.994",
+        "label_definition": "NRDR vs RDR (referable) [label column not stated in excerpt]",
+        "cohort": "BRSET images of diabetic patients only (\"Only images from diabetic patients were included from BRSET\"): 2,693 images (1,883 NRDR / 810 RDR)",
+        "split_group": "tidak jelas",
+        "split_note": "Gambar diacak 80/10/10; pernyataan penulis tentang mata dari pasien yang sama ambigu, jadi pengelompokan per pasien tidak jelas; hanya pasien diabetes (2.693 gambar)"
+      }
+    ],
+    "excluded": {
+      "S015": "metrics_exact hanya memuat AUROC pada mBRSET (zero-shot), bukan pada BRSET",
+      "S019": "AUROC adalah median gabungan 3 model x 4 dataset, bukan angka khusus BRSET",
+      "S040": "metrics_exact tidak memuat AUROC",
+      "S070": "label dari keputusan tiga dokter mata pada gabungan 4 basis data, bukan DR_ICDR BRSET saja"
+    },
+    "notes": [
+      "Angka paper lain memakai split dan kelompok pasien yang berbeda dari penelitian ini, sehingga tidak bisa dibandingkan langsung.",
+      "Hanya studi yang label_definition-nya menyebut target referable DR (ICDR >= 2 atau istilah referable DR) dan yang metrics_exact-nya memuat AUROC pada BRSET. Paper menulis \"AUC\" atau \"AUROC\"; keduanya dibaca sebagai luas di bawah kurva ROC.",
+      "Angka disalin dari kolom metrics_exact CSV literatur, tidak dibaca ulang dari PDF."
+    ]
+  }
+}

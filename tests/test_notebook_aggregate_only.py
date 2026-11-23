@@ -3,9 +3,10 @@
 Two guards. The source of every notebook is checked for forbidden names (cheap, catches the obvious). And every
 notebook is executed on a synthetic root with an audit hook in the kernel that records each file the cells open, each
 folder they list and each file they delete, move, link or create, with what the target was at that moment; the
-resolved paths must be aggregate JSON reports under reports/ or PNGs of figures/samples and figures/diagrams, read
-only. The second guard does not depend on how a path is spelled (absolute, `..`, built at run time) or on what is
-left on disk after the run."""
+resolved paths must be aggregate JSON reports under reports/, the literature summary
+docs/literature/eda_literature.json (made from the public CSV of studies) or PNGs of figures/samples and
+figures/diagrams, read only. The second guard does not depend on how a path is spelled (absolute, `..`, built at run
+time) or on what is left on disk after the run."""
 import json
 import os
 import re
@@ -20,6 +21,7 @@ from nbformat.v4 import new_code_cell
 from PIL import Image
 
 from brset_fusion import diagrams, preproc_ablation
+from test_eda import write_synthetic_eda
 
 ROOT = Path(__file__).parents[1]
 NOTEBOOKS = sorted((ROOT / "notebooks").glob("*.ipynb"))
@@ -36,8 +38,14 @@ CHANGING_SOURCE = re.compile(r"unlink|rmtree|rmdir|os\.remove|os\.rename|os\.rep
                              r"|truncate|write_text|write_bytes|to_csv|to_json|to_pickle|savefig|\.save\(|\.dump\(")
 PER_IMAGE_ID = re.compile(r"\bimg\d{4,}\b")
 # The aggregate reports of reports/<run>/ a notebook may read (JSON only), and the one each notebook must read.
-AGGREGATE = {"fm_cv.json", "stage4_cv.json", "preproc_cv.json", "preproc_ablation.json"}
-MUST_READ = {"fm_results.ipynb": "fm_cv.json", "preprocessing.ipynb": "preproc_cv.json"}
+AGGREGATE = {"fm_cv.json", "stage4_cv.json", "preproc_cv.json", "preproc_ablation.json", "eda.json", "final_holdout.json"}
+MUST_READ = {"fm_results.ipynb": "fm_cv.json", "preprocessing.ipynb": "preproc_cv.json", "eda.ipynb": "eda.json"}
+# One more JSON, at this exact path only: counts over the public literature CSV (python -m brset_fusion.eda_literature).
+LITERATURE = "docs/literature/eda_literature.json"
+# What each notebook opens when it runs on the synthetic root: its reports, and its images.
+READS = {"fm_results.ipynb": ({"fm_cv.json", "stage4_cv.json"}, {f"figures/samples/icdr{g}_1.png" for g in range(5)}),
+         "preprocessing.ipynb": ({"preproc_cv.json", "preproc_ablation.json"}, {"figures/diagrams/preproc_examples.png"}),
+         "eda.ipynb": ({"eda.json", "final_holdout.json"}, set())}
 # The exceptions (README, "Data rules"), each by one exact form only: the owner-checked samples in figures/samples/,
 # and the drawn figure (no patient photo) in figures/diagrams/.
 SAMPLE_READ = 'plt.imread(SAMPLES / f"icdr{g}_1.png")'
@@ -45,7 +53,8 @@ SAMPLES_DIR = 'SAMPLES = ROOT / "figures" / "samples"'
 DIAGRAM_READ = 'plt.imread(DIAGRAMS / "preproc_examples.png")'
 DIAGRAMS_DIR = 'DIAGRAMS = ROOT / "figures" / "diagrams"'
 # What the cells may open below the root, as resolved paths relative to it.
-ALLOWED = re.compile(r"reports/[^/]+/(?:%s)|figures/(?:samples|diagrams)/[^/]+\.png" % "|".join(map(re.escape, sorted(AGGREGATE))))
+ALLOWED = re.compile(r"reports/[^/]+/(?:%s)|%s|figures/(?:samples|diagrams)/[^/]+\.png"
+                     % ("|".join(map(re.escape, sorted(AGGREGATE))), re.escape(LITERATURE)))
 # First and last cell of a recorded run. The hook sees every open() of the kernel from then on (pathlib, json, pandas,
 # PIL, matplotlib and numpy all end there) and every folder listing.
 # What is recorded is the state AT THE TIME OF THE ACCESS: the resolved path and whether it was a file, a folder or
@@ -89,8 +98,10 @@ def check_source(code, name):
     assert not FORBIDDEN_SOURCE.search(code), FORBIDDEN_SOURCE.search(code).group(0)
     assert not EVASIVE_SOURCE.search(code), EVASIVE_SOURCE.search(code).group(0)
     assert not CHANGING_SOURCE.search(code), CHANGING_SOURCE.search(code).group(0)
-    files = set(re.findall(r"[\w.-]+\.json", code))
+    files = set(re.findall(r"[\w.-]+\.json", code)) - {Path(LITERATURE).name}
     assert files <= AGGREGATE, f"aggregate JSON reports only, not {files - AGGREGATE}"
+    if Path(LITERATURE).name in code:  # by its own path only: the folder holds the CSV of studies too
+        assert 'ROOT / "docs" / "literature" / "eda_literature.json"' in code and code.count('"literature"') == 1
     assert MUST_READ[name] in code and 'ROOT / "reports"' in code
 
 
@@ -117,6 +128,8 @@ def synthetic_root(tmp_path) -> Path:
         if f.name in AGGREGATE:
             (root / "reports" / f.parent.name).mkdir(parents=True, exist_ok=True)
             shutil.copy(f, root / "reports" / f.parent.name)
+    (root / LITERATURE).parent.mkdir(parents=True)
+    shutil.copy(ROOT / LITERATURE, root / LITERATURE)
     (root / "figures" / "diagrams").mkdir(parents=True)
     shutil.copy(ROOT / "figures" / "diagrams" / "preproc_examples.png", root / "figures" / "diagrams")
     (root / "figures" / "samples").mkdir()
@@ -200,7 +213,7 @@ def test_notebook_source_names_aggregate_reports_only(path):
     text = "\n".join(c.source + "".join(str(o.get("text", "")) + str(o.get("data", {}).get("text/html", ""))
                                         for o in c.get("outputs", [])) for c in nb.cells)
     assert not WORDING.search(text), WORDING.search(text).group(0)
-    assert "belum ada bukti beda (CI mencakup 0)" in text
+    assert path.name == "eda.ipynb" or "belum ada bukti beda (CI mencakup 0)" in text  # eda.ipynb compares no models
 
 
 @pytest.mark.parametrize("bad,caught", [
@@ -235,12 +248,11 @@ def test_notebook_executes_and_opens_only_aggregate_reports_and_the_two_figure_f
     assert any(c.get("outputs") for c in nb.cells)
     assert refused == set()
     # the recorder saw the reads: the notebook's reports, and its images
-    mine = {"fm_cv.json", "stage4_cv.json"} if name == "fm_results.ipynb" else {"preproc_cv.json", "preproc_ablation.json"}
-    assert {f for f in allowed if f.endswith(".json")} == {f.relative_to(root).as_posix()
-                                                          for f in (root / "reports").glob("*/*.json") if f.name in mine}
-    assert {f for f in allowed if f.endswith(".png")} == (
-        {f"figures/samples/icdr{g}_1.png" for g in range(5)} if name == "fm_results.ipynb"
-        else {"figures/diagrams/preproc_examples.png"})
+    mine, images = READS[name]
+    assert {f for f in allowed if f.endswith(".json")} == {
+        f.relative_to(root).as_posix() for f in (root / "reports").glob("*/*.json") if f.name in mine
+    } | ({LITERATURE} if name == "eda.ipynb" else set())
+    assert {f for f in allowed if f.endswith(".png")} == images
 
 
 def test_execution_guard_catches_reads_outside_the_allowlist(tmp_path):
@@ -390,3 +402,35 @@ def test_preprocessing_notebook_shows_the_ablation_once_its_report_exists(tmp_pa
     assert text.count(", belum ada bukti beda dari crop392 (CI mencakup 0)") == 4 and not WORDING.search(text)
     assert text.count("(sama dengan tahap 3)") == 2
     assert "tidak dinilai (hanya pasien diabetes)" in text  # the all-patients rows
+
+
+def test_eda_notebook_runs_without_its_report_and_shows_it_once_it_exists(tmp_path):
+    """Until the owner's run there is no eda.json: the notebook says which command to run, and still shows the
+    literature part. With an eda.json of each patient group (made here from synthetic labels) it shows the data
+    part. Both runs open aggregate files only."""
+    path = ROOT / "notebooks" / "eda.ipynb"
+    said = "".join(str(o.get("text", "")) for c in nbformat.read(path, as_version=4).cells for o in c.get("outputs", []))
+    assert ("belum ada eda.json" in said) == (not list((ROOT / "reports").glob("*/eda.json")))  # the committed outputs
+
+    def run(root):
+        nb, allowed, refused = run_recorded(root / "notebooks" / "eda.ipynb", root)
+        check_outputs(nb, path.name, str(tmp_path), tmp_path.as_posix(), str(ROOT), ROOT.as_posix())
+        assert refused == set()
+        return allowed, "".join(str(o.get("text", "")) + str(o.get("data", {}).get("text/html", ""))
+                                for c in nb.cells for o in c.get("outputs", []))
+
+    root = synthetic_root(tmp_path)
+    for f in (root / "reports").glob("*/eda.json"):  # as before the owner's run
+        f.unlink()
+    holdout = {f.relative_to(root).as_posix() for f in (root / "reports").glob("*/final_holdout.json")}
+    allowed, text = run(root)
+    assert allowed == {LITERATURE} | holdout and len(holdout) == 2
+    assert text.count("belum ada eda.json: jalankan dulu `python -m brset_fusion.eda`") == 7  # every cell of part A
+    assert "tidak dilaporkan: 45 studi (50%)" in text and "Araújo &amp; Navaux (2026) [S043]" in text
+    assert "tidak bisa dibandingkan langsung" in text and "Penelitian ini: pasien diabetes, per pasien (F1)" in text
+
+    write_synthetic_eda(root, tmp_path / "gen")
+    allowed, text = run(root)
+    assert allowed == {LITERATURE} | holdout | {f"reports/{r}/eda.json" for r in ("diabetes_icdr2_fm_full", "all_icdr2_fm_full")}
+    assert "belum ada eda.json" not in text and "eda.json ditemukan untuk: Pasien diabetes, Semua pasien" in text
+    assert "dibaca setelah holdout selesai" in text and "tersembunyi" in text and "persen pasien referable antar-split" in text

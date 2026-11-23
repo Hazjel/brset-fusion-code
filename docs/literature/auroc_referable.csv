@@ -1,0 +1,5 @@
+study_id,auroc,quote,split_note
+S014,0.97,AUROC 0.97 on BRSET and DeepDRiD,"Evaluasi eksternal alat komersial (tidak dilatih di BRSET), dinilai per gambar; kelompok pasien tidak dilaporkan"
+S020,0.9892,EfficientNetB3 AUROC 0.9892 (0.9841-0.9934),"Split tidak dilaporkan; kelompok pasien tidak dilaporkan; angka internal (validasi eksternal di MoDRIA terpisah)"
+S043,0.93,MobileNet AUC 0.93,"Split per pasien 70/30, terstratifikasi; hanya pasien diabetes (2.579 gambar, 1.252 pasien)"
+S072,0.994,"RDR: Google F1 0.963, AUC 0.994","Gambar diacak 80/10/10; pernyataan penulis tentang mata dari pasien yang sama ambigu, jadi pengelompokan per pasien tidak jelas; hanya pasien diabetes (2.693 gambar)"

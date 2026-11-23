@@ -11,6 +11,10 @@ data/
 # De-identified example photos, exported and checked by the owner (README, Data rules)
 !figures/samples/*.png
 !figures/diagrams/*.png
+# EDA figures drawn from aggregate JSON only (python -m brset_fusion.eda_figures), and the AUROC table of the
+# public literature CSV
+!figures/eda/*.png
+!docs/literature/auroc_referable.csv
 reports/*_smoke/
 config.local.yaml
 checkpoints/
