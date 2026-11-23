@@ -43,7 +43,7 @@ Steps 5 and 6 (shaded) use the development data only.
 - crop392: short side to 392 px, centre crop. This is the input of the pipeline and of the holdout; the left and right parts of the retina are cut.
 - retina392: crop to the bounding box of the retina field (pixels above 10/255 in the red channel or in the channel mean), pad to a square, resize to 392 px. The black margins are removed and the whole retina is kept.
 - clahe392: retina392, then CLAHE on the L channel of LAB (clip limit 2.0, 8 × 8 tiles).
-- graham392: retina392, then Ben Graham's local-average subtraction, 4·img − 4·GaussianBlur(img, σ = 392/30) + 128, cut to 0–255, grey outside a circle of 90% of the radius. Where the photograph cuts the retina (top and bottom here), the subtraction leaves a bright band that the circular mask does not remove.
+- graham392: retina392, then Ben Graham's local-average subtraction, 4·img − 4·GaussianBlur(img, σ = 392/30) + 128, cut to 0–255. The input is grey outside a circle of 90% of the radius and wherever the black background (the corners, and the padding where the photograph cuts the retina) is nearer than 3σ = 39 px: there the blur would mix retina with black and leave a bright band. A band of that width along the edge of the retina field is therefore not shown to the model; in this example 42% of the input is left.
 - crop518: as crop392 at 518 px, the native resolution of DINOv2 (37 × 37 patches).
 
 The photograph is a drawn schematic, so the colours after CLAHE and Ben Graham only illustrate the operations; they do not show how a patient photograph looks.

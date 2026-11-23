@@ -104,6 +104,7 @@ preproc_ablation:
   clahe_tile: 8             # CLAHE tile grid, 8 x 8
   graham_sigma_div: 30      # Ben Graham: Gaussian sigma = input size / 30
   graham_mask_radius: 0.9   # Ben Graham: outside a circle of 0.9 x the half side the input is grey (128)
+  graham_field_inset_sigmas: 3   # also grey within 3 sigma of the black background (the reach of the blur): no edge bands
 
 # Merged over everything above when --smoke is passed.
 smoke:

@@ -48,13 +48,16 @@ for _how in ("squash", "pad"):  # same weights and pooling as dinov2_b; own cach
     BACKBONES[f"dinov2_b_{_how}"] = {**BACKBONES["dinov2_b"], "resize": _how}
 
 
+def _field(a, t):
+    """Retina field of an RGB array: pixels above t (0..255) in the red channel or in the mean of the three channels."""
+    return (a[..., 0] > t) | (a[..., 0].astype(np.uint16) + a[..., 1] + a[..., 2] > 3 * t)  # mean > t, in integers
+
+
 def retina(img, s, p):
     """Crop to the bounding box of the retina field, then pad to a square and resize: the black margins go, the
-    retina fills the input and none of it is cut. Retina field: pixels above p["retina_threshold"] (0..255) in the
-    red channel or in the mean of the three channels. A photo with no such pixel is left whole."""
-    a = np.asarray(img)
-    t = p["retina_threshold"]
-    lit = (a[..., 0] > t) | (a[..., 0].astype(np.uint16) + a[..., 1] + a[..., 2] > 3 * t)  # mean > t, in integers
+    retina fills the input and none of it is cut. Retina field: _field with p["retina_threshold"]. A photo with no
+    such pixel is left whole."""
+    lit = _field(np.asarray(img), p["retina_threshold"])
     ys, xs = np.flatnonzero(lit.any(1)), np.flatnonzero(lit.any(0))
     if len(ys):
         img = img.crop((int(xs[0]), int(ys[0]), int(xs[-1]) + 1, int(ys[-1]) + 1))
@@ -74,14 +77,26 @@ def clahe(img, s, p):
 def graham(img, s, p):
     """retina, then Ben Graham's local-average subtraction (Kaggle Diabetic Retinopathy Detection 2015 report):
     4 * img - 4 * GaussianBlur(img, sigma = s / p["graham_sigma_div"]) + 128, rounded and cut to 0..255. As in his
-    code, everything outside a centred circle of p["graham_mask_radius"] times the half side is set to grey (128),
-    which removes the bright ring the subtraction leaves at the rim of the retina."""
+    code, everything outside a centred circle of p["graham_mask_radius"] times the half side is set to grey (128).
+
+    Next to the black background (the corners, and the padding where the photo cuts the retina) the blur averages
+    retina with black, which leaves a bright band inside the retina that the circle does not cover. So the input is
+    also grey wherever the background is nearer than p["graham_field_inset_sigmas"] sigma, the reach of the blur.
+    Background: the pixels outside the retina field (_field, the threshold of the retina crop) that are connected
+    to the border of the input; a dark spot inside the retina is not background. What is lost: a band of that width
+    (3 sigma = 10% of the side) along the edge of the retina field is not seen by the model."""
     import cv2
 
     a = np.asarray(retina(img, s, p))
-    a = cv2.addWeighted(a, 4, cv2.GaussianBlur(a, (0, 0), s / p["graham_sigma_div"]), -4, 128)
-    inside = np.hypot(*(np.mgrid[:s, :s] - (s - 1) / 2)) <= p["graham_mask_radius"] * s / 2
-    return Image.fromarray(np.where(inside[..., None], a, 128).astype(np.uint8))
+    sigma = s / p["graham_sigma_div"]
+    out = cv2.addWeighted(a, 4, cv2.GaussianBlur(a, (0, 0), sigma), -4, 128)
+    dark = cv2.connectedComponents((~_field(a, p["retina_threshold"])).astype(np.uint8))[1]  # 0: the retina field
+    rim = np.unique(np.concatenate([dark[0], dark[-1], dark[:, 0], dark[:, -1]]))
+    background = np.isin(dark, rim[rim > 0])
+    depth = cv2.distanceTransform((~background).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+    keep = ((np.hypot(*(np.mgrid[:s, :s] - (s - 1) / 2)) <= p["graham_mask_radius"] * s / 2)
+            & (depth > p["graham_field_inset_sigmas"] * sigma))
+    return Image.fromarray(np.where(keep[..., None], out, 128).astype(np.uint8))
 
 
 # Fundus-specific inputs of the preprocessing ablation. Unlike RESIZE they take parameters: p is the
