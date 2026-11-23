@@ -3,7 +3,8 @@
 The EDA figures for the paper, as PNG (300 dpi) and PDF, drawn from aggregate files only: reports/*/eda.json
 (python -m brset_fusion.eda), docs/literature/eda_literature.json (python -m brset_fusion.eda_literature) and, for
 our own AUROC, reports/*/final_holdout.json (read, never recomputed). No label file, image or run folder is opened.
-The report has no hidden cell: small categories are merged there, and the figures draw the merged categories."""
+The report has no hidden cell: small categories are merged there and every count is rounded to a multiple of 5;
+the figures draw its rows and percentages as they are."""
 import argparse
 import json
 from pathlib import Path
@@ -24,7 +25,7 @@ COHORT = {"diabetes": "Pasien diabetes", "all": "Semua pasien"}
 REPORTED = {"ci_reported": "Interval kepercayaan (CI)", "calibration": "Kalibrasi", "subgroup_fairness": "Analisis subgrup",
             "explainability": "Explainability", "external_validation": "Validasi eksternal", "code_weights": "Kode atau bobot model"}
 COUNTED = {"year": "Tahun", "venue_type": "Jenis publikasi", "brset_version": "Versi BRSET yang disebut", "topic_group": "Topik"}
-NOTE = "Kategori kecil digabung sampai tiap sel mewakili minimal {n} pasien; – = tidak dirinci"
+NOTE = "Kategori kecil digabung; hitungan dibulatkan ke kelipatan 5; – = tidak dirinci"
 CAVEAT = ("Angka paper lain memakai split dan kelompok pasien yang berbeda,\nsehingga tidak bisa dibandingkan langsung "
           "dengan penelitian ini.")
 
@@ -62,8 +63,7 @@ def _panels(eda: dict, width=3.6):
 def _finish(fig, eda, legend=None):
     if legend:
         fig.legend(handles=legend, loc="lower center", bbox_to_anchor=(0.5, 0.05), ncol=len(legend), fontsize=7, frameon=False)
-    mc = next(iter(eda.values()))["header"]["min_cell"]
-    fig.text(0.01, 0.005, NOTE.format(n=mc), ha="left", va="bottom", fontsize=6, color=MUTED)
+    fig.text(0.01, 0.005, NOTE, ha="left", va="bottom", fontsize=6, color=MUTED)
     fig.tight_layout(rect=(0, 0.13, 1, 1))
     return fig
 
