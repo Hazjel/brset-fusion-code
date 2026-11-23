@@ -8,7 +8,7 @@ result. Cross-validation on the development data only; the test split is not rea
 
 crop392 (reference): the pipeline so far, read from the stage-3 cache. retina392: crop to the retina field, pad to a
 square, resize. clahe392: retina392, then CLAHE on the L channel. graham392: retina392, then Ben Graham's local-average
-subtraction, grey near the black background. crop518: as crop392 at DINOv2's native 518 px. Same weights, CLS token, ImageNet normalisation and
+subtraction with the local average taken inside the retina field. crop518: as crop392 at DINOv2's native 518 px. Same weights, CLS token, ImageNet normalisation and
 precision; each variant is a backbone entry of embed.BACKBONES with its own cache folder, the parameters are the
 `preproc_ablation` block of the config, and only missing embeddings are extracted.
 
@@ -36,9 +36,9 @@ WHAT = {REF: "short side to the input size, then centre square crop (the pipelin
         "retina392": "crop to the bounding box of the retina field (red channel or channel mean above the threshold), "
                      "pad to a square, resize: the black margins are removed and none of the retina is cut",
         "clahe392": "retina392, then CLAHE on the L channel of LAB",
-        "graham392": "retina392, then Ben Graham: 4·img − 4·GaussianBlur(img, σ = size / sigma_div) + 128, cut to "
-                     "0–255; grey (128) outside the circular mask and within field_inset_sigmas σ of the black "
-                     "background, so a band along the edge of the retina field is not seen by the model",
+        "graham392": "retina392, then Ben Graham: 4·img − 4·blur + 128, cut to 0–255, where blur is the Gaussian "
+                     "average (σ = size / sigma_div) of the retina pixels only; grey (128) outside the circular mask "
+                     "and outside the retina field",
         "crop518": "as crop392 at 518 px, DINOv2's native resolution (37 × 37 patches)"}
 RULE = ("Fixed before any result: this report is descriptive. A variant is called \"better\" only if the 95% CI of its "
         f"ΔAUROC against {REF} (paired patient bootstrap) in the whole diabetes cohort lies entirely above 0. The "

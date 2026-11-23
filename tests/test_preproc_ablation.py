@@ -10,7 +10,7 @@ import torch
 import torchvision.transforms.functional as TF
 import yaml
 from PIL import Image, ImageDraw
-from scipy.ndimage import binary_fill_holes, distance_transform_edt, gaussian_filter
+from scipy.ndimage import binary_erosion, binary_fill_holes, distance_transform_edt, gaussian_filter
 
 from brset_fusion import diagrams, embed, holdout, preproc, preproc_ablation, probe
 from brset_fusion.config import load_config
@@ -70,7 +70,7 @@ def fundus_like(s=392) -> Image.Image:
 
 def test_parameters_are_fixed_in_the_config():
     assert P == {"retina_threshold": 10, "clahe_clip_limit": 2.0, "clahe_tile": 8, "graham_sigma_div": 30,
-                 "graham_mask_radius": 0.9, "graham_field_inset_sigmas": 3}
+                 "graham_mask_radius": 0.9}
     assert preproc_ablation.VARIANTS == VARIANTS and list(preproc_ablation.VARIANTS)[0] == preproc_ablation.REF
     assert list(embed.BACKBONES) == [*MAIN, *NEW] and list(embed.FUNDUS) == ["retina", "clahe", "graham"]
     same = ("timm", "dim", "params_m", "mean", "std")  # same weights, pooling and normalisation as dinov2_b
@@ -133,58 +133,86 @@ def test_clahe_works_on_the_l_channel_of_the_retina_crop_with_the_fixed_paramete
     assert x.params == P
 
 
-def graham_parts(img, s, p=P):
+def graham_parts(img, s):
     """The retina crop as floats, the Graham input, and every pixel's distance to the centre of the input."""
     yy, xx = np.mgrid[:s, :s]
-    return (np.asarray(embed.retina(img, s, p)).astype(float), np.asarray(embed.graham(img, s, p)).astype(int),
+    return (np.asarray(embed.retina(img, s, P)).astype(float), np.asarray(embed.graham(img, s, P)).astype(int),
             np.hypot(yy - (s - 1) / 2, xx - (s - 1) / 2))
 
 
-def graham_formula(a, sigma):
-    """4 * img - 4 * blur + 128, cut to 0..255, with a blur that is not OpenCV's."""
-    return np.clip(4 * a - 4 * gaussian_filter(a, (sigma, sigma, 0), mode="mirror") + 128, 0, 255)
+def retina_mask(a, s):
+    """The m of embed.graham, made with scipy: the retina field with the dark spots inside it filled in, shrunk by
+    s / 128 px (not at the border of the input: a retina that fills the frame is not shrunk)."""
+    field = binary_fill_holes((a[..., 0] > P["retina_threshold"]) | (a.mean(2) > P["retina_threshold"]))
+    k = round(s * embed.GRAHAM_RIM)
+    return binary_erosion(field, np.ones((2 * k + 1, 2 * k + 1), bool), border_value=1)
+
+
+def graham_formula(a, m, sigma):
+    """4 * img - 4 * (Gaussian local average of the pixels in m) + 128, cut to 0..255; a blur that is not OpenCV's."""
+    m = m.astype(float)
+    blur = (gaussian_filter(a * m[..., None], (sigma, sigma, 0), mode="mirror")
+            / np.maximum(gaussian_filter(m, sigma, mode="mirror"), 1e-6)[..., None])
+    return np.clip(4 * a - 4 * blur + 128, 0, 255)
+
+
+def texture(h, w) -> np.ndarray:
+    """A bright photo with detail at the scale of the blur, values 30..150."""
+    tex = gaussian_filter(np.random.default_rng(0).normal(size=(h, w, 3)), (6, 6, 0))
+    return (90 + 60 * tex / np.abs(tex).max()).astype(np.uint8)
 
 
 def test_ben_graham_is_the_local_average_subtraction_with_a_grey_circular_mask():
     s = 392
-    rng = np.random.default_rng(0)  # a photo that fills the frame (no black background): only the circle masks
-    tex = gaussian_filter(rng.normal(size=(400, 400, 3)), (6, 6, 0))  # square: the retina crop adds no padding
-    img = Image.fromarray((90 + 60 * tex / np.abs(tex).max()).astype(np.uint8))
+    img = Image.fromarray(texture(400, 400))  # fills the frame, square: no black background, only the circle masks
     a, out, r = graham_parts(img, s)
-    assert a.min() > P["retina_threshold"]
+    m = retina_mask(a, s)
+    assert a.min() > P["retina_threshold"] and m.all() and embed.GRAHAM_RIM == 1 / 128
     assert out.shape == (s, s, 3) and out.min() >= 0 and out.max() <= 255
     assert np.asarray(embed.graham(img, s, P)).dtype == np.uint8
     assert (out[r > 0.9 * s / 2 + 0.01] == 128).all()  # grey outside 90% of the radius
     inside = r <= 0.9 * s / 2 - 1
     assert (out[inside] != 128).mean() > 0.5
-    diff = np.abs(out - graham_formula(a, s / 30))[inside]
-    assert np.percentile(diff, 99) <= 4 and diff.max() <= 10  # rounding of the uint8 blur, kernel cut at 3 sigma
-    assert np.percentile(np.abs(out - graham_formula(a, s / 10))[inside], 99) > 12  # another sigma is another image
+    diff = np.abs(out - graham_formula(a, m, s / 30))[inside]
+    assert np.percentile(diff, 99) <= 1.5 and diff.max() <= 3  # rounding, kernel cut at 4 sigma
+    assert np.percentile(np.abs(out - graham_formula(a, m, s / 10))[inside], 99) > 12  # another sigma is another image
     flat = np.asarray(embed.graham(Image.new("RGB", (80, 80), (180, 90, 60)), 60, P))
     assert (flat == 128).all()  # a flat photo has no local detail: everything is the offset
 
 
-def test_ben_graham_is_grey_within_three_sigma_of_the_black_background():
+def test_ben_graham_averages_inside_the_retina_field_and_keeps_its_edge():
     s = 392
-    a, out, r = graham_parts(fundus_like(s), s)  # a retina disc with black corners
-    field = (a[..., 0] > P["retina_threshold"]) | (a.mean(2) > P["retina_threshold"])
-    depth = distance_transform_edt(binary_fill_holes(field))  # distance to the background, not OpenCV's
-    reach = P["graham_field_inset_sigmas"] * s / P["graham_sigma_div"]
-    assert P["graham_field_inset_sigmas"] == 3 and 39 < reach < 40
-    assert (out[depth < reach - 1.5] == 128).all() and (out[~field] == 128).all()
-    kept = (depth > reach + 1.5) & (r <= 0.9 * s / 2 - 1)
-    assert kept.mean() > 0.4 and (out[kept] != 128).mean() > 0.5  # most of the retina is still there, with its detail
-    diff = np.abs(out - graham_formula(a, s / 30))[kept]
-    assert np.percentile(diff, 99) <= 4 and diff.max() <= 10  # the formula is unchanged where the input is kept
+    photo = texture(240, 400)  # a textured retina on black that the photo cuts at the top and bottom
+    yy, xx = np.mgrid[:240, :400]
+    photo[np.hypot(yy - 119.5, xx - 199.5) > 170] = 0
+    a, out, r = graham_parts(Image.fromarray(photo), s)
+    m, circle = retina_mask(a, s), r <= 0.9 * s / 2
+    rows = np.flatnonzero(m.any(1))
+    assert rows[0] > 40 and rows[-1] < s - 41 and not m.all()  # black padding above and below, black corners
+    kept = m & circle
+    assert (out[~kept] == 128).all()  # grey outside the retina field and outside the circle, and nowhere else:
+    assert (out[kept] != 128).mean() > 0.9 and 0.55 < kept.mean() < 0.7
+    # the retina is shown right up to its edge: nothing inside the circle is masked to hide a band
+    depth = distance_transform_edt(m)
+    edge, core = kept & (depth <= 3 * s / 30), kept & (depth > 4 * s / 30)
+    assert edge.sum() > 0.3 * kept.sum() and (out[edge] != 128).mean() > 0.9  # the band within 3 sigma of the edge: 35%
+    # where it is kept, it is the formula with the local average of retina pixels
+    diff = np.abs(out - graham_formula(a, m, s / 30))[kept]
+    assert np.percentile(diff, 99) <= 1.5 and diff.max() <= 3
+    # and it has no band: the edge looks like the core, while a plain blur (retina averaged with black) is far off there
+    plain = np.clip(4 * a - 4 * gaussian_filter(a, (s / 30, s / 30, 0), mode="mirror") + 128, 0, 255)
+    dev = lambda x, where: float(np.abs(x - 128)[where].mean())  # noqa: E731
+    assert dev(out, edge) < 1.15 * dev(out, core) and dev(plain, edge) > 1.25 * dev(out, edge)  # measured: 1.04 and 1.39
 
 
-def clipped_disc(spot=False) -> Image.Image:
-    """A flat retina (no local detail) that the photo cuts at the top and bottom, on a dark noisy background."""
+def clipped_disc(*spots) -> Image.Image:
+    """A flat retina (no local detail) that the photo cuts at the top and bottom, on a dark noisy background, with
+    black spots of radius 3 at the given (x, y)."""
     img = Image.fromarray(np.random.default_rng(0).integers(0, 9, (120, 200, 3)).astype(np.uint8))
     d = ImageDraw.Draw(img)
     d.ellipse([30, -10, 170, 130], fill=(180, 90, 60))
-    if spot:
-        d.ellipse([97, 57, 103, 63], fill=(0, 0, 0))
+    for x, y in spots:
+        d.ellipse([x - 3, y - 3, x + 3, y + 3], fill=(0, 0, 0))
     return img
 
 
@@ -195,17 +223,22 @@ def test_ben_graham_leaves_no_band_where_the_photo_cuts_the_retina():
     rows = np.flatnonzero(field.any(1))
     assert rows[0] > 20 and rows[-1] < s - 21  # black padding above and below: the retina is cut there
     assert np.abs(out - 128).max() <= 1  # a flat retina has no detail: no band, the whole input is the offset
-    # without the inset the bands are there, inside the retina and inside the circle: the inset is what removes them
-    _, bands, _ = graham_parts(clipped_disc(), s, {**P, "graham_field_inset_sigmas": 0})
-    assert (np.abs(bands - 128).max(2) > 40)[field & circle].mean() > 0.05
+    # the plain formula (blur over retina and black together) has the bands, inside the retina and inside the circle
+    a8 = a.astype(np.uint8)
+    plain = cv2.addWeighted(a8, 4, cv2.GaussianBlur(a8, (0, 0), s / 30), -4, 128).astype(int)
+    assert (np.abs(plain - 128).max(2) > 40)[field & circle].mean() > 0.05
 
-    # a dark spot inside the retina is detail, not background: it stays, and no grey hole is cut around it
-    _, spot, _ = graham_parts(clipped_disc(spot=True), s)
-    near = r <= 6
-    ring = (r > 14) & (r <= 30)
-    assert spot[near].max() < 60 and (spot[ring] > 128).mean() > 0.9  # the spot is dark, its surround brighter than grey
-    far = r > 14 + 3 * s / 30 + 2
-    assert np.abs(spot[far] - 128).max() <= 1  # and still no band anywhere else
+    # dark spots inside the retina are detail, not background: they stay, and no grey hole is cut around them.
+    # One in the centre, one 17 px inside the cut edge (inside the circle): the retina is shown right up to its edge.
+    _, spot, _ = graham_parts(clipped_disc((100, 60), (100, 6)), s)
+    yy, xx = np.mgrid[:s, :s]
+    centre, near_edge, m = (s - 1) / 2, rows[0] + 17, retina_mask(a, s)
+    for cy in (centre, near_edge):
+        d = np.hypot(yy - cy, xx - centre)
+        assert r[int(cy), int(centre)] < 0.9 * s / 2 - 20
+        assert spot[d <= 6].max() < 60 and (spot[(d > 14) & (d <= 24) & m] > 128).mean() > 0.9  # dark, brighter surround
+    far = np.minimum(np.hypot(yy - centre, xx - centre), np.hypot(yy - near_edge, xx - centre)) > 14 + 4 * s / 30
+    assert far.mean() > 0.3 and np.abs(spot[far] - 128).max() <= 1  # and still no band anywhere else
     dark = np.asarray(embed.graham(Image.new("RGB", (60, 40)), 40, P))
     assert (dark == 128).all()  # nothing above the threshold: all background
 
@@ -248,7 +281,7 @@ def test_crop518_is_the_crop_of_main_at_518_px_with_its_own_cache_folder(tmp_pat
     assert seen[2:] == [("dinov2_b", 392), (3, 392, 392)] and sorted(f.stem for f in d392.glob("*.npy")) == sorted(ids)
 
 
-def test_fundus_inputs_have_their_own_cache_folders_which_follow_the_parameters(tmp_path):
+def test_fundus_inputs_have_their_own_cache_folders_which_follow_the_parameters(tmp_path, monkeypatch):
     (tmp_path / "c.yaml").write_text(yaml.safe_dump({"paths": {"image_dir": str(tmp_path / "img"),
                                                                "embed_cache": str(tmp_path / "cache")},
                                                      "train": {"device": "cpu"}}))
@@ -262,6 +295,10 @@ def test_fundus_inputs_have_their_own_cache_folders_which_follow_the_parameters(
     other = {**cfg, "preproc_ablation": {**P, "retina_threshold": 20}}  # other parameters: never the same embeddings
     for b in embed.BACKBONES:
         assert (embed.embed_dir(other, b) != dirs[b]) == (embed.BACKBONES[b]["resize"] in embed.FUNDUS)
+    assert embed.FUNDUS_VERSION == 2  # 2: the blur of graham is normalised inside the retina field
+    monkeypatch.setattr(embed, "FUNDUS_VERSION", 3)  # a changed method: never the same embeddings either
+    for b in embed.BACKBONES:
+        assert (embed.embed_dir(cfg, b) != dirs[b]) == (embed.BACKBONES[b]["resize"] in embed.FUNDUS)
 
 
 @pytest.mark.parametrize("name", list(MAIN))
@@ -490,9 +527,9 @@ def test_example_figure_shows_the_five_inputs_of_one_drawn_photo_and_reads_no_fi
     assert lit["crop392"] > 0.95 and lit["retina392"] < 0.9  # the centre crop cuts the sides; the retina crop pads
     assert panels["retina392"][196, 2].sum() > 3 * 40 and panels["retina392"][196, -3].sum() > 3 * 40  # whole width kept
     assert (panels["graham392"][0, 0] == 128).all() and not np.array_equal(panels["clahe392"], panels["retina392"])
-    # graham392: no band where the photo cuts the retina (the first and last rows of the retina field are grey),
-    # and the middle of the retina is still there
+    # graham392: the retina is shown up to where the photo cuts it (not grey; 60% of the input is retina), and
+    # those first rows carry no bright band (with a plain blur their mean distance from grey is 92)
     rows = np.flatnonzero((panels["retina392"].sum(2) > 3 * 40).any(1))
-    g = panels["graham392"].astype(int)
-    assert rows[0] > 20 and (g[rows[0]:rows[0] + 30] == 128).all() and (g[rows[-1] - 29:rows[-1] + 1] == 128).all()
-    assert 0.3 < (np.abs(g - 128).max(2) > 0).mean() < 0.6
+    g = np.abs(panels["graham392"].astype(int) - 128).max(2)
+    assert rows[0] > 20 and (g[rows[0] + 4:rows[0] + 16] > 0).mean() > 0.5 and g[rows[0] + 4:rows[0] + 16].mean() < 25
+    assert 0.5 < (g > 0).mean() < 0.7

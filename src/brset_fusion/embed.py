@@ -76,29 +76,40 @@ def clahe(img, s, p):
 
 def graham(img, s, p):
     """retina, then Ben Graham's local-average subtraction (Kaggle Diabetic Retinopathy Detection 2015 report):
-    4 * img - 4 * GaussianBlur(img, sigma = s / p["graham_sigma_div"]) + 128, rounded and cut to 0..255. As in his
-    code, everything outside a centred circle of p["graham_mask_radius"] times the half side is set to grey (128).
+    4 * img - 4 * blur + 128, rounded and cut to 0..255, with a Gaussian blur of sigma = s / p["graham_sigma_div"].
+    As in his code, everything outside a centred circle of p["graham_mask_radius"] times the half side is set to
+    grey (128).
 
-    Next to the black background (the corners, and the padding where the photo cuts the retina) the blur averages
-    retina with black, which leaves a bright band inside the retina that the circle does not cover. So the input is
-    also grey wherever the background is nearer than p["graham_field_inset_sigmas"] sigma, the reach of the blur.
+    The blur is taken inside the retina field only: blur = GaussianBlur(img * m) / GaussianBlur(m), with m = 1 in
+    the field and 0 in the background. A plain blur averages retina with the black background (the corners, and
+    the padding where the photo cuts the retina) and leaves a bright band inside the retina that the circle does
+    not cover; the normalised blur is the local average of retina pixels, so no band appears and nothing of the
+    retina has to be masked for it. The background is grey as well.
     Background: the pixels outside the retina field (_field, the threshold of the retina crop) that are connected
-    to the border of the input; a dark spot inside the retina is not background. What is lost: a band of that width
-    (3 sigma = 10% of the side) along the edge of the retina field is not seen by the model."""
+    to the border of the input; a dark spot inside the retina is not background. m is shrunk by GRAHAM_RIM pixels:
+    the outermost pixels of the resized field are mixtures of retina and black, and they would pull the local
+    average down."""
     import cv2
 
     a = np.asarray(retina(img, s, p))
     sigma = s / p["graham_sigma_div"]
-    out = cv2.addWeighted(a, 4, cv2.GaussianBlur(a, (0, 0), sigma), -4, 128)
     dark = cv2.connectedComponents((~_field(a, p["retina_threshold"])).astype(np.uint8))[1]  # 0: the retina field
     rim = np.unique(np.concatenate([dark[0], dark[-1], dark[:, 0], dark[:, -1]]))
-    background = np.isin(dark, rim[rim > 0])
-    depth = cv2.distanceTransform((~background).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
-    keep = ((np.hypot(*(np.mgrid[:s, :s] - (s - 1) / 2)) <= p["graham_mask_radius"] * s / 2)
-            & (depth > p["graham_field_inset_sigmas"] * sigma))
+    m = (~np.isin(dark, rim[rim > 0])).astype(np.float32)
+    k = round(s * GRAHAM_RIM)
+    if k:
+        m = cv2.erode(m, np.ones((2 * k + 1, 2 * k + 1), np.uint8))
+    a = a.astype(np.float32)
+    blur = cv2.GaussianBlur(a * m[..., None], (0, 0), sigma) / np.maximum(cv2.GaussianBlur(m, (0, 0), sigma), 1e-6)[..., None]
+    out = np.clip(np.rint(4 * a - 4 * blur + 128), 0, 255)
+    keep = (np.hypot(*(np.mgrid[:s, :s] - (s - 1) / 2)) <= p["graham_mask_radius"] * s / 2) & (m > 0)
     return Image.fromarray(np.where(keep[..., None], out, 128).astype(np.uint8))
 
 
+GRAHAM_RIM = 1 / 128  # share of the input side by which graham shrinks the retina field: 3 px at 392
+# Part of the cache folder name of the FUNDUS inputs. Raise it when one of them changes (2: graham's blur is
+# normalised inside the retina field), so embeddings made the old way are never reused.
+FUNDUS_VERSION = 2
 # Fundus-specific inputs of the preprocessing ablation. Unlike RESIZE they take parameters: p is the
 # `preproc_ablation` block of the config (fixed before the run, not tuned).
 FUNDUS = {"retina": retina, "clahe": clahe, "graham": graham}
@@ -166,11 +177,12 @@ def source_id(cfg) -> str:
 def embed_dir(cfg, name: str) -> Path:
     """One folder per backbone + input size + precision + preprocessing version + image source (folder and
     extension), holding one <image_id>.npy per image. In paths.embed_cache when set (shared by pilot and full
-    runs), otherwise in run_dir/embeddings (this run only). The FUNDUS inputs add a hash of their parameters, so
+    runs), otherwise in run_dir/embeddings (this run only). The FUNDUS inputs add a hash of their parameters and of
+    FUNDUS_VERSION, so
     embeddings made with other parameters are never reused; the folder names of the other entries are unchanged."""
     root = cfg["paths"].get("embed_cache") or Path(cfg["paths"]["run_dir"]) / "embeddings"
     # ponytail: one hash of the whole block, so changing a CLAHE parameter also re-extracts retina and graham
-    tag = ("_p" + hashlib.sha256(json.dumps(cfg["preproc_ablation"], sort_keys=True).encode()).hexdigest()[:8]
+    tag = ("_p" + hashlib.sha256(json.dumps([cfg["preproc_ablation"], FUNDUS_VERSION], sort_keys=True).encode()).hexdigest()[:8]
            if BACKBONES[name]["resize"] in FUNDUS else "")
     return Path(root) / (f"{name}_{input_size(cfg, name)}px_{precision(cfg)}_v{PREPROC_VERSION}_"
                          f"{source_id(cfg)[:12]}{tag}")
