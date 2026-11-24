@@ -195,7 +195,10 @@ def test_counts_equal_manual_counts(run):
     for (section, name), cat in image_columns(d).items():
         same(res[section][name], "gambar", cat, dev, None if name in ("ICDR", "referable") else d["y"])
     # per patient: a patient is referable when any image is
-    same(pat["gambar per pasien"], "pasien", p["n"].map(lambda k: str(k) if k <= 2 else "lebih dari 2"), pdev, p["y"])
+    same(pat["gambar per pasien"], "pasien", p["n"].map(lambda k: str(k) if k <= 2 else "3 atau lebih"), pdev, p["y"])
+    # the top of that scale is always open-ended, merged or not: the report does not say what the largest number is
+    assert list(pat["gambar per pasien"]["dev"]) == list(pat["gambar per pasien"]["all"]) == ["1", "2", "≥ 3"]
+    assert pat["gambar per pasien"]["merged"] == {"dev": {"≥ 3": ["3 atau lebih"]}, "all": {"≥ 3": ["3 atau lebih"]}}
     same(pat["kedua mata difoto"], "pasien", p["eyes"].map({2: "ya", 1: "tidak"}), pdev, p["y"])
     same(pat["referable"], "pasien", p["y"].map({True: "referable", False: "tidak referable"}), pdev, None)
     same(pat["ICDR tertinggi"], "pasien", p["g"], pdev, None)
@@ -216,7 +219,8 @@ def test_counts_equal_manual_counts(run):
         assert t["merged"] == {"dev": {}, "all": {"3–4": ["3", "4"]}} and list(t["dev"]) == list("01234")
         assert list(t["all"]) == ["0", "1", "2", "3–4"]
     others = {**pat, **res["images"], **res["quality"], **res["missing"]}
-    assert all(t["merged"] == {"dev": {}, "all": {}} for k, t in others.items() if k not in ("usia", "ICDR", "ICDR tertinggi"))
+    assert all(t["merged"] == {"dev": {}, "all": {}} for k, t in others.items()
+               if k not in ("usia", "ICDR", "ICDR tertinggi", "gambar per pasien"))
 
     # per split, the test split included
     assert list(res["splits"]) == ["train", "val_a", "val_b", "test"]
@@ -230,6 +234,7 @@ def test_counts_equal_manual_counts(run):
     assert "## Aturan sel kecil" in md and "- usia (per pasien, pengembangan): `50–64 atau kosong` = 50–64, kosong" in md
     assert "Semua angka hitungan dibulatkan ke kelipatan 5 terdekat" in md and "jumlah baris bisa berbeda sedikit dari totalnya" in md
     assert "terkecil dan terbesar tidak ditulis" in md
+    assert "tidak menjamin mutlak terhadap semua kombinasi" in md and "selalu ditulis terbuka" in md
 
 
 def test_the_patient_group_filter_of_the_pipeline_is_used(tmp_path):
@@ -335,9 +340,15 @@ def test_tables_merge_small_cells_instead_of_hiding_them():
     t = eda.tables("kamera", {"gambar": view({"a": 50, "b": 5, "c": 30}, {"a": 20, "b": 20, "c": 20})}, 10)["gambar"]
     assert t["dev"] == {"a": {"n": 50}, "lainnya": {"n": 35}} and t["total"] == {"dev": {"n": 85}, "all": {"n": 145}}
     assert t["merged"] == {"dev": {"lainnya": ["b", "c"]}, "all": {"lainnya": ["b", "c"]}} and cells(t, "all") == [70, 75]
-    # two categories and one small: one row is left, and the table says what it holds
-    t = eda.tables("mata", {"gambar": view({"a": 50, "b": 5}, {"a": 20, "b": 20})}, 10)["gambar"]
-    assert t["dev"] == {"semua kategori": {"n": 55}} and t["merged"]["dev"] == {"semua kategori": ["a", "b"]}
+    # two categories and one small: one category would be left, and a part with one category is not printed
+    made = {"gambar": view({"a": 50, "b": 5}, {"a": 20, "b": 20})}
+    t = eda.tables("mata", made, 10)["gambar"]
+    assert t["dev"] is None and t["all"] is None and t["note"] == {"dev": eda.ONE_ROW, "all": eda.ONE_ROW} and t["total"] == {}
+    assert eda.ONE_ROW == "tidak diterbitkan: setelah penggabungan tinggal satu kategori"
+    t = eda.tables("jumlah", made, 10, one_row=True)["gambar"]  # the totals are one row by nature
+    assert t["dev"] == {"semua kategori": {"n": 55}} and t["all"] == {"semua kategori": {"n": 95}} and not t["note"]
+    one = eda.tables("kamera", {"gambar": view({"a": 50}, {"a": 20})}, 10)["gambar"]  # one category from the start
+    assert one["dev"] is None and one["note"]["dev"] == eda.ONE_ROW
     # the two classes of a cell count as well: 4 referable in b
     made = view({"a": 100, "b": 100, "c": 90}, {"a": 30, "b": 30, "c": 30}, {"a": 40, "b": 4, "c": 50})
     t = eda.tables("kamera", {"gambar": made}, 10)["gambar"]
@@ -349,7 +360,7 @@ def test_tables_merge_small_cells_instead_of_hiding_them():
     assert cells(t, "dev") == [100, 100, 90] and t["all"] == {"a": {"n": 150}, "lainnya": {"n": 233}}
     assert t["merged"] == {"dev": {}, "all": {"lainnya": ["b", "c"]}}
     # a cell counts patients: 12 images of 6 patients are a small cell, 12 images of 12 patients are not
-    assert list(eda.tables("kamera", {"gambar": view({"a": 50, "b": 6}, {"a": 20, "b": 20}, per_patient=2)}, 10)["gambar"]["dev"]) == ["semua kategori"]
+    assert eda.tables("kamera", {"gambar": view({"a": 50, "b": 6}, {"a": 20, "b": 20}, per_patient=2)}, 10)["gambar"]["dev"] is None
     assert list(eda.tables("kamera", {"gambar": view({"a": 50, "b": 12}, {"a": 20, "b": 20})}, 10)["gambar"]["dev"]) == ["a", "b"]
     # everything merged and still under 10 patients (the test split): that part is not printed, and says why
     t = eda.tables("kamera", {"gambar": view({"a": 50, "b": 30}, {"a": 4, "b": 3})}, 10)["gambar"]
@@ -372,7 +383,7 @@ def test_the_development_part_does_not_depend_on_the_test_rows():
     # merged with the smallest category
     assert new["all"] == {"Canon": {"n": 205}, "lainnya": {"n": 120}} and new["merged"]["all"] == {"lainnya": ["Nikon", "Topcon"]}
     small = table({"Canon": 55, "Nikon": 4})
-    assert small["dev"] == before["dev"] and small["all"] == {"semua kategori": {"n": 294}}
+    assert small["dev"] == before["dev"] and small["all"] is None and small["note"] == {"all": eda.ONE_ROW}
 
     # round 3: which neighbour a small development category joins is decided by development counts. 70 / 8 / 92
     # development patients: 8 joins the band of 70, wherever the 30 test patients are.
@@ -383,7 +394,7 @@ def test_the_development_part_does_not_depend_on_the_test_rows():
     young, old = ages({"< 50": 30}), ages({"≥ 65": 30})
     assert young["dev"] == old["dev"] == {"< 65": {"n": 78, "n_ref": 47, "n_nonref": 31}, "≥ 65": {"n": 92, "n_ref": 55, "n_nonref": 37}}
     assert young["merged"]["dev"] == old["merged"]["dev"] == {"< 65": ["< 50", "50–64"]}
-    assert list(young["all"]) == list(old["all"]) == ["semua rentang usia"]  # "semua" has its own, coarser categories
+    assert young["all"] is None and old["all"] is None  # "semua" has its own, coarser categories: one here, so not printed
 
 
 def test_ages_of_test_patients_change_nothing_in_the_development_part(tmp_path):
@@ -452,10 +463,10 @@ def test_patients_by_number_of_images_cannot_be_solved_from_the_totals(tmp_path)
     pdev = p["split"].isin(DEV)
     patients, images = int(pdev.sum()), int(d["split"].isin(DEV).sum())
     assert (p.loc[pdev, "n"] == 1).sum() == 5 == 2 * patients - images and p["n"].max() == 2
-    t = res["patients"]["gambar per pasien"]
-    assert t["dev"] == {"1 atau 2": {"n": r5(patients), "pct": 100.0, "n_ref": t["dev"]["1 atau 2"]["n_ref"], "pct_ref": 100.0,
-                                     "n_nonref": t["dev"]["1 atau 2"]["n_nonref"], "pct_nonref": 100.0, "ref_rate": t["dev"]["1 atau 2"]["ref_rate"]}}
-    assert list(res["patients"]["kedua mata difoto"]["dev"]) == ["semua kategori"]  # the 5 with one eye are merged too
+    # the 5 are merged with the patients with two images; that is the top of the scale and the only row, so the
+    # table is not printed, and the 5 patients with one eye are not either
+    for name in ("gambar per pasien", "kedua mata difoto"):
+        assert res["patients"][name]["dev"] is None and res["patients"][name]["note"]["dev"] == eda.ONE_ROW
     single = possible(lambda pat, img: 2 * pat - img, res["counts"]["patients"]["dev"], res["counts"]["images"]["dev"])
     assert 5 in single and len(single) > 1  # 2 x patients - images fits several numbers of single-image patients
 
@@ -496,9 +507,8 @@ def test_an_age_band_of_nine_patients_with_two_images_each_is_merged_in_both_tab
     assert (p.loc[pdev, "usia"] == "< 50").sum() == 9 and (d.loc[d["split"].isin(DEV), "usia"] == "< 50").sum() == 18
     assert set(p["n"]) == {2} and set(p["usia"]) == {"< 50", "≥ 65"}
     for key, n in (("patients", 170), ("images", 340)):
-        t = res[key]["usia"]
-        assert list(t["dev"]) == ["semua rentang usia"] and t["dev"]["semua rentang usia"]["n"] == n == t["total"]["dev"]["n"]
-        assert t["merged"]["dev"] == {"semua rentang usia": ["< 50", "≥ 65"]}  # no number for the 9 patients or their 18 images
+        t = res[key]["usia"]  # one category would be left: the table is not printed, per patient and per image
+        assert t["dev"] is None and t["note"]["dev"] == eda.ONE_ROW and res["counts"][key]["dev"] == n
 
 
 def test_two_icdr_grades_of_nine_images_are_one_row(tmp_path):
@@ -535,8 +545,8 @@ def test_one_patient_with_two_images_is_not_given_away_by_the_totals(tmp_path):
     assert res["counts"]["patients"]["dev"] == res["counts"]["images"]["dev"] == 765
     spare = possible(lambda img, pat: img - pat, 765, 765, valid=lambda img, pat: img >= pat)
     assert spare == {0, 1, 2, 3, 4}
-    # the one patient with two images is no row of the table either
-    assert list(res["patients"]["gambar per pasien"]["dev"]) == ["1 atau 2"]
+    # the one patient with two images is no row of a table either: with one category left it is not printed
+    assert res["patients"]["gambar per pasien"]["dev"] is None
 
 
 def more_images(labels: pd.DataFrame, patients, **values) -> pd.DataFrame:
@@ -617,6 +627,92 @@ def test_two_quality_labels_and_their_union_do_not_give_the_overlap(tmp_path):
         assert exact in overlap and len(overlap) > 1
 
 
+def test_the_top_of_the_images_per_patient_scale_is_open_ended():
+    """Owner decision after QA round 4: the highest category in use is written `≥ k`, merged or not, and listed up
+    to the open end of the scale. A part never says what the largest number of images is."""
+    def table(dev, test):
+        return eda.tables("gambar per pasien", {"pasien": view(dev, test)}, 10, ordered=eda.IMAGES, order=eda.IMAGES, open_top=True)["pasien"]
+
+    more = "3 atau lebih"
+    t = table({"1": 50, "2": 85, more: 30}, {"1": 15, "2": 25, more: 12})
+    assert t["dev"] == {"1": {"n": 50}, "2": {"n": 85}, "≥ 3": {"n": 30}} and t["merged"]["dev"] == {"≥ 3": [more]}
+    t = table({"1": 50, "2": 85}, {"1": 15, "2": 25})  # nobody has three: "2" is the top, and it does not say so
+    assert t["dev"] == {"1": {"n": 50}, "≥ 2": {"n": 85}} and t["merged"]["dev"] == {"≥ 2": ["2", more]}
+    t = table({"1": 50, "2": 5, more: 30}, {"1": 15, "2": 25, more: 12})  # merged at the top
+    assert t["dev"] == {"1": {"n": 50}, "≥ 2": {"n": 35}} and t["merged"]["dev"] == {"≥ 2": ["2", more]}
+    t = table({"1": 5, "2": 85, more: 30}, {"1": 15, "2": 25, more: 12})  # merged below the top: closed, the top stays open
+    assert t["dev"] == {"1 atau 2": {"n": 90}, "≥ 3": {"n": 30}}
+    assert t["merged"]["dev"] == {"1 atau 2": ["1", "2"], "≥ 3": [more]}
+    for dev in ({"1": 5, "2": 85}, {"2": 170}, {"1": 170}):  # one category left (`≥ 1`, `≥ 2`): not printed
+        t = table(dev, {k: 30 for k in dev})
+        assert t["dev"] is None and t["all"] is None and t["note"] == {"dev": eda.ONE_ROW, "all": eda.ONE_ROW}
+    # a category that only the test split has is above the development top: "semua" is open-ended from the same k
+    t = table({"1": 50, "2": 85}, {"1": 15, "2": 25, more: 12})
+    assert list(t["dev"]) == ["1", "≥ 2"] and t["all"] == {"1": {"n": 65}, "≥ 2": {"n": 122}}
+
+
+def old_images_table(res: dict, rows: dict) -> dict:
+    """The report with an images-per-patient table as it was printed before: closed rows, one row allowed."""
+    res = json.loads(json.dumps(res))
+    t = res["patients"]["gambar per pasien"]
+    t.update(dev={k: {"n": n, "pct": pct(n, res["counts"]["patients"]["dev"])} for k, n in rows.items()},
+             total={**t["total"], "dev": {"n": res["counts"]["patients"]["dev"]}},
+             merged={**t["merged"], "dev": {k: k.split(" atau ") for k in rows if " atau " in k}},
+             note={k: v for k, v in t["note"].items() if k != "dev"})
+    return res
+
+
+def test_a_closed_top_category_with_two_rounded_totals_gave_one_single_image_patient(tmp_path):
+    """QA round 4: 172 development patients with two images each but one, so 343 images. Printed: 170 patients, 345
+    images, and one row `1 atau 2`. That row said that nobody has more than two images, so images <= 2 x patients:
+    of 168-172 patients and 343-347 images only 172 and 343 fit, and 2 x 172 - 343 = 1 patient with one image.
+    Now the top category is open-ended and a table with one category is not printed."""
+    labels = uniform(203, 2, 120)
+    r = synthetic_run(tmp_path, labels=labels)
+    dev = r.split.index[r.split.isin(DEV)]
+    drop = labels.index[(labels["patient_id"] == dev[0]) & (labels["exam_eye"] == "2")]
+    labels.drop(drop).to_csv(tmp_path / "labels.csv", index=False)
+    r.run()
+    res, d, p = checked(r)
+    pdev = p["split"].isin(DEV)
+    assert (int(pdev.sum()), int(d["split"].isin(DEV).sum()), int((p.loc[pdev, "n"] == 1).sum())) == (172, 343, 1)
+    assert (res["counts"]["patients"]["dev"], res["counts"]["images"]["dev"]) == (170, 345)
+    t = res["patients"]["gambar per pasien"]
+    assert t["dev"] is None and t["note"]["dev"] == eda.ONE_ROW and "1 atau 2" not in json.dumps(res, ensure_ascii=False)
+    # the deduction, for the record: the row `1 atau 2` listed "1" and "2", so somebody has one image and nobody has
+    # more than two. With that the printed totals fit one true pair only.
+    assert possible(lambda pat, img: (pat, img, 2 * pat - img), 170, 345, valid=lambda pat, img: pat < img < 2 * pat) == {(172, 343, 1)}
+    assert exact_small(170, 345, most=2, some_below=True) == 1
+    # without that bound they fit many: 0 to 4 patients short of 345 images does not exist as a number any more
+    assert len(possible(lambda pat, img: img - pat, 170, 345, valid=lambda pat, img: img >= pat)) > 1
+    # check_report refuses the old table on the same numbers, and a closed top with two rows as well
+    for rows in ({"1 atau 2": 170}, {"1": 15, "2": 155}):
+        with pytest.raises(AssertionError):
+            check_report(old_images_table(res, rows))
+    md = (r.rep / "eda.md").read_text(encoding="utf-8")
+    assert "| *data pengembangan: tidak diterbitkan: setelah penggabungan tinggal satu kategori* |" in md
+
+
+def exact_small(patients: int, images: int, most: int, some_below=False):
+    """With at most `most` images per patient, `most` x patients - images counts the images that are missing to that
+    maximum (for most = 2: the patients with one image). some_below: the table also says that somebody has fewer
+    than `most` images, so that count is at least 1. Returns the one value from 1 to 9 that fits the printed numbers
+    of patients and images, or None when several values fit or the value is no small count."""
+    fits = possible(lambda pat, img: most * pat - img, patients, images,
+                    valid=lambda pat, img: pat <= img <= most * pat - some_below)
+    return min(fits) if len(fits) == 1 and 1 <= min(fits) <= 9 else None
+
+
+def test_exact_small_finds_a_small_count_that_rounded_totals_and_a_maximum_fix():
+    assert exact_small(170, 345, 2, some_below=True) == 1    # 172 patients, 343 images
+    assert exact_small(100, 205, 2, some_below=True) == 1    # 102 patients, 203 images
+    assert exact_small(170, 345, 2) is None                  # without "somebody has one image": 0 or 1
+    assert possible(lambda pat, img: 2 * pat - img, 170, 345, valid=lambda pat, img: pat <= img <= 2 * pat) == {0, 1}
+    assert exact_small(170, 340, 2, True) is None and exact_small(765, 765, 2, True) is None  # several values fit
+    assert exact_small(170, 345, 3, True) is None            # a higher maximum: many values fit
+    assert exact_small(20, 45, 2, some_below=True) == 1      # per class or per row: 22 patients, 43 images
+
+
 def all_tables(res: dict) -> dict:
     return {**{("patients", k): t for k, t in res["patients"].items()}, **{("images", k): t for k, t in res["images"].items()},
             **{("quality", k): t for k, t in res["quality"].items()}, **{("missing", k): t for k, t in res["missing"].items()}}
@@ -626,7 +722,9 @@ def check_report(res: dict, mc=10):
     """What every report must be: no marker and no hidden cell; every count a multiple of 5 and at least mc (so no
     printed count is 1 to 9); every percentage computed from the printed counts; the rows of a part disjoint, and
     every development row inside one "semua" row; a variable counted per patient and per image with the same merged
-    categories; no smallest or largest age."""
+    categories; no smallest or largest age; no part with one row; the top row of images per patient open-ended;
+    and no count from 1 to 9 that the rounded numbers of patients and images fix together with a stated maximum of
+    images per patient (in all, per class and per split row)."""
     text = json.dumps(res, ensure_ascii=False)
     assert "<10" not in text and "tersembunyi" not in text and "suppressed" not in text
 
@@ -649,6 +747,7 @@ def check_report(res: dict, mc=10):
                 assert c == want and set(n) == set(total), (name, part, label)
             flat = [m for label in t[part] for m in members(t, part, label)]
             assert len(flat) == len(set(flat)), (name, part)
+            assert len(t[part]) > 1, (name, part, "a part with one category is not printed")
         if t["dev"] and t["all"]:  # every development row lies in one "semua" row: "semua" is never finer
             assert sum(len([k for k in t["dev"] if set(members(t, "dev", k)) <= set(members(t, "all", label))])
                        for label in t["all"]) == len(t["dev"]), name
@@ -660,6 +759,26 @@ def check_report(res: dict, mc=10):
                 assert all(a == b or not a & b for a in gp for b in gi), (pname, part)
     for key, v in res["counts"].items():
         assert v["dev"] is None or count(v["dev"], key) and (v["all"] is None or count(v["all"], key))
+    # images per patient: what the table states as the largest number of images, per part. It must state none (the
+    # top row open-ended); if it does, no small count may follow from it and the rounded patients / images.
+    ipp, rows = res["patients"]["gambar per pasien"], res["splits"]
+    for part in ("dev", "all"):
+        if not ipp[part]:
+            continue
+        top = list(ipp[part])[-1]
+        most = None if top.startswith("≥ ") else max(int(m.split()[0]) for m in members(ipp, part, top))
+        below = len(ipp[part]) > 1 or len(members(ipp, part, top)) > 1  # the table lists a smaller number in use
+        pairs = [(res["counts"]["patients"][part], res["counts"]["images"][part])]
+        pairs += [(res["patients"]["referable"][part][c]["n"], res["images"]["referable"][part][c]["n"])
+                  for c in ("referable", "tidak referable") if c in (res["patients"]["referable"][part] or {})
+                  and c in (res["images"]["referable"][part] or {})]
+        for label, v in rows.items():
+            if (label == "test") == (part == "all"):  # the development rows with the development table
+                pairs += [(v["patients"], v["images"])] + ([(v["referable_patients"], v["referable_images"])] if "referable_images" in v else [])
+        if most is not None:
+            for k, (patients, images) in enumerate(pairs):  # the table speaks of the whole part: the first pair
+                assert exact_small(patients, images, most, some_below=below and k == 0) is None, (part, patients, images, most)
+        assert most is None, (part, top, "the top row of images per patient must be open-ended")
     for label, v in res["splits"].items():
         assert set(v) in ({"images", "patients"}, {"images", "patients", "referable_images", "pct_referable_images",
                                                     "referable_patients", "pct_referable_patients"}), label
@@ -768,7 +887,7 @@ def test_a_split_with_a_small_class_is_merged_and_the_report_is_written(tmp_path
         "test": {"images": r5((d["split"] == "test").sum()), "patients": r5(size["test"])}}
     for key in ("patients", "images"):
         assert list(res[key]["referable"]["dev"]) == ["referable", "tidak referable"]
-        assert res[key]["referable"]["all"] == {"semua kategori": {"n": res["counts"][key]["all"], "pct": 100.0}}
+        assert res[key]["referable"]["all"] is None and res[key]["referable"]["note"] == {"all": eda.ONE_ROW}
     md = (r.rep / "eda.md").read_text(encoding="utf-8")
     assert f"| test | {res['splits']['test']['images']} | {res['splits']['test']['patients']} | – | – |" in md
 
@@ -856,8 +975,8 @@ def test_test_rows_reach_only_section_6_and_the_semua_column(tmp_path):
                                        "referable_patients": pref, "pct_referable_patients": pct(pref, np_)}
     assert after["splits"]["test"]["referable_images"] == before["splits"]["test"]["referable_images"] + 20
     assert after["images"]["kamera"]["all"]["Canon CR"]["n"] == r5((d["camera"] == "Canon CR").sum())  # the swap
-    # every test image now has focus 2: none with focus 1 is left there, so under "semua" the two values are one row
-    assert list(after["quality"]["focus"]["all"]) == ["semua kategori"] and list(after["quality"]["focus"]["dev"]) == ["1 (memadai)", "2 (kurang)"]
+    # every test image now has focus 2: none with focus 1 is left there, so under "semua" one category is left
+    assert after["quality"]["focus"]["all"] is None and list(after["quality"]["focus"]["dev"]) == ["1 (memadai)", "2 (kurang)"]
 
     # review round 1: values that only the test split has (a camera, a focus value, a sex left empty) change no
     # development cell and add no category to a development part; they are part of a "semua" row only
