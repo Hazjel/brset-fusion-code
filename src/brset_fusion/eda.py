@@ -25,6 +25,11 @@ fitted and no existing report is read for its numbers or changed.
      printed numbers gives an exact count, and rows need not add up to their total.
   Merging and rounding lower the risk that a small number can be worked out; they are no absolute guarantee against
   every combination of printed numbers.
+- Before anything is written, `pinned_small` works out what the printed numbers say together (owner decision
+  2026-11-24): rows that must add up to their total can leave one true value only, and then the difference between
+  the two patient groups (the patients with diabetes are among all patients) can be an exact count of 1 to 9. The
+  report of this patient group is checked alone and, when the report of the other group is there, together with
+  it. If such a count is found, the command stops and writes nothing.
 - Nothing row-level: no ids, file names, dates or single ages (age: bands, and the median in whole years)."""
 import argparse
 import json
@@ -54,6 +59,16 @@ NOT_PRINTED = "tidak diterbitkan: dengan semua kategori digabung pun masih ada s
 ONE_ROW = "tidak diterbitkan: setelah penggabungan tinggal satu kategori"
 NO_CLASSES = "tidak dibagi per kelas karena satu kelas terlalu kecil"  # the table is printed without class columns
 PART = {"dev": "data pengembangan", "all": "semua (dengan test)", "classes": "kolom kelas"}  # what a note is about
+BIG = 10 ** 9  # no known upper limit
+TEST = next(c for c in SPLITS if c not in DEV)
+UNITS = {"pasien": "patients", "gambar": "images"}  # unit -> its key in the sections, the totals and the split rows
+TITLE = {"patients": "", "images": "", "quality": "kualitas: ", "missing": "data kosong: "}  # section -> before a table name
+WORD = {"dev": "pengembangan", "all": "semua", "test": "test"}
+CLASS = {"n": "", "n_ref": ", referable", "n_nonref": ", tidak referable"}
+OTHER_GROUP = {"diabetes": "all", "all": "diabetes"}  # the patients of `diabetes` are among those of `all`
+CHECKED = ("Sebelum laporan ini ditulis, perintahnya memeriksa dengan aritmetika interval apakah angka-angka yang terbit, "
+           "sendiri atau bersama laporan kelompok pasien satunya, hanya cocok dengan satu hitungan dari 1 sampai 9 (dari "
+           "baris dan totalnya, selisih test, atau selisih antar-kelompok); kalau ada, laporan tidak ditulis.")
 LIMIT = ("Keterbatasan: penggabungan kategori dan pembulatan mengurangi kemungkinan angka kecil dihitung balik, tetapi "
          "tidak menjamin mutlak terhadap semua kombinasi angka yang terbit.")
 
@@ -294,6 +309,172 @@ def rounded(res: dict) -> dict:
     return res
 
 
+def _held(t: dict, part: str, label: str) -> list:
+    """The categories of one printed row."""
+    return t["merged"][part].get(label, [label])
+
+
+def _report_counts(res: dict, box: dict, sums: list, names: dict):
+    """What one report says about its true counts, added to box, sums and names.
+
+    box: {key: [lowest, highest]} per true count. A printed count r is a true count from r - 2 to r + 2 and, like
+    every printed count, stands for at least min_cell patients. A count that is not printed (a test cell, the
+    images beyond one per patient) starts without an upper limit.
+    sums: (left, right), two lists of keys whose true counts add up to the same number: the rows of a part and its
+    total, per class too; the two classes of a cell; the rows of the referable table and the class totals; the
+    development rows inside a "semua" row plus its test cell, and that row; the split rows and the totals; patients
+    plus images beyond one per patient, and images.
+    names: {key: what it is called in a message}: patient group, table, part and category, never a number."""
+    who, mc, half = res["header"]["cohort"], res["header"]["min_cell"], ROUND // 2
+
+    def var(key, what, n=None, lo=0):
+        key = (who, *key)
+        b = box.setdefault(key, [0, BIG])
+        b[0], names[key] = max(b[0], lo), f"kelompok `{who}`: {what}"
+        if n is not None:
+            b[0], b[1] = max(b[0], n - half, mc), min(b[1], n + half)
+        return key
+
+    def total(unit, part, k="n", n=None):  # one true number for every table of a unit
+        return var(("total", unit, part, k), f"jumlah {unit} ({WORD[part]}){CLASS[k]}", n, mc if part == "test" else 0)
+
+    for section in TITLE:
+        for name, t in res[section].items():
+            unit = t["unit"]
+
+            def cell(part, label, k="n", n=None, lo=0):
+                return var((section, name, part, label, k),
+                           f"{TITLE[section]}{name} (per {unit}, {WORD[part]}): `{label}`{CLASS[k]}", n, lo)
+
+            for part in ("dev", "all"):
+                if t[part] is None:
+                    continue
+                for k, n in t["total"][part].items():
+                    sums.append(([total(unit, part, k, n)], [cell(part, label, k, c[k]) for label, c in t[part].items()]))
+                if "n_ref" in t["total"][part]:
+                    sums.append(([total(unit, part)], [total(unit, part, "n_ref"), total(unit, part, "n_nonref")]))
+                    sums += [([cell(part, label)], [cell(part, label, "n_ref"), cell(part, label, "n_nonref")]) for label in t[part]]
+                if name == "referable":  # its two rows are the class totals of the other tables
+                    sums += [([total(unit, part, k)], [cell(part, label)])
+                             for label, k in (("referable", "n_ref"), ("tidak referable", "n_nonref")) if label in t[part]]
+            if t["dev"] and t["all"]:  # "semua" minus development: the test cell of every "semua" row
+                for label in t["all"]:
+                    inside = [d for d in t["dev"] if set(_held(t, "dev", d)) <= set(_held(t, "all", label))]
+                    sums.append(([cell("all", label)], [cell("dev", d) for d in inside] + [cell("test", label, lo=mc)]))
+    rows = res["splits"]
+
+    def row(label, k):
+        return var(("split", label, k), f"baris split `{label}`: {k}", rows[label][k])
+
+    for unit, key in UNITS.items():
+        n, dev_rows = res["counts"][key], [label for label in rows if label != TEST]
+        for part in ("dev", "all"):
+            if n[part]:
+                total(unit, part, "n", n[part])
+        if n["dev"] and n["all"]:
+            sums.append(([total(unit, "all")], [total(unit, "dev"), total(unit, "test")]))
+        if n["dev"] and dev_rows:
+            sums.append(([total(unit, "dev")], [row(label, key) for label in dev_rows]))
+            if all(f"referable_{key}" in rows[label] for label in dev_rows):
+                sums.append(([total(unit, "dev", "n_ref")], [row(label, f"referable_{key}") for label in dev_rows]))
+        if TEST in rows:
+            sums.append(([total(unit, "test")], [row(TEST, key)]))
+            if f"referable_{key}" in rows[TEST]:  # the test cell of the row `referable` of the referable table
+                sums.append(([var((key, "referable", "test", "referable", "n"), f"referable (per {unit}, test)", lo=mc)],
+                             [row(TEST, f"referable_{key}")]))
+    # every patient has at least one image: images = patients + the images beyond one per patient
+    for part in WORD:
+        if all((who, "total", unit, part, "n") in box for unit in UNITS):
+            sums.append(([total("gambar", part)], [total("pasien", part), var(("more", part), f"gambar di luar satu gambar per pasien ({WORD[part]})")]))
+    for label in rows:
+        sums.append(([row(label, "images")], [row(label, "patients"), var(("more", "split", label), f"gambar di luar satu gambar per pasien, baris split `{label}`")]))
+
+
+def _between(a: dict, d: dict, box: dict, sums: list, names: dict):
+    """The reports of two patient groups, the patients of d being among those of a (`all` and `diabetes`).
+
+    Part "semua" of a table counts every unit of its group, so there a minus d is a number of people: the units of a
+    that are not in d. Rows are matched by the categories they hold. Where the two reports merged differently, the
+    smallest sets of rows that hold the same categories in both are compared. Each such difference is added to box
+    and sums, at 0 or more.
+    The development parts and the split rows are left out: each group has its own stored split (a patient with
+    diabetes can be in the test split of one and the development data of the other), so a minus d is no count of
+    people there. Checked all the same, such a difference stopped a usual synthetic run for no reason."""
+    A, D = a["header"]["cohort"], d["header"]["cohort"]
+
+    def minus(what, left, right, key):
+        key = ("between", *key)
+        box[key], names[key] = [0, BIG], f"selisih antar-kelompok (`{A}` dikurangi `{D}`): {what}"
+        sums.append((left, right + [key]))
+
+    for section in TITLE:
+        for name, ta in a[section].items():
+            td = d[section].get(name)
+            if not td:
+                continue
+            title = f"{TITLE[section]}{name} (per {ta['unit']}, "
+            if ta["all"] and td["all"]:
+                groups = [([k], [], set(_held(ta, "all", k))) for k in ta["all"]]  # rows of a, rows of d, their categories
+                for k in td["all"]:
+                    held = set(_held(td, "all", k))
+                    hit = [g for g in groups if g[2] & held]
+                    groups = [g for g in groups if not g[2] & held] + [(
+                        [r for g in hit for r in g[0]], [r for g in hit for r in g[1]] + [k], held.union(*(g[2] for g in hit)))]
+                for rows_a, rows_d, _ in groups:
+                    if rows_a and rows_d:
+                        minus(title + "semua): " + ", ".join(f"`{k}`" for k in rows_a),
+                              [(A, section, name, "all", k, "n") for k in rows_a], [(D, section, name, "all", k, "n") for k in rows_d],
+                              (section, name, *rows_a))
+    for unit, key in UNITS.items():
+        if a["counts"][key]["all"] and d["counts"][key]["all"]:
+            minus(f"jumlah {unit} (semua)", [(A, "total", unit, "all", "n")], [(D, "total", unit, "all", "n")], ("total", unit))
+
+
+def _tighten(box: dict, sums: list):
+    """Interval arithmetic: every count of a sum is narrowed to what the other counts of that sum leave for it, again
+    and again until nothing changes. For rows and their total: a row is at least the lowest total minus the highest
+    of the other rows, and at most the highest total minus the lowest of the others. Returns None, or the key of a
+    count for which nothing is left: the counts contradict each other, so they are not what _report_counts says."""
+    changed = True
+    while changed:
+        changed = False
+        for left, right in sums:
+            for side, other in ((left, right), (right, left)):
+                lo, hi = sum(box[k][0] for k in other), sum(box[k][1] for k in other)
+                side_lo, side_hi = sum(box[k][0] for k in side), sum(box[k][1] for k in side)
+                for k in side:
+                    b = box[k]
+                    new = [max(b[0], lo - (side_hi - b[1])), min(b[1], hi - (side_lo - b[0]))]
+                    if new[0] > new[1]:
+                        return k
+                    if new != b:
+                        side_lo, side_hi, box[k], changed = side_lo - b[0] + new[0], side_hi - b[1] + new[1], new, True
+
+
+def pinned_small(res: dict, other: dict | None = None) -> list[str]:
+    """The detector that runs on the report itself, before it is written (owner decision 2026-11-24 after QA: four
+    age rows printed as 80 next to a total of 330 are 82 each, the same rows of the other patient group, 75 next to
+    310, are 77 each, and 82 - 77 = 5 patients without diabetes in every row).
+
+    Rounding lets a printed count stand for five true counts. The counts of a report are tied to each other,
+    though (_report_counts), and tightening (_tighten) can leave one true value. That alone is allowed for a count
+    of 10 or more. Returned are the names of the counts that are left with one value from 1 to 9: a cell, a test
+    cell ("semua" minus development), the images beyond one per patient, and, with the report of the other patient
+    group (`other`), all patients minus the patients with diabetes in part "semua" (_between). Names only: table,
+    part, category.
+    An empty list means that none was found by this arithmetic; it is no proof that no combination exists.
+    ValueError: the counts contradict each other (two reports that are not of the same label file)."""
+    box, sums, names = {}, [], {}
+    _report_counts(res, box, sums, names)
+    if other is not None and OTHER_GROUP.get(res["header"]["cohort"]) == other["header"]["cohort"]:
+        _report_counts(other, box, sums, names)
+        _between(*sorted((res, other), key=lambda r: r["header"]["cohort"] != "all"), box, sums, names)
+    wrong = _tighten(box, sums)
+    if wrong is not None:
+        raise ValueError(names[wrong])
+    return sorted(names[k] for k, (lo, hi) in box.items() if lo == hi and 1 <= lo <= 9)
+
+
 def summarise(df: pd.DataFrame, raw: pd.DataFrame, cfg, when: str) -> dict:
     """df: run._with_split (every split); raw: the label rows of df, in its order (quality labels and eye)."""
     mc, thr = cfg["eval"]["min_cell"], cfg["target_threshold"]
@@ -478,7 +659,7 @@ def results_md(res: dict) -> str:
              f"- Kalau versi itu pun gagal (dengan semua kategori digabung masih ada sel di bawah {mc} pasien, atau "
              "setelah penggabungan tinggal satu kategori), tabel itu tidak diterbitkan dan diganti satu kalimat.",
              "- Kategori teratas jumlah gambar per pasien selalu ditulis terbuka (misalnya `≥ 2`), jadi laporan "
-             "tidak menyebut jumlah gambar terbanyak per pasien.", "", LIMIT, "",
+             "tidak menyebut jumlah gambar terbanyak per pasien.", "", CHECKED, "", LIMIT, "",
              "## Catatan", "", *[f"- {n}" for n in h["notes"]], "",
              "## Tabel 1. Karakteristik data pengembangan (train + val_a + val_b)", "",
              f"Isi sel: jumlah, dibulatkan ke kelipatan {ROUND} (persen dari jumlah di kolom itu). Kolom \"Tidak referable\" dan \"Referable\" membagi "
@@ -517,6 +698,31 @@ def results_md(res: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def refuse_pinned(res: dict, out: Path):
+    """Stops the command when the report gives away a count of 1 to 9 (pinned_small): alone, or together with the
+    report of the other patient group when that one is in the folder next to `out` (the same name with the other
+    group in front). Nothing is written, changed or deleted; the message names tables and categories, no numbers."""
+    cohort = res["header"]["cohort"]
+    sibling = out.parent / (OTHER_GROUP[cohort] + out.name[len(cohort):]) / "eda.json"
+    found, with_other = pinned_small(res), False
+    if not found and out.name.startswith(cohort) and sibling.exists():
+        try:
+            found, with_other = pinned_small(res, json.loads(sibling.read_text(encoding="utf-8"))), True
+        except ValueError as err:
+            raise SystemExit(f"eda.json dan eda.md TIDAK ditulis ke {out}: laporan kelompok pasien satunya ({sibling}) tidak cocok "
+                             f"dengan laporan ini (pada: {err}), jadi bukan dari file label yang sama. Tidak ada file yang "
+                             "ditulis, diubah atau dihapus. Pindahkan laporan lama itu atau hubungi Manager.") from None
+    if found:
+        raise SystemExit(
+            f"eda.json dan eda.md TIDAK ditulis ke {out}: angka-angka yang akan terbit"
+            + (f", bersama laporan kelompok pasien satunya ({sibling})," if with_other else "")
+            + " hanya cocok dengan satu hitungan kecil (di bawah sepuluh) untuk:\n"
+            + "\n".join(f"- {name}" for name in found)
+            + "\nTidak ada file yang ditulis, diubah atau dihapus"
+            + (f"; laporan kelompok pasien satunya tetap ada di {sibling.parent}" if with_other else "")
+            + ". Jangan mengirim laporan EDA dulu, dan hubungi Manager dengan pesan ini.")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m brset_fusion.eda", description="Aggregate descriptive statistics.")
     ap.add_argument("--config", required=True)
@@ -529,6 +735,7 @@ def main(argv=None):
     raw = read_labels(cfg["paths"]["labels_csv"], cfg)
     raw = raw.set_index(raw["image_id"].str.strip()).loc[df["image_id"]]  # only the rows of this patient group
     res = summarise(df, raw, cfg, when)
+    refuse_pinned(res, out)  # stops before anything is written
     (out / "eda.json").write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
     (out / "eda.md").write_text(results_md(res), encoding="utf-8")
     print(f"eda.json / eda.md written to {out}")

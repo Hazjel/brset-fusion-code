@@ -22,7 +22,7 @@ from .eda_literature import FLAG, LIT, MIN_COMPARABLE, NA, NR, OUT, UNCLEAR  # n
 INK, MUTED, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 NONREF, REF, IMAGE, PATIENT, OURS = "#2a78d6", "#eb6834", "#1baf7a", "#6250d6", "#eb6834"  # validated palette slots
 TOTAL = "#8f8d86"  # a table without class columns: one bar for both classes together
-TOTAL_ONLY = "total (tabel ini tidak dibagi per kelas: satu kelas terlalu kecil)"
+TOTAL_ONLY = "total (tabel ini tidak dibagi per kelas:\nsatu kelas terlalu kecil)"  # two lines: one line is cut off in a narrow figure
 GROUP_COLOR = {"ya": "#2a78d6", FLAG: "#1baf7a", "tidak": "#eb6834", NR: "#c9c7c0", NA: "#e4e3df", UNCLEAR: "#8f8d86"}
 COHORT = {"diabetes": "Pasien diabetes", "all": "Semua pasien"}
 REPORTED = {"ci_reported": "Interval kepercayaan (CI)", "calibration": "Kalibrasi", "subgroup_fairness": "Analisis subgrup",
@@ -72,11 +72,15 @@ def _panels(eda: dict, width=3.6):
 
 
 def _finish(fig, eda, legend=None, total_only=False):
+    """The legend below the panels and the note below it. With the entry for a table without class columns the
+    legend has two rows (the two classes in one column, that entry next to them), so it also fits a figure of one
+    patient group, and the panels leave more room for it."""
     if legend:
         legend = legend + [Patch(color=TOTAL, label=TOTAL_ONLY)] * total_only
-        fig.legend(handles=legend, loc="lower center", bbox_to_anchor=(0.5, 0.05), ncol=len(legend), fontsize=7, frameon=False)
+        fig.legend(handles=legend, loc="lower center", bbox_to_anchor=(0.5, 0.05), ncol=2 if total_only else len(legend),
+                   fontsize=7, frameon=False)
     fig.text(0.01, 0.005, NOTE, ha="left", va="bottom", fontsize=6, color=MUTED)
-    fig.tight_layout(rect=(0, 0.13, 1, 1))
+    fig.tight_layout(rect=(0, max(0.13, 0.55 / fig.get_figheight()) if total_only else 0.13, 1, 1))
     return fig
 
 

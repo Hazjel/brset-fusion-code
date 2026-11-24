@@ -15,6 +15,7 @@ import yaml
 from PIL import Image
 
 from brset_fusion import eda, eda_figures, eda_literature
+from brset_fusion.data import COLUMNS
 from brset_fusion.run import main as run_main
 from synth import make_labels
 
@@ -1175,6 +1176,170 @@ def test_a_total_only_table_without_the_small_cell_check_is_refused(tmp_path, mo
         patients_behind_image_cells(res, d)
 
 
+# ---- the detector: printed counts that fit one small count only (owner decision 2026-11-24, after review + QA) ----
+
+AGES = ["< 50", "50–64", "≥ 65", "kosong"]
+
+
+def tiny_report(cohort: str, rows: dict, total: int, images: tuple | None = None) -> dict:
+    """A report with one table: age per patient, part "semua", with the printed counts `rows` and the printed total.
+    images: (rows, total) of the same table per image."""
+    def table(unit, rows, total):
+        return {"unit": unit, "dev": None, "all": {k: {"n": n} for k, n in rows.items()}, "total": {"all": {"n": total}},
+                "merged": {"all": {k: k.split(" atau ") for k in rows if " atau " in k}}, "note": {"dev": eda.ONE_ROW}}
+
+    return {"header": {"cohort": cohort, "min_cell": 10}, "splits": {}, "quality": {}, "missing": {},
+            "counts": {"patients": {"dev": None, "all": total}, "images": {"dev": None, "all": images and images[1]}},
+            "patients": {"usia": table("pasien", rows, total)}, "images": {"usia": table("gambar", *images)} if images else {}}
+
+
+def between(category: str) -> str:
+    return f"selisih antar-kelompok (`all` dikurangi `diabetes`): usia (per pasien, semua): {category}"
+
+
+def test_printed_rows_and_totals_that_fit_one_small_count_are_found():
+    """Review + QA of df7fdc6 (blocker). Four age rows printed as 80 and a total of 330: a row is 78 to 82 and the
+    total at least 328, so every row is 82. The other patient group: four rows of 75 and a total of 310, so 77 each.
+    The patients with diabetes are among all patients: 82 - 77 = 5 patients without diabetes in every age row.
+    The first version of the finding: 30 / 130 and 25 / 110, 32 - 27 = 5."""
+    for (a, ta), (d, td) in (((80, 330), (75, 310)), ((30, 130), (25, 110))):
+        every, diabetes = tiny_report("all", dict.fromkeys(AGES, a), ta), tiny_report("diabetes", dict.fromkeys(AGES, d), td)
+        # the counts that fit: one solution per group, by trying every combination (what the reader does)
+        fits = [{v for v in itertools.product(*(originals(n) for n in [n] * 4)) if sum(v) in originals(t)} for n, t in ((a, ta), (d, td))]
+        assert fits == [{(a + 2,) * 4}, {(d + 2,) * 4}] and (a + 2) - (d + 2) == 5
+        found = eda.pinned_small(every, diabetes)
+        assert found == sorted(between(f"`{k}`") for k in AGES) == eda.pinned_small(diabetes, every)
+        # names only: without the categories no number is left in a name
+        assert not any(re.search(r"\d", re.sub(r"`[^`]*`", "", name)) for name in found)
+        # each report alone gives exact counts of 82 and 77: allowed, the rule protects counts of 1 to 9
+        assert eda.pinned_small(every) == eda.pinned_small(diabetes) == []
+    every = tiny_report("all", dict.fromkeys(AGES, 80), 330)
+    # the usual case: the rows do not add up to an end of the total's range, so several values fit
+    assert eda.pinned_small(tiny_report("all", dict.fromkeys(AGES, 80), 320), tiny_report("diabetes", dict.fromkeys(AGES, 75), 300)) == []
+    assert eda.pinned_small(tiny_report("all", dict.fromkeys(AGES, 80), 325), tiny_report("diabetes", dict.fromkeys(AGES, 75), 310)) == []
+    # one value, but 10 or more (82 - 67 = 15), and one value of 0 (the same patients): no count of 1 to 9
+    assert eda.pinned_small(every, tiny_report("diabetes", dict.fromkeys(AGES, 65), 270)) == []
+    assert eda.pinned_small(every, tiny_report("diabetes", dict.fromkeys(AGES, 80), 330)) == []
+    # the same patient group twice, or a report of an unknown group, is not subtracted
+    assert eda.pinned_small(every, tiny_report("all", dict.fromkeys(AGES, 75), 310)) == []
+    # the two reports merged their rows differently: the smallest sets of rows with the same categories are
+    # compared. All patients a 82, b 82, c 82, d + e 82; diabetes a + b 157, c 77, d 37, e 37.
+    every = tiny_report("all", {"a": 80, "b": 80, "c": 80, "d atau e": 80}, 330)
+    diabetes = tiny_report("diabetes", {"a atau b": 155, "c": 75, "d": 35, "e": 35}, 310)
+    assert eda.pinned_small(every, diabetes) == sorted(map(between, ("`a`, `b`", "`c`", "`d atau e`")))  # 7, 5 and 8
+    # more patients with diabetes than patients: not two reports of one label file
+    with pytest.raises(ValueError, match="usia"):
+        eda.pinned_small(tiny_report("all", dict.fromkeys(AGES, 25), 110), tiny_report("diabetes", dict.fromkeys(AGES, 30), 130))
+
+
+def test_a_report_alone_can_give_a_small_count_too():
+    """Inside one report: 328 patients (four rows of 80 and a total of 330) and 333 images (80, 80, 80, 85 and a
+    total of 335) are exactly 5 images beyond one per patient, the number that 765 patients and 766 images gave
+    before the counts were rounded. With a total of 340 the images fit several values."""
+    patients = dict.fromkeys(AGES, 80)
+    images = {**patients, "kosong": 85}
+    fits = {sum(v) for v in itertools.product(*map(originals, images.values())) if sum(v) in originals(335)}
+    assert fits == {333}
+    assert eda.pinned_small(tiny_report("all", patients, 330, (images, 335))) == ["kelompok `all`: gambar di luar satu gambar per pasien (semua)"]
+    assert eda.pinned_small(tiny_report("all", patients, 330, (images, 330))) == []
+    assert eda.pinned_small(tiny_report("all", patients, 325, (images, 335))) == []
+
+
+def qa_labels() -> pd.DataFrame:
+    """The labels of the review + QA finding: four age categories with 82 patients each, one image per patient; the
+    first 5 patients of every category have no diabetes, the first 14 are referable. `test_all` / `test_diabetes`:
+    the test split of the two patient groups, each with its own stored split."""
+    rows = []
+    for band, age in enumerate(["30", "55", "70", ""]):
+        for j in range(82):
+            rows.append({"patient_id": f"S{band}x{j}", "image_id": f"I{band}x{j}", "patient_age": age, "camera": "synthetic",
+                         "patient_sex": str(1 + j % 2), "DR_ICDR": "2" if j < 14 else "0", "diabetes": "no" if j < 5 else "yes",
+                         "test_all": j in (12, 13) or j >= 72 or (band == 3 and j == 71),
+                         "test_diabetes": j >= 72 or j == 13 or (band == 2 and j == 71) or (band == 3 and j == 12)})
+    d = pd.DataFrame(rows)
+    raw = pd.DataFrame("0", index=d.index, columns=COLUMNS).assign(
+        **d.drop(columns=["test_all", "test_diabetes"]), DR_SDRG=d["DR_ICDR"], insulin_use="no", diabetes_time="3",
+        **dict.fromkeys(QUALITY + ["exam_eye"], "1"))
+    return raw.assign(test_all=d["test_all"], test_diabetes=d["test_diabetes"])
+
+
+def two_groups(tmp: Path, labels: pd.DataFrame) -> dict:
+    """{patient group: (arguments of the EDA command, its report folder)} for both groups in one folder, as the
+    owner has them: the reports next to each other, each group with its own stored split and a completed holdout."""
+    tmp.mkdir(parents=True, exist_ok=True)
+    labels[COLUMNS].to_csv(tmp / "labels.csv", index=False)
+    (tmp / "config.yaml").write_text(yaml.safe_dump({"paths": {"labels_csv": str(tmp / "labels.csv"), "run_dir": str(tmp / "runs" / "{tag}"),
+                                                               "reports_dir": str(tmp / "reports" / "{tag}")}}))
+    out = {}
+    for cohort in ("all", "diabetes"):
+        (tmp / f"{cohort}.yaml").write_text(yaml.safe_dump({"cohort": cohort}))
+        rows = labels if cohort == "all" else labels[labels["diabetes"] == "yes"]
+        (tmp / "runs" / f"{cohort}_icdr2").mkdir(parents=True)
+        pd.DataFrame({"patient_id": rows["patient_id"], "split": np.where(rows[f"test_{cohort}"], "test", "train")}).to_csv(
+            tmp / "runs" / f"{cohort}_icdr2" / "split.csv", index=False)
+        lock(tmp / "reports" / f"{cohort}_icdr2", "completed")
+        out[cohort] = (["--config", str(tmp / "config.yaml"), "--preset", str(tmp / f"{cohort}.yaml")], tmp / "reports" / f"{cohort}_icdr2")
+    return out
+
+
+@pytest.mark.parametrize("first, second", [("all", "diabetes"), ("diabetes", "all")])
+def test_the_command_refuses_the_report_that_gives_a_small_count_with_the_other_group(tmp_path, monkeypatch, first, second):
+    """The finding of review + QA through the command, for both patient groups in one reports folder. The report of
+    the first group is written. The command of the second group stops before it writes anything, names the table
+    and the categories without a number, asks for the Manager, and leaves the first report as it is."""
+    groups = two_groups(tmp_path, qa_labels())
+    (args1, rep1), (args2, rep2) = groups[first], groups[second]
+    # what the second report would be, written here without the detector: four rows of 80 and 330, or of 75 and 310
+    monkeypatch.setattr(eda, "refuse_pinned", lambda res, out: None)
+    eda.main(args1), eda.main(args2)
+    printed = {c: json.loads((groups[c][1] / "eda.json").read_text(encoding="utf-8")) for c in groups}
+    for cohort, n, total in (("all", 80, 330), ("diabetes", 75, 310)):
+        t = printed[cohort]["patients"]["usia"]
+        assert {k: c["n"] for k, c in t["all"].items()} == dict.fromkeys(AGES, n) and t["total"]["all"] == {"n": total}
+        check_report(printed[cohort])  # every rule that held before holds: this needs the detector
+        assert eda.pinned_small(printed[cohort]) == []
+    assert "classes" in printed["diabetes"]["patients"]["usia"]["note"] and "classes" not in printed["all"]["patients"]["usia"]["note"]
+    found = eda.pinned_small(printed[second], printed[first])
+    assert set(map(between, (f"`{k}`" for k in AGES))) <= set(found)
+    monkeypatch.undo()
+    for rep in (rep1, rep2):
+        (rep / "eda.json").unlink(), (rep / "eda.md").unlink()
+
+    eda.main(args1)  # alone, the first report gives no small count
+    before = snapshot(tmp_path)
+    with pytest.raises(SystemExit) as stop:
+        eda.main(args2)
+    said = str(stop.value)
+    assert snapshot(tmp_path) == before and (rep1 / "eda.json").exists()  # nothing written, changed or deleted
+    assert not (rep2 / "eda.json").exists() and not (rep2 / "eda.md").exists()
+    assert "TIDAK ditulis" in said and "hubungi Manager" in said and str(rep1 / "eda.json") in said and str(rep2) in said
+    assert all(f"- {name}" in said for name in found) and all(between(f"`{k}`") in said for k in AGES)
+    # no number: without the folders and the categories the message has no digit
+    bare = re.sub(r"`[^`]*`", "", said.replace(str(rep1 / "eda.json"), "").replace(str(rep1), "").replace(str(rep2), ""))
+    assert not re.search(r"\d", bare), bare
+    assert "aritmetika interval" in (rep1 / "eda.md").read_text(encoding="utf-8")  # the report says that it was checked
+
+
+def test_the_command_writes_both_reports_when_no_small_count_follows(tmp_path, monkeypatch):
+    """The usual case: both patient groups of the synthetic labels in one reports folder. The second command checks
+    its report together with the first one, finds nothing, and writes."""
+    calls, real = [], eda.pinned_small
+    monkeypatch.setattr(eda, "pinned_small", lambda res, other=None: calls.append((res["header"]["cohort"], other and other["header"]["cohort"])) or real(res, other))
+    for cohort in ("diabetes", "all"):
+        r = synthetic_run(tmp_path, cohort)
+        r.run()
+        checked(r)
+    assert calls == [("diabetes", None), ("all", None), ("all", "diabetes")]
+    assert all((tmp_path / "reports" / f"{c}_icdr2" / f).exists() for c in ("all", "diabetes") for f in ("eda.json", "eda.md"))
+    # a report next to it that is not of the same label file (20 patients in all): refused, with the reason
+    (tmp_path / "reports" / "all_icdr2" / "eda.json").write_text(json.dumps(tiny_report("all", dict.fromkeys(AGES, 10), 40)), encoding="utf-8")
+    before = snapshot(tmp_path)
+    with pytest.raises(SystemExit, match="tidak cocok dengan laporan ini"):
+        synthetic_run(tmp_path, "diabetes").run()
+    after = snapshot(tmp_path)
+    assert {k: v for k, v in after.items() if "reports" in k} == {k: v for k, v in before.items() if "reports" in k}
+
+
 def test_a_split_with_a_small_class_is_merged_and_the_report_is_written(tmp_path):
     """A small class in a split does not stop the run and hides nothing: the validation splits become one row, and
     the development splits one row when that is still small. A test split with a small class keeps its row without
@@ -1556,6 +1721,14 @@ def test_figure_contents(root, tmp_path):
     assert [b.get_height() for b in fig.axes[1].patches] == [c["pct"] for c in sex["dev"].values()]
     assert all(b.get_facecolor() == matplotlib.colors.to_rgba(eda_figures.TOTAL) for b in fig.axes[1].patches)
     assert len(fig.axes[0].patches) == 2 * len(res["patients"]["usia"]["dev"]) and eda_figures.TOTAL_ONLY in texts(fig)
+    # review + QA (minor): in the figure of one patient group the legend with the grey entry was wider than the
+    # canvas. It is inside the canvas and below the panels, for one group and for two.
+    for groups in ({"Semua pasien": res}, {"Pasien diabetes": res, "Semua pasien": res}):
+        for fig in (eda_figures.fig_quality(groups), eda_figures.fig_age_sex(groups)):
+            renderer = fig.canvas.get_renderer()
+            box = fig.legends[0].get_window_extent(renderer)
+            assert 0 <= box.x0 < box.x1 <= fig.bbox.width and 0 <= box.y0, (len(groups), box)
+            assert box.y1 <= min(ax.get_tightbbox(renderer).y0 for ax in fig.axes), (len(groups), box)
 
 
 def test_gitignore_lets_in_the_eda_figures_and_the_auroc_table_only():
