@@ -4,7 +4,8 @@ The EDA figures for the paper, as PNG (300 dpi) and PDF, drawn from aggregate fi
 (python -m brset_fusion.eda), docs/literature/eda_literature.json (python -m brset_fusion.eda_literature) and, for
 our own AUROC, reports/*/final_holdout.json (read, never recomputed). No label file, image or run folder is opened.
 The report has no hidden cell: small categories are merged there and every count is rounded to a multiple of 5;
-the figures draw its rows and percentages as they are."""
+the figures draw its rows and percentages as they are, under the labels of the report. A table that the report
+prints without class columns ("versi total saja") is drawn as one grey bar per row: the share in total."""
 import argparse
 import json
 from pathlib import Path
@@ -20,6 +21,8 @@ from .eda_literature import FLAG, LIT, MIN_COMPARABLE, NA, NR, OUT, UNCLEAR  # n
 
 INK, MUTED, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 NONREF, REF, IMAGE, PATIENT, OURS = "#2a78d6", "#eb6834", "#1baf7a", "#6250d6", "#eb6834"  # validated palette slots
+TOTAL = "#8f8d86"  # a table without class columns: one bar for both classes together
+TOTAL_ONLY = "total (tabel ini tidak dibagi per kelas: satu kelas terlalu kecil)"
 GROUP_COLOR = {"ya": "#2a78d6", FLAG: "#1baf7a", "tidak": "#eb6834", NR: "#c9c7c0", NA: "#e4e3df", UNCLEAR: "#8f8d86"}
 COHORT = {"diabetes": "Pasien diabetes", "all": "Semua pasien"}
 REPORTED = {"ci_reported": "Interval kepercayaan (CI)", "calibration": "Kalibrasi", "subgroup_fairness": "Analisis subgrup",
@@ -38,16 +41,24 @@ def _style(ax, axis="y"):
     ax.tick_params(colors=MUTED, labelsize=7)
 
 
-def _bars(ax, labels, series: dict, ylabel):
+def _bars(ax, labels, series: dict, ylabel, total=()):
     """Grouped vertical bars. series: name -> (values, colour or one colour per bar). A value the report does not
-    give (None: its categories were merged, or it has no class columns) is drawn as – without a bar."""
+    give (None: its categories were merged, or it has no class columns) is drawn as – without a bar.
+    total: per label, the share in total where the table has no class columns (else None): one grey bar there, in
+    place of the bars of the series."""
     w = 0.8 / len(series)
+    total = list(total) or [None] * len(labels)
     for j, (name, (vals, color)) in enumerate(series.items()):
-        x = np.arange(len(labels)) - 0.4 + (j + 0.5) * w
-        ax.bar(x, [0 if v is None else v for v in vals], w * 0.9, color=color, label=name)
-        for xi, v in zip(x, vals):
-            ax.text(xi, v or 0, "–" if v is None else f"{v:.1f}", ha="center", va="bottom", fontsize=6, color=INK)
-    ax.set_xticks(range(len(labels)), [str(k).replace(" (", "\n(") for k in labels])
+        for i, v in enumerate(vals):
+            if total[i] is None:
+                x = i - 0.4 + (j + 0.5) * w
+                ax.bar(x, v or 0, w * 0.9, color=color[i] if isinstance(color, list) else color)
+                ax.text(x, v or 0, "–" if v is None else f"{v:.1f}", ha="center", va="bottom", fontsize=6, color=INK)
+    for i, v in enumerate(total):
+        if v is not None:
+            ax.bar(i, v, 0.72, color=TOTAL)
+            ax.text(i, v, f"{v:.1f}", ha="center", va="bottom", fontsize=6, color=INK)
+    ax.set_xticks(range(len(labels)), [str(k).replace(" (", "\n(").replace(" atau ", "\natau ") for k in labels])
     ax.set_ylabel(ylabel, fontsize=7, color=MUTED)
     ax.margins(y=0.15)
     if not labels:
@@ -60,12 +71,18 @@ def _panels(eda: dict, width=3.6):
     return plt.subplots(1, len(eda), figsize=(width * len(eda), 2.8), squeeze=False)
 
 
-def _finish(fig, eda, legend=None):
+def _finish(fig, eda, legend=None, total_only=False):
     if legend:
+        legend = legend + [Patch(color=TOTAL, label=TOTAL_ONLY)] * total_only
         fig.legend(handles=legend, loc="lower center", bbox_to_anchor=(0.5, 0.05), ncol=len(legend), fontsize=7, frameon=False)
     fig.text(0.01, 0.005, NOTE, ha="left", va="bottom", fontsize=6, color=MUTED)
     fig.tight_layout(rect=(0, 0.13, 1, 1))
     return fig
+
+
+def _no_classes(t: dict) -> bool:
+    """The report prints this table without class columns ("versi total saja")."""
+    return "classes" in t["note"]
 
 
 def _members(t: dict, label: str) -> list:
@@ -99,9 +116,9 @@ def fig_referable_split(eda: dict):
 
 
 def _inadequate(t: dict, key: str):
-    """% of a class with a not-adequate value: the `ya` row, or the sum over the rows whose values are all
-    `(kurang)`. None when the table does not tell them apart (merged with adequate values, no class columns, or not
-    printed)."""
+    """% of a class (key `pct_ref` / `pct_nonref`), or of all images (`pct`), with a not-adequate value: the `ya`
+    row, or the sum over the rows whose values are all `(kurang)`. None when the table does not tell them apart
+    (merged with adequate values, no class columns, or not printed)."""
     part = t["dev"] or {}
     if not part or key not in next(iter(part.values())):
         return None
@@ -112,28 +129,34 @@ def _inadequate(t: dict, key: str):
 
 
 def fig_quality(eda: dict):
-    """Share of images with a not-adequate quality label, among non-referable and referable images."""
+    """Share of images with a not-adequate quality label, among non-referable and referable images. A label whose
+    table has no class columns: one grey bar, the share among all images."""
     fig, axes = _panels(eda, width=4.6)
     for ax, (title, r) in zip(axes[0], eda.items()):
         q = r["quality"]
         _bars(ax, [k.replace("minimal satu label kurang", "minimal\nsatu label") for k in q],
               {"tidak referable": ([_inadequate(t, "pct_nonref") for t in q.values()], NONREF),
-               "referable": ([_inadequate(t, "pct_ref") for t in q.values()], REF)}, "% gambar dengan label kurang")
+               "referable": ([_inadequate(t, "pct_ref") for t in q.values()], REF)}, "% gambar dengan label kurang",
+              total=[_inadequate(t, "pct") if _no_classes(t) else None for t in q.values()])
         ax.set_title(title, fontsize=8, color=INK)
-    return _finish(fig, eda, [Patch(color=NONREF, label="tidak referable"), Patch(color=REF, label="referable")])
+    return _finish(fig, eda, [Patch(color=NONREF, label="tidak referable"), Patch(color=REF, label="referable")],
+                   any(_no_classes(t) for r in eda.values() for t in r["quality"].values()))
 
 
 def fig_age_sex(eda: dict):
     """Age band and sex of the development patients, as shares within each class (a patient is referable when any
-    image is); one row per patient group."""
+    image is); one row per patient group. A table without class columns: grey bars, the shares among all patients."""
     fig, axes = plt.subplots(len(eda), 2, figsize=(7.2, 2.6 * len(eda)), squeeze=False)
     for row, (title, r) in zip(axes, eda.items()):
         for ax, key in zip(row, ("usia", "jenis kelamin")):
             t = r["patients"][key]["dev"] or {}
-            _bars(ax, list(t), {"tidak referable": ([c.get("pct_nonref") for c in t.values()], NONREF),
-                                "referable": ([c.get("pct_ref") for c in t.values()], REF)}, "% pasien di kelas itu")
+            _bars(ax, list(t),
+                  {"tidak referable": ([c.get("pct_nonref") for c in t.values()], NONREF),
+                   "referable": ([c.get("pct_ref") for c in t.values()], REF)}, "% pasien di kelas itu",
+                  total=[c["pct"] if _no_classes(r["patients"][key]) else None for c in t.values()])
             ax.set_title(f"{title}: {key} (per pasien)", fontsize=8, color=INK)
-    return _finish(fig, eda, [Patch(color=NONREF, label="pasien tidak referable"), Patch(color=REF, label="pasien referable")])
+    return _finish(fig, eda, [Patch(color=NONREF, label="pasien tidak referable"), Patch(color=REF, label="pasien referable")],
+                   any(_no_classes(r["patients"][key]) for r in eda.values() for key in ("usia", "jenis kelamin")))
 
 
 def _hbars(ax, counts: dict, title):
