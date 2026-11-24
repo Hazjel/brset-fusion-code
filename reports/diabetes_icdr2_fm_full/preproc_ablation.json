@@ -1,0 +1,298 @@
+{
+  "header": {
+    "cohort": "diabetes",
+    "target": "DR_ICDR >= 2",
+    "subset_patients": null,
+    "image_size": 392,
+    "n_bootstrap": 2000,
+    "Cs": [
+      0.001,
+      0.01,
+      0.1,
+      1.0
+    ],
+    "counts": {
+      "train": {
+        "images": 1795,
+        "patients": 942,
+        "positives": 400
+      },
+      "val_a": {
+        "images": 198,
+        "patients": 101,
+        "positives": 50
+      },
+      "val_b": {
+        "images": 196,
+        "patients": 101,
+        "positives": 41
+      }
+    },
+    "checks": {
+      "patients_disjoint_across_splits": true,
+      "both_classes_in_every_split": true,
+      "splits_checked": [
+        "train",
+        "val_a",
+        "val_b"
+      ],
+      "prevalence_warnings": []
+    },
+    "backbones": {
+      "dinov2_b_518": {
+        "dim": 768,
+        "params_m": 86,
+        "image_size": 518,
+        "device": "cuda",
+        "fp16": true,
+        "batch_size": 32,
+        "n_reused": 0,
+        "n_extracted": 2189,
+        "extract_seconds": 96.2,
+        "peak_gpu_mb": 1636.2
+      },
+      "dinov2_b_graham": {
+        "dim": 768,
+        "params_m": 86,
+        "image_size": 392,
+        "device": "cuda",
+        "fp16": true,
+        "batch_size": 32,
+        "n_reused": 0,
+        "n_extracted": 2189,
+        "extract_seconds": 147.4,
+        "peak_gpu_mb": 1160.9
+      },
+      "dinov2_b_clahe": {
+        "dim": 768,
+        "params_m": 86,
+        "image_size": 392,
+        "device": "cuda",
+        "fp16": true,
+        "batch_size": 32,
+        "n_reused": 0,
+        "n_extracted": 2189,
+        "extract_seconds": 121.0,
+        "peak_gpu_mb": 1160.9
+      },
+      "dinov2_b_retina": {
+        "dim": 768,
+        "params_m": 86,
+        "image_size": 392,
+        "device": "cuda",
+        "fp16": true,
+        "batch_size": 32,
+        "n_reused": 0,
+        "n_extracted": 2189,
+        "extract_seconds": 117.4,
+        "peak_gpu_mb": 1160.9
+      },
+      "dinov2_b": {
+        "dim": 768,
+        "params_m": 86,
+        "image_size": 392,
+        "device": "cuda",
+        "fp16": true,
+        "batch_size": 32,
+        "n_reused": 2189,
+        "n_extracted": 0,
+        "extract_seconds": 0.0,
+        "peak_gpu_mb": null
+      }
+    },
+    "parameters": {
+      "retina_threshold": 10,
+      "clahe_clip_limit": 2.0,
+      "clahe_tile": 8,
+      "graham_sigma_div": 30,
+      "graham_mask_radius": 0.9
+    },
+    "stage3_auroc_mean": 0.9585117230945297,
+    "reference_reproduces_stage3": true,
+    "holdout_lock_existed": true,
+    "git_commit": "3c205b53d9e5ef8c26b2c9b909a3d6e2c6951008",
+    "created_utc": "2026-11-23T09:36:18+00:00"
+  },
+  "n_folds": 5,
+  "reference": "crop392",
+  "variants": {
+    "crop392": {
+      "backbone": "dinov2_b",
+      "what": "short side to the input size, then centre square crop (the pipeline so far, used in the holdout)",
+      "auroc_folds": [
+        0.9600240096038415,
+        0.9703208717115165,
+        0.9462173355978666,
+        0.9443877551020409,
+        0.971608643457383
+      ],
+      "auroc_mean": 0.9585117230945297,
+      "auroc_sd": 0.01288323290469247,
+      "auprc_mean": 0.8950601794044045,
+      "auprc_sd": 0.0366310328473568
+    },
+    "retina392": {
+      "backbone": "dinov2_b_retina",
+      "what": "crop to the bounding box of the retina field (red channel or channel mean above the threshold), pad to a square, resize: the black margins are removed and none of the retina is cut",
+      "auroc_folds": [
+        0.9531812725090036,
+        0.9704713743904642,
+        0.9444891391794047,
+        0.9545018007202881,
+        0.9710084033613445
+      ],
+      "auroc_mean": 0.958730398032101,
+      "auroc_sd": 0.01161988837853701,
+      "auprc_mean": 0.9024435539997331,
+      "auprc_sd": 0.032546884111304145,
+      "better_than_reference": false
+    },
+    "clahe392": {
+      "backbone": "dinov2_b_clahe",
+      "what": "retina392, then CLAHE on the L channel of LAB",
+      "auroc_folds": [
+        0.9527611044417768,
+        0.9704412738546746,
+        0.9397217007836477,
+        0.9501800720288115,
+        0.9572929171668667
+      ],
+      "auroc_mean": 0.9540794136551554,
+      "auroc_sd": 0.011192897270256559,
+      "auprc_mean": 0.8900041550050595,
+      "auprc_sd": 0.032730368993191844,
+      "better_than_reference": false
+    },
+    "graham392": {
+      "backbone": "dinov2_b_graham",
+      "what": "retina392, then Ben Graham: 4\u00b7img \u2212 4\u00b7blur + 128, cut to 0\u2013255, where blur is the Gaussian average (\u03c3 = size / sigma_div) of the retina pixels only; grey (128) outside the circular mask and outside the retina field",
+      "auroc_folds": [
+        0.9601140456182473,
+        0.9589127686472819,
+        0.9443699532195108,
+        0.9421968787515006,
+        0.9578331332533013
+      ],
+      "auroc_mean": 0.9526853558979684,
+      "auroc_sd": 0.00865476439262569,
+      "auprc_mean": 0.885095948687334,
+      "auprc_sd": 0.030143848571740985,
+      "better_than_reference": false
+    },
+    "crop518": {
+      "backbone": "dinov2_b_518",
+      "what": "as crop392 at 518 px, DINOv2's native resolution (37 \u00d7 37 patches)",
+      "auroc_folds": [
+        0.9630552220888355,
+        0.966708807416772,
+        0.9561097702690623,
+        0.9542617046818728,
+        0.9745798319327731
+      ],
+      "auroc_mean": 0.962943067277863,
+      "auroc_sd": 0.008241172150591235,
+      "auprc_mean": 0.9077088998174236,
+      "auprc_sd": 0.024135303900629224,
+      "better_than_reference": true
+    }
+  },
+  "deltas": {
+    "crop518 - graham392": {
+      "delta": 0.010257711379894752,
+      "ci95": [
+        0.0026060596658777275,
+        0.01815934536444542
+      ],
+      "n_skipped": 0,
+      "flagged": false
+    },
+    "crop518 - clahe392": {
+      "delta": 0.00886365362270769,
+      "ci95": [
+        0.00106472951545024,
+        0.017100736004104243
+      ],
+      "n_skipped": 0,
+      "flagged": false
+    },
+    "crop518 - retina392": {
+      "delta": 0.0042126692457621125,
+      "ci95": [
+        -0.002056315371884393,
+        0.010312374184731521
+      ],
+      "n_skipped": 0,
+      "flagged": false
+    },
+    "crop518 - crop392": {
+      "delta": 0.004431344183333463,
+      "ci95": [
+        0.00022875047478506665,
+        0.008597835030316435
+      ],
+      "n_skipped": 0,
+      "flagged": false
+    },
+    "graham392 - clahe392": {
+      "delta": -0.0013940577571870615,
+      "ci95": [
+        -0.009010804073766747,
+        0.006132478527159301
+      ],
+      "n_skipped": 0,
+      "flagged": false
+    },
+    "graham392 - retina392": {
+      "delta": -0.006045042134132639,
+      "ci95": [
+        -0.013230347654144093,
+        0.001015513684040102
+      ],
+      "n_skipped": 0,
+      "flagged": false
+    },
+    "graham392 - crop392": {
+      "delta": -0.005826367196561289,
+      "ci95": [
+        -0.013274927904128254,
+        0.0011133979478614303
+      ],
+      "n_skipped": 0,
+      "flagged": false
+    },
+    "clahe392 - retina392": {
+      "delta": -0.0046509843769455776,
+      "ci95": [
+        -0.011132137252955537,
+        0.0014740086357637485
+      ],
+      "n_skipped": 0,
+      "flagged": false
+    },
+    "clahe392 - crop392": {
+      "delta": -0.004432309439374227,
+      "ci95": [
+        -0.011940323407817022,
+        0.0031312832601353394
+      ],
+      "n_skipped": 0,
+      "flagged": false
+    },
+    "retina392 - crop392": {
+      "delta": 0.00021867493757135036,
+      "ci95": [
+        -0.0050412662819522055,
+        0.005853470529651225
+      ],
+      "n_skipped": 0,
+      "flagged": false
+    }
+  },
+  "reporting_rule": "Fixed before any result: this report is descriptive. A variant is called \"better\" only if the 95% CI of its \u0394AUROC against crop392 (paired patient bootstrap) in the whole diabetes cohort lies entirely above 0. The all-patients run is reported next to it and calls nothing better.",
+  "rule_applies": true,
+  "notes": [
+    "The final holdout was already run (2026-11-22) with crop392; its results stay the main results of the study.",
+    "This report is a sensitivity analysis based on cross-validation on the development data only. The test split is not read, and no final model is replaced.",
+    "A gain seen here is a CV result and must not be reported as a test-split result. Using the best variant on the test split would be a post-hoc analysis: it needs a separate decision of the owner, and this command has no option for it."
+  ]
+}
