@@ -1,0 +1,960 @@
+{
+  "header": {
+    "cohort": "diabetes",
+    "target": "DR_ICDR >= 2",
+    "min_cell": 10,
+    "development_splits": [
+      "train",
+      "val_a",
+      "val_b"
+    ],
+    "holdout_completed_utc": "2026-11-22T14:21:07+00:00",
+    "class_columns": true,
+    "notes": [
+      "Angka split test dibaca setelah holdout selesai (holdout_lock.json: attempt terakhir `completed`, 2026-11-22T14:21:07+00:00). Angka itu deskriptif saja dan tidak dipakai untuk memilih model, threshold atau pengaturan apa pun.",
+      "Tiap tabel menulis unitnya (`unit`: pasien atau gambar) dan punya dua bagian: `dev` = data pengembangan (train + val_a + val_b) dan `all` (\"semua\") = data pengembangan + split test. Bagian `dev` dihitung dari baris pengembangan saja: kategori dan jumlahnya tidak bergantung pada baris split test. Hanya baris `test` di tabel per split dan bagian `all` yang memakai baris split test.",
+      "Aturan sel kecil, langkah 1: tidak ada angka yang disembunyikan. Kategori digabung sampai setiap sel mewakili minimal 10 pasien: sel pengembangan, tiap kelasnya (referable dan tidak referable), sel test (\"semua\" dikurangi pengembangan) dan sel \"semua\". Rentang usia, derajat ICDR dan jumlah gambar digabung dengan tetangganya; kategori lain digabung dengan kategori kecil lain atau dengan kategori terkecil. Label gabungan menyebut isinya (`laki-laki atau tidak konsisten`, `kurang (0 atau 2)`); gabungan lebih dari 3 kategori dipendekkan. `merged` menulis isi tiap gabungan.",
+      "Aturan sel kecil, langkah 2: semua angka hitungan dibulatkan ke kelipatan 5 terdekat, masing-masing sendiri (sel, total kolom, jumlah pasien, jumlah gambar, baris per split), supaya tidak ada angka kecil yang bisa dihitung balik dari selisih atau jumlah angka lain. Karena itu jumlah baris bisa berbeda sedikit dari totalnya. Persentase dihitung dari angka yang sudah dibulatkan.",
+      "Usia, jenis kelamin, ICDR dan referable dihitung per pasien dan per gambar dengan kategori gabungan yang sama. Pada tabel per gambar, sel dihitung dalam pasien: minimal 10 pasien pemilik gambar di sel itu. `tidak konsisten` adalah nilai per pasien: di tabel per gambar, gabungan yang menyebutnya tidak berisi gambar dari kategori itu.",
+      "Versi total saja: kalau sebuah tabel tidak bisa diterbitkan dengan kolom per kelas (satu kelas terlalu kecil, sehingga semua kategorinya harus digabung), tabel itu dicoba sekali lagi tanpa kolom per kelas. Penggabungan lalu hanya memakai sel total, sel test dan sel \"semua\" (masing-masing minimal 10 pasien). Selnya hanya berisi `n`, dan `note.classes` menulis \"tidak dibagi per kelas karena satu kelas terlalu kecil\".",
+      "Bagian `all` memakai kategori bagian `dev`, digabung lebih jauh kalau sel test-nya kecil, jadi kategorinya bisa lebih sedikit.",
+      "Kalau versi total saja pun gagal (dengan semua kategori digabung masih ada sel di bawah 10 pasien, atau setelah penggabungan tinggal satu kategori), tabel (atau bagian) itu tidak diterbitkan dan `note` menulis alasannya. Kategori teratas jumlah gambar per pasien selalu ditulis terbuka (`≥ 2`), jadi laporan tidak menyebut jumlah gambar terbanyak. `class_columns` = false berarti salah satu kelas pasien di data pengembangan di bawah 10, sehingga tidak ada kolom per kelas.",
+      "Pasien referable = pasien dengan minimal satu gambar referable. ICDR per pasien = derajat tertinggi di antara gambar pasien itu. Nilai usia dan jenis kelamin pasien = nilai yang tercatat pada gambarnya; gambar tanpa nilai diabaikan, `kosong` = tidak ada gambar yang mencatatnya, `tidak konsisten` = gambar pasien itu mencatat nilai berbeda (untuk usia: rentang berbeda). Kategori tanpa anggota tidak ditampilkan.",
+      "Label kualitas \"memadai\" = nilai di schema.quality_adequate (definisi tahap 4, stage4.quality_flags); nilai lain, termasuk kosong, dihitung \"kurang\"."
+    ]
+  },
+  "counts": {
+    "images": {
+      "dev": 2190,
+      "all": 2580
+    },
+    "patients": {
+      "dev": 1145,
+      "all": 1345
+    }
+  },
+  "patients": {
+    "usia": {
+      "unit": "pasien",
+      "dev": {
+        "< 50 atau tidak konsisten": {
+          "n": 250,
+          "n_ref": 40,
+          "n_nonref": 210,
+          "pct": 21.8,
+          "pct_ref": 13.6,
+          "pct_nonref": 24.9,
+          "ref_rate": 16.0
+        },
+        "50–64": {
+          "n": 330,
+          "n_ref": 115,
+          "n_nonref": 215,
+          "pct": 28.8,
+          "pct_ref": 39.0,
+          "pct_nonref": 25.4,
+          "ref_rate": 34.8
+        },
+        "≥ 65": {
+          "n": 565,
+          "n_ref": 145,
+          "n_nonref": 425,
+          "pct": 49.3,
+          "pct_ref": 49.2,
+          "pct_nonref": 50.3,
+          "ref_rate": 25.7
+        }
+      },
+      "all": {
+        "< 50 atau tidak konsisten": {
+          "n": 295,
+          "pct": 21.9
+        },
+        "50–64": {
+          "n": 380,
+          "pct": 28.3
+        },
+        "≥ 65": {
+          "n": 670,
+          "pct": 49.8
+        }
+      },
+      "total": {
+        "dev": {
+          "n": 1145,
+          "n_ref": 295,
+          "n_nonref": 845
+        },
+        "all": {
+          "n": 1345
+        }
+      },
+      "merged": {
+        "dev": {
+          "< 50 atau tidak konsisten": [
+            "< 50",
+            "tidak konsisten"
+          ]
+        },
+        "all": {
+          "< 50 atau tidak konsisten": [
+            "< 50",
+            "tidak konsisten"
+          ]
+        }
+      },
+      "note": {}
+    },
+    "jenis kelamin": {
+      "unit": "pasien",
+      "dev": {
+        "perempuan": {
+          "n": 685,
+          "n_ref": 155,
+          "n_nonref": 535,
+          "pct": 59.8,
+          "pct_ref": 52.5,
+          "pct_nonref": 63.3,
+          "ref_rate": 22.6
+        },
+        "laki-laki atau tidak konsisten": {
+          "n": 460,
+          "n_ref": 145,
+          "n_nonref": 315,
+          "pct": 40.2,
+          "pct_ref": 49.2,
+          "pct_nonref": 37.3,
+          "ref_rate": 31.5
+        }
+      },
+      "all": {
+        "perempuan": {
+          "n": 815,
+          "pct": 60.6
+        },
+        "laki-laki atau tidak konsisten": {
+          "n": 530,
+          "pct": 39.4
+        }
+      },
+      "total": {
+        "dev": {
+          "n": 1145,
+          "n_ref": 295,
+          "n_nonref": 845
+        },
+        "all": {
+          "n": 1345
+        }
+      },
+      "merged": {
+        "dev": {
+          "laki-laki atau tidak konsisten": [
+            "laki-laki",
+            "tidak konsisten"
+          ]
+        },
+        "all": {
+          "laki-laki atau tidak konsisten": [
+            "laki-laki",
+            "tidak konsisten"
+          ]
+        }
+      },
+      "note": {}
+    },
+    "gambar per pasien": {
+      "unit": "pasien",
+      "dev": {
+        "1": {
+          "n": 100,
+          "n_ref": 40,
+          "n_nonref": 60,
+          "pct": 8.7,
+          "pct_ref": 13.6,
+          "pct_nonref": 7.1,
+          "ref_rate": 40.0
+        },
+        "≥ 2": {
+          "n": 1045,
+          "n_ref": 260,
+          "n_nonref": 785,
+          "pct": 91.3,
+          "pct_ref": 88.1,
+          "pct_nonref": 92.9,
+          "ref_rate": 24.9
+        }
+      },
+      "all": {
+        "1": {
+          "n": 115,
+          "pct": 8.6
+        },
+        "≥ 2": {
+          "n": 1230,
+          "pct": 91.4
+        }
+      },
+      "total": {
+        "dev": {
+          "n": 1145,
+          "n_ref": 295,
+          "n_nonref": 845
+        },
+        "all": {
+          "n": 1345
+        }
+      },
+      "merged": {
+        "dev": {
+          "≥ 2": [
+            "2",
+            "3 atau lebih"
+          ]
+        },
+        "all": {
+          "≥ 2": [
+            "2",
+            "3 atau lebih"
+          ]
+        }
+      },
+      "note": {}
+    },
+    "kedua mata difoto": {
+      "unit": "pasien",
+      "dev": {
+        "ya": {
+          "n": 1045,
+          "n_ref": 260,
+          "n_nonref": 785,
+          "pct": 91.3,
+          "pct_ref": 88.1,
+          "pct_nonref": 92.9,
+          "ref_rate": 24.9
+        },
+        "tidak": {
+          "n": 100,
+          "n_ref": 40,
+          "n_nonref": 60,
+          "pct": 8.7,
+          "pct_ref": 13.6,
+          "pct_nonref": 7.1,
+          "ref_rate": 40.0
+        }
+      },
+      "all": {
+        "ya": {
+          "n": 1230,
+          "pct": 91.4
+        },
+        "tidak": {
+          "n": 115,
+          "pct": 8.6
+        }
+      },
+      "total": {
+        "dev": {
+          "n": 1145,
+          "n_ref": 295,
+          "n_nonref": 845
+        },
+        "all": {
+          "n": 1345
+        }
+      },
+      "merged": {
+        "dev": {},
+        "all": {}
+      },
+      "note": {}
+    },
+    "ICDR tertinggi": {
+      "unit": "pasien",
+      "dev": {
+        "0": {
+          "n": 805,
+          "pct": 70.3
+        },
+        "1": {
+          "n": 45,
+          "pct": 3.9
+        },
+        "2": {
+          "n": 140,
+          "pct": 12.2
+        },
+        "3": {
+          "n": 30,
+          "pct": 2.6
+        },
+        "4": {
+          "n": 130,
+          "pct": 11.4
+        }
+      },
+      "all": {
+        "0–1": {
+          "n": 995,
+          "pct": 74.0
+        },
+        "2": {
+          "n": 160,
+          "pct": 11.9
+        },
+        "3–4": {
+          "n": 185,
+          "pct": 13.8
+        }
+      },
+      "total": {
+        "dev": {
+          "n": 1145
+        },
+        "all": {
+          "n": 1345
+        }
+      },
+      "merged": {
+        "dev": {},
+        "all": {
+          "0–1": [
+            "0",
+            "1"
+          ],
+          "3–4": [
+            "3",
+            "4"
+          ]
+        }
+      },
+      "note": {}
+    },
+    "referable": {
+      "unit": "pasien",
+      "dev": {
+        "referable": {
+          "n": 295,
+          "pct": 25.8
+        },
+        "tidak referable": {
+          "n": 845,
+          "pct": 73.8
+        }
+      },
+      "all": {
+        "referable": {
+          "n": 350,
+          "pct": 26.0
+        },
+        "tidak referable": {
+          "n": 995,
+          "pct": 74.0
+        }
+      },
+      "total": {
+        "dev": {
+          "n": 1145
+        },
+        "all": {
+          "n": 1345
+        }
+      },
+      "merged": {
+        "dev": {},
+        "all": {}
+      },
+      "note": {}
+    }
+  },
+  "images": {
+    "ICDR": {
+      "unit": "gambar",
+      "dev": {
+        "0": {
+          "n": 1610,
+          "pct": 73.5
+        },
+        "1": {
+          "n": 85,
+          "pct": 3.9
+        },
+        "2": {
+          "n": 245,
+          "pct": 11.2
+        },
+        "3": {
+          "n": 45,
+          "pct": 2.1
+        },
+        "4": {
+          "n": 200,
+          "pct": 9.1
+        }
+      },
+      "all": {
+        "0–1": {
+          "n": 1995,
+          "pct": 77.3
+        },
+        "2": {
+          "n": 290,
+          "pct": 11.2
+        },
+        "3–4": {
+          "n": 295,
+          "pct": 11.4
+        }
+      },
+      "total": {
+        "dev": {
+          "n": 2190
+        },
+        "all": {
+          "n": 2580
+        }
+      },
+      "merged": {
+        "dev": {},
+        "all": {
+          "0–1": [
+            "0",
+            "1"
+          ],
+          "3–4": [
+            "3",
+            "4"
+          ]
+        }
+      },
+      "note": {}
+    },
+    "referable": {
+      "unit": "gambar",
+      "dev": {
+        "referable": {
+          "n": 490,
+          "pct": 22.4
+        },
+        "tidak referable": {
+          "n": 1700,
+          "pct": 77.6
+        }
+      },
+      "all": {
+        "referable": {
+          "n": 585,
+          "pct": 22.7
+        },
+        "tidak referable": {
+          "n": 1995,
+          "pct": 77.3
+        }
+      },
+      "total": {
+        "dev": {
+          "n": 2190
+        },
+        "all": {
+          "n": 2580
+        }
+      },
+      "merged": {
+        "dev": {},
+        "all": {}
+      },
+      "note": {}
+    },
+    "usia": {
+      "unit": "gambar",
+      "dev": {
+        "< 50 atau tidak konsisten": {
+          "n": 490,
+          "n_ref": 65,
+          "n_nonref": 425,
+          "pct": 22.4,
+          "pct_ref": 13.3,
+          "pct_nonref": 25.0,
+          "ref_rate": 13.3
+        },
+        "50–64": {
+          "n": 625,
+          "n_ref": 195,
+          "n_nonref": 430,
+          "pct": 28.5,
+          "pct_ref": 39.8,
+          "pct_nonref": 25.3,
+          "ref_rate": 31.2
+        },
+        "≥ 65": {
+          "n": 1075,
+          "n_ref": 230,
+          "n_nonref": 845,
+          "pct": 49.1,
+          "pct_ref": 46.9,
+          "pct_nonref": 49.7,
+          "ref_rate": 21.4
+        }
+      },
+      "all": {
+        "< 50 atau tidak konsisten": {
+          "n": 575,
+          "pct": 22.3
+        },
+        "50–64": {
+          "n": 725,
+          "pct": 28.1
+        },
+        "≥ 65": {
+          "n": 1275,
+          "pct": 49.4
+        }
+      },
+      "total": {
+        "dev": {
+          "n": 2190,
+          "n_ref": 490,
+          "n_nonref": 1700
+        },
+        "all": {
+          "n": 2580
+        }
+      },
+      "merged": {
+        "dev": {
+          "< 50 atau tidak konsisten": [
+            "< 50",
+            "tidak konsisten"
+          ]
+        },
+        "all": {
+          "< 50 atau tidak konsisten": [
+            "< 50",
+            "tidak konsisten"
+          ]
+        }
+      },
+      "note": {}
+    },
+    "jenis kelamin": {
+      "unit": "gambar",
+      "dev": {
+        "perempuan": {
+          "n": 1320,
+          "n_ref": 250,
+          "n_nonref": 1070,
+          "pct": 60.3,
+          "pct_ref": 51.0,
+          "pct_nonref": 62.9,
+          "ref_rate": 18.9
+        },
+        "laki-laki atau tidak konsisten": {
+          "n": 870,
+          "n_ref": 240,
+          "n_nonref": 630,
+          "pct": 39.7,
+          "pct_ref": 49.0,
+          "pct_nonref": 37.1,
+          "ref_rate": 27.6
+        }
+      },
+      "all": {
+        "perempuan": {
+          "n": 1570,
+          "pct": 60.9
+        },
+        "laki-laki atau tidak konsisten": {
+          "n": 1010,
+          "pct": 39.1
+        }
+      },
+      "total": {
+        "dev": {
+          "n": 2190,
+          "n_ref": 490,
+          "n_nonref": 1700
+        },
+        "all": {
+          "n": 2580
+        }
+      },
+      "merged": {
+        "dev": {
+          "laki-laki atau tidak konsisten": [
+            "laki-laki",
+            "tidak konsisten"
+          ]
+        },
+        "all": {
+          "laki-laki atau tidak konsisten": [
+            "laki-laki",
+            "tidak konsisten"
+          ]
+        }
+      },
+      "note": {}
+    },
+    "kamera": {
+      "unit": "gambar",
+      "dev": {
+        "Canon CR": {
+          "n": 2145,
+          "pct": 97.9
+        },
+        "NIKON NF5050": {
+          "n": 40,
+          "pct": 1.8
+        }
+      },
+      "all": null,
+      "total": {
+        "dev": {
+          "n": 2190
+        }
+      },
+      "merged": {
+        "dev": {}
+      },
+      "note": {
+        "classes": "tidak dibagi per kelas karena satu kelas terlalu kecil",
+        "all": "tidak diterbitkan: setelah penggabungan tinggal satu kategori"
+      }
+    },
+    "mata": {
+      "unit": "gambar",
+      "dev": {
+        "kanan": {
+          "n": 1095,
+          "n_ref": 245,
+          "n_nonref": 845,
+          "pct": 50.0,
+          "pct_ref": 50.0,
+          "pct_nonref": 49.7,
+          "ref_rate": 22.4
+        },
+        "kiri": {
+          "n": 1095,
+          "n_ref": 245,
+          "n_nonref": 850,
+          "pct": 50.0,
+          "pct_ref": 50.0,
+          "pct_nonref": 50.0,
+          "ref_rate": 22.4
+        }
+      },
+      "all": {
+        "kanan": {
+          "n": 1290,
+          "pct": 50.0
+        },
+        "kiri": {
+          "n": 1290,
+          "pct": 50.0
+        }
+      },
+      "total": {
+        "dev": {
+          "n": 2190,
+          "n_ref": 490,
+          "n_nonref": 1700
+        },
+        "all": {
+          "n": 2580
+        }
+      },
+      "merged": {
+        "dev": {},
+        "all": {}
+      },
+      "note": {}
+    }
+  },
+  "quality": {
+    "focus": {
+      "unit": "gambar",
+      "dev": {
+        "1 (memadai)": {
+          "n": 2115,
+          "pct": 96.6
+        },
+        "2 (kurang)": {
+          "n": 75,
+          "pct": 3.4
+        }
+      },
+      "all": {
+        "kurang (0 atau 2)": {
+          "n": 90,
+          "pct": 3.5
+        },
+        "1 (memadai)": {
+          "n": 2490,
+          "pct": 96.5
+        }
+      },
+      "total": {
+        "dev": {
+          "n": 2190
+        },
+        "all": {
+          "n": 2580
+        }
+      },
+      "merged": {
+        "dev": {},
+        "all": {
+          "kurang (0 atau 2)": [
+            "0 (kurang)",
+            "2 (kurang)"
+          ]
+        }
+      },
+      "note": {
+        "classes": "tidak dibagi per kelas karena satu kelas terlalu kecil"
+      }
+    },
+    "illumination": {
+      "unit": "gambar",
+      "dev": null,
+      "all": null,
+      "total": {},
+      "merged": {},
+      "note": {
+        "dev": "tidak diterbitkan: setelah penggabungan tinggal satu kategori",
+        "all": "tidak diterbitkan: setelah penggabungan tinggal satu kategori"
+      }
+    },
+    "image_field": {
+      "unit": "gambar",
+      "dev": {
+        "1 (memadai)": {
+          "n": 2095,
+          "n_ref": 475,
+          "n_nonref": 1620,
+          "pct": 95.7,
+          "pct_ref": 96.9,
+          "pct_nonref": 95.3,
+          "ref_rate": 22.7
+        },
+        "2 (kurang)": {
+          "n": 95,
+          "n_ref": 15,
+          "n_nonref": 80,
+          "pct": 4.3,
+          "pct_ref": 3.1,
+          "pct_nonref": 4.7,
+          "ref_rate": 15.8
+        }
+      },
+      "all": null,
+      "total": {
+        "dev": {
+          "n": 2190,
+          "n_ref": 490,
+          "n_nonref": 1700
+        }
+      },
+      "merged": {
+        "dev": {}
+      },
+      "note": {
+        "all": "tidak diterbitkan: setelah penggabungan tinggal satu kategori"
+      }
+    },
+    "artifacts": {
+      "unit": "gambar",
+      "dev": null,
+      "all": null,
+      "total": {},
+      "merged": {},
+      "note": {
+        "dev": "tidak diterbitkan: setelah penggabungan tinggal satu kategori",
+        "all": "tidak diterbitkan: setelah penggabungan tinggal satu kategori"
+      }
+    },
+    "minimal satu label kurang": {
+      "unit": "gambar",
+      "dev": {
+        "ya": {
+          "n": 170,
+          "n_ref": 25,
+          "n_nonref": 150,
+          "pct": 7.8,
+          "pct_ref": 5.1,
+          "pct_nonref": 8.8,
+          "ref_rate": 14.7
+        },
+        "tidak": {
+          "n": 2015,
+          "n_ref": 465,
+          "n_nonref": 1550,
+          "pct": 92.0,
+          "pct_ref": 94.9,
+          "pct_nonref": 91.2,
+          "ref_rate": 23.1
+        }
+      },
+      "all": {
+        "ya": {
+          "n": 200,
+          "pct": 7.8
+        },
+        "tidak": {
+          "n": 2380,
+          "pct": 92.2
+        }
+      },
+      "total": {
+        "dev": {
+          "n": 2190,
+          "n_ref": 490,
+          "n_nonref": 1700
+        },
+        "all": {
+          "n": 2580
+        }
+      },
+      "merged": {
+        "dev": {},
+        "all": {}
+      },
+      "note": {}
+    }
+  },
+  "missing": {
+    "diabetes_time": {
+      "unit": "gambar",
+      "dev": {
+        "kosong": {
+          "n": 590,
+          "n_ref": 130,
+          "n_nonref": 460,
+          "pct": 26.9,
+          "pct_ref": 26.5,
+          "pct_nonref": 27.1,
+          "ref_rate": 22.0
+        },
+        "terisi": {
+          "n": 1600,
+          "n_ref": 360,
+          "n_nonref": 1235,
+          "pct": 73.1,
+          "pct_ref": 73.5,
+          "pct_nonref": 72.6,
+          "ref_rate": 22.5
+        }
+      },
+      "all": {
+        "kosong": {
+          "n": 670,
+          "pct": 26.0
+        },
+        "terisi": {
+          "n": 1905,
+          "pct": 73.8
+        }
+      },
+      "total": {
+        "dev": {
+          "n": 2190,
+          "n_ref": 490,
+          "n_nonref": 1700
+        },
+        "all": {
+          "n": 2580
+        }
+      },
+      "merged": {
+        "dev": {},
+        "all": {}
+      },
+      "note": {}
+    },
+    "insulin_use": {
+      "unit": "gambar",
+      "dev": {
+        "kosong": {
+          "n": 750,
+          "n_ref": 150,
+          "n_nonref": 600,
+          "pct": 34.2,
+          "pct_ref": 30.6,
+          "pct_nonref": 35.3,
+          "ref_rate": 20.0
+        },
+        "terisi": {
+          "n": 1435,
+          "n_ref": 340,
+          "n_nonref": 1095,
+          "pct": 65.5,
+          "pct_ref": 69.4,
+          "pct_nonref": 64.4,
+          "ref_rate": 23.7
+        }
+      },
+      "all": {
+        "kosong": {
+          "n": 865,
+          "pct": 33.5
+        },
+        "terisi": {
+          "n": 1710,
+          "pct": 66.3
+        }
+      },
+      "total": {
+        "dev": {
+          "n": 2190,
+          "n_ref": 490,
+          "n_nonref": 1700
+        },
+        "all": {
+          "n": 2580
+        }
+      },
+      "merged": {
+        "dev": {},
+        "all": {}
+      },
+      "note": {}
+    }
+  },
+  "age_years": {
+    "unit": "pasien",
+    "median": 64
+  },
+  "splits": {
+    "train": {
+      "images": 1795,
+      "patients": 940,
+      "referable_images": 400,
+      "referable_patients": 245,
+      "pct_referable_images": 22.3,
+      "pct_referable_patients": 26.1
+    },
+    "val_a": {
+      "images": 200,
+      "patients": 100,
+      "referable_images": 50,
+      "referable_patients": 25,
+      "pct_referable_images": 25.0,
+      "pct_referable_patients": 25.0
+    },
+    "val_b": {
+      "images": 195,
+      "patients": 100,
+      "referable_images": 40,
+      "referable_patients": 25,
+      "pct_referable_images": 20.5,
+      "pct_referable_patients": 25.0
+    },
+    "test": {
+      "images": 390,
+      "patients": 200,
+      "referable_images": 95,
+      "referable_patients": 50,
+      "pct_referable_images": 24.4,
+      "pct_referable_patients": 25.0
+    }
+  }
+}
