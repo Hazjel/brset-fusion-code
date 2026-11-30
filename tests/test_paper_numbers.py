@@ -67,7 +67,9 @@ def test_tables_and_reference_list_are_built_from_the_reports():
     for rel, text in build.build().items():
         assert read(rel) == text, f"paper/{rel} is not what `python paper/build.py` writes"
     draft = read("draft.md")
-    assert set(re.findall(r"<!-- BEGIN (\S+) -->", draft)) == {*build.TABLES, "references"}
+    for name in (*build.TABLES, "references"):  # every block is there once, opened and closed
+        assert draft.count(f"<!-- BEGIN {name} -->") == draft.count(f"<!-- END {name} -->") == 1, name
+    assert set(re.findall(r"<!-- (?:BEGIN|END) (\S+) -->", draft)) == {*build.TABLES, "references"}
 
 
 def test_numbers_md_agrees_with_its_sources():
