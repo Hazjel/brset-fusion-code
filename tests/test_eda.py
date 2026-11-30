@@ -1731,6 +1731,32 @@ def test_figure_contents(root, tmp_path):
             assert box.y1 <= min(ax.get_tightbbox(renderer).y0 for ax in fig.axes), (len(groups), box)
 
 
+def test_english_figures_have_no_indonesian_text(root, tmp_path):
+    """--lang en (for the paper): the same figures as en_<name>, with every label in English."""
+    write_synthetic_eda(root, tmp_path / "gen")
+    written = eda_figures.figures(root, tmp_path / "en", lang="en")
+    assert sorted(f.name for f in written) == sorted(f"en_{n}.{e}" for e in ("png", "pdf") for n in (
+        "lit_overview", "lit_split", "lit_reporting", "lit_auroc", "eda_icdr", "eda_referable_split", "eda_quality", "eda_age_sex"))
+    assert eda_figures.EN
+    lit = json.loads((root / eda_literature.LIT / eda_literature.OUT).read_text(encoding="utf-8"))
+    groups = eda_figures.load_eda(root)
+    assert list(groups)[0] == "Diabetes cohort"
+    figs = [eda_figures.fig_lit_overview(lit), eda_figures.fig_lit_split(lit), eda_figures.fig_lit_reporting(lit),
+            eda_figures.fig_lit_auroc(lit, eda_figures.our_results(root)), eda_figures.fig_icdr(groups),
+            eda_figures.fig_referable_split(groups), eda_figures.fig_quality(groups), eda_figures.fig_age_sex(groups)]
+    for fig in figs:
+        fig.canvas.draw()  # tick labels get their text when drawn
+    said = " | ".join(texts(fig) for fig in figs).lower()
+    assert "this study: diabetes cohort, per patient (f1)" in said and "not reported" in said and "female" in said
+    for word in ("gambar", "pasien", "tidak", "atau", "kosong", "usia", "kelamin", "studi", "penelitian", "kurang", "ya",
+                 "perempuan", "laki", "tahun", "jenis", "topik", "tabel", "kalibrasi", "kode", "validasi", "sebanding",
+                 "jumlah", "pengembangan", "dirujuk", "disebut", "hanya", "angka"):
+        assert not re.search(rf"(?<![\w-]){word}(?![\w-])", said), word
+    eda_figures.plt.close("all")
+    eda_figures.figures(root, tmp_path / "id")  # the default is Indonesian again
+    assert not eda_figures.EN and "Pasien diabetes" in eda_figures.load_eda(root)
+
+
 def test_gitignore_lets_in_the_eda_figures_and_the_auroc_table_only():
     if not shutil.which("git"):
         pytest.skip("git not available")

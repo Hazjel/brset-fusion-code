@@ -25,7 +25,7 @@ Insert them at these widths without rescaling, and check the target journal's mi
      - F3: attention pooling (secondary; fixed hyperparameters from `stage4.f3`, not tuned; 3 seeds).
 
    For K1 and K2 separately, the variant with the highest mean CV AUROC enters the final list only if the 95% CI of its paired ΔAUROC against the baseline (Q0, F0) lies above 0; otherwise the baseline enters. F3 and the exploratory Q+F combination take no part in the rule. "Keep baseline Q0" means that no K1 candidate met this rule; it does not show the absence of an effect. The ΔAUROC values shown are from the diabetes cohort.
-7. **Final test (planned).** The final models (Q0 per image, F1 per patient) are evaluated once on the test split. Reported: AUROC with 95% CI, AUPRC, sensitivity and specificity at the val_b threshold, and calibration. The AUROC is compared with the values reported by earlier BRSET studies.
+7. **Final test (done once).** The final models (Q0 per image, F1 per patient) were evaluated once on the test split, after they had been locked. Reported: AUROC with 95% CI, AUPRC, sensitivity and specificity at the val_b threshold, and calibration. The AUROC is compared with the values reported by earlier BRSET studies.
 
 Steps 5 and 6 (shaded) use the development data only.
 

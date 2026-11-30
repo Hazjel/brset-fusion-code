@@ -402,6 +402,7 @@ Run after `--stage split` and after the holdout of the same preset (CPU, no GPU)
 python -m brset_fusion.eda --config config.local.yaml --preset configs/fm_diabetes_full.yaml   # reports/diabetes_icdr2_fm_full/eda.json, eda.md
 python -m brset_fusion.eda --config config.local.yaml --preset configs/fm_all_full.yaml        # reports/all_icdr2_fm_full/eda.json, eda.md
 python -m brset_fusion.eda_figures                # figures/eda/*.png (300 dpi) and *.pdf, from the aggregate files
+python -m brset_fusion.eda_figures --lang en      # the same figures with English text, as figures/eda/en_*.png and .pdf (for the paper)
 python -X utf8 -c "from nbclient.cli import main; main()" notebooks/eda.ipynb --inplace   # fills part A of the notebook
 ```
 

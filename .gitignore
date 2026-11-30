@@ -28,3 +28,15 @@ embed_cache/
 __pycache__/
 .venv/
 .pytest_cache/
+# Manuscript build (paper/latex/build.ps1) and the Overleaf zip: made locally, never committed
+paper/latex/main.pdf
+paper/latex/*.aux
+paper/latex/*.log
+paper/latex/*.bbl
+paper/latex/*.blg
+paper/latex/*.out
+paper/latex/*.toc
+paper/latex/*.fls
+paper/latex/*.fdb_latexmk
+paper/latex/*.synctex.gz
+*.zip

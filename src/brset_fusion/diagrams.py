@@ -340,7 +340,7 @@ def methodology():
     arrow(ax, (14.8, 4.1), (15.2, 4.1), lw=1.0)
 
     x, w = 15.2, 5.6  # 7
-    card(ax, x, y, w, h, "7", "Final test (planned)", red, ls=(0, (4, 3)))
+    card(ax, x, y, w, h, "7", "Final test (done once)", red)
     box(ax, x + 0.25, 5.15, w - 0.5, 1.2, "Final models\nQ0 per image · F1 per patient", "#fef9e7", ec="#b7950b",
         fs=6.5, bold=True)
     arrow(ax, (x + w / 2, 5.15), (x + w / 2, 4.75))
