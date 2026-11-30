@@ -7,7 +7,8 @@ The report has no hidden cell: small categories are merged there and every count
 the figures draw its rows and percentages as they are, under the labels of the report. A table that the report
 prints without class columns ("versi total saja") is drawn as one grey bar per row: the share in total.
 --lang en writes the same figures with English text as en_<name>.png and .pdf (for the paper); the default,
-Indonesian, is for the notebook."""
+Indonesian, is for the notebook. The English figures of the manuscript are drawn at its text width (PRINT_WIDTH),
+with one panel below the other, and are placed there unscaled: their text prints at 6 pt or more."""
 import argparse
 import json
 import re
@@ -37,6 +38,12 @@ CAVEAT = ("Angka paper lain memakai split dan kelompok pasien yang berbeda,\nseh
           "dengan penelitian ini.")
 
 EN = False  # set by figures(lang=...): English text
+PRINT_WIDTH = 5.1  # inches; the text of the manuscript (sn-jnl) is 31 pc = 5.17 in wide
+
+
+def _size(width, height, print_height=None):
+    """Figure size: as given, or at the print width for an English figure."""
+    return (PRINT_WIDTH, print_height or height) if EN else (width, height)
 # Labels that come from the reports (keys of the JSON files) and the names above, phrase by phrase.
 LABEL_EN = {"usia": "age", "jenis kelamin": "sex", "perempuan": "female", "laki-laki": "male", "tidak konsisten": "inconsistent",
             "kosong": "missing", "atau": "or", "kurang": "inadequate", "memadai": "adequate", "ya": "yes", "tidak": "no",
@@ -98,6 +105,9 @@ def _bars(ax, labels, series: dict, ylabel, total=()):
 
 
 def _panels(eda: dict, width=3.6):
+    """One panel per patient group: side by side, or one below the other at the print width (English)."""
+    if EN:
+        return plt.subplots(len(eda), 1, figsize=(PRINT_WIDTH, 2.5 * len(eda)), squeeze=False)
     return plt.subplots(1, len(eda), figsize=(width * len(eda), 2.8), squeeze=False)
 
 
@@ -129,7 +139,7 @@ def _members(t: dict, label: str) -> list:
 def fig_icdr(eda: dict):
     """Share of the development images per ICDR grade (or merged grades), one panel per patient group."""
     fig, axes = _panels(eda)
-    for ax, (title, r) in zip(axes[0], eda.items()):
+    for ax, (title, r) in zip(axes.flat, eda.items()):
         t, thr = r["images"]["ICDR"], int(r["header"]["target"].split(">= ")[1])
         part = t["dev"] or {}
         kinds = [{int(g) >= thr for g in _members(t, k)} for k in part]  # a merged row can hold both classes
@@ -144,7 +154,7 @@ def fig_icdr(eda: dict):
 def fig_referable_split(eda: dict):
     """Referable share per split, per image and per patient: the splits are balanced."""
     fig, axes = _panels(eda)
-    for ax, (title, r) in zip(axes[0], eda.items()):
+    for ax, (title, r) in zip(axes.flat, eda.items()):
         s = r["splits"]
         _bars(ax, list(s), {"per gambar": ([v.get("pct_referable_images") for v in s.values()], IMAGE),
                             "per pasien": ([v.get("pct_referable_patients") for v in s.values()], PATIENT)}, "% referable")
@@ -170,7 +180,7 @@ def fig_quality(eda: dict):
     """Share of images with a not-adequate quality label, among non-referable and referable images. A label whose
     table has no class columns: one grey bar, the share among all images."""
     fig, axes = _panels(eda, width=4.6)
-    for ax, (title, r) in zip(axes[0], eda.items()):
+    for ax, (title, r) in zip(axes.flat, eda.items()):
         q = r["quality"]
         _bars(ax, [k.replace("minimal satu label kurang", _t("minimal\nsatu label", "at least\none label")) for k in q],
               {"tidak referable": ([_inadequate(t, "pct_nonref") for t in q.values()], NONREF),
@@ -185,7 +195,8 @@ def fig_quality(eda: dict):
 def fig_age_sex(eda: dict):
     """Age band and sex of the development patients, as shares within each class (a patient is referable when any
     image is); one row per patient group. A table without class columns: grey bars, the shares among all patients."""
-    fig, axes = plt.subplots(len(eda), 2, figsize=(7.2, 2.6 * len(eda)), squeeze=False)
+    fig, axes = plt.subplots(len(eda), 2, figsize=_size(7.2, 2.6 * len(eda)), squeeze=False,
+                             gridspec_kw={"width_ratios": [1.7, 1] if EN else [1, 1]})  # age has more bars than sex
     for row, (title, r) in zip(axes, eda.items()):
         for ax, key in zip(row, ("usia", "jenis kelamin")):
             t = r["patients"][key]["dev"] or {}
@@ -194,7 +205,7 @@ def fig_age_sex(eda: dict):
                    "referable": ([c.get("pct_ref") for c in t.values()], REF)},
                   _t("% pasien di kelas itu", "% of the patients of that class"),
                   total=[c["pct"] if _no_classes(r["patients"][key]) else None for c in t.values()])
-            ax.set_title(f"{title}: {_label(key)} ({_t('per pasien', 'per patient')})", fontsize=8, color=INK)
+            ax.set_title(f"{title}: {_label(key)}{_t(' (per pasien)', '')}", fontsize=8, color=INK)  # English: narrow panel
     return _finish(fig, eda, [Patch(color=NONREF, label=_t("pasien tidak referable", "non-referable patients")),
                               Patch(color=REF, label=_t("pasien referable", "referable patients"))],
                    any(_no_classes(r["patients"][key]) for r in eda.values() for key in ("usia", "jenis kelamin")))
@@ -212,7 +223,7 @@ def _hbars(ax, counts: dict, title):
 
 def fig_lit_overview(lit: dict):
     """Number of studies per year, publication type, stated BRSET version and topic."""
-    fig, axes = plt.subplots(2, 2, figsize=(7.2, 5.4), gridspec_kw={"height_ratios": [1, 1.6]})
+    fig, axes = plt.subplots(2, 2, figsize=_size(7.2, 5.4, 6.2), gridspec_kw={"height_ratios": [1, 1.6]})
     for ax, (key, title) in zip(axes.flat, COUNTED.items()):
         c = lit["counts"][key]
         if key == "topic_group":  # 59 topics: those with at least 2 studies, the rest in one bar
@@ -229,7 +240,7 @@ def fig_lit_overview(lit: dict):
 
 def fig_lit_split(lit: dict):
     """How the studies split their data."""
-    fig, ax = plt.subplots(figsize=(5.2, 2.4))
+    fig, ax = plt.subplots(figsize=_size(5.2, 2.4))
     n = lit["n_studies"]
     _hbars(ax, {_label(k): v["n"] for k, v in lit["split_strategy"].items()},
            _t(f"Cara membagi data di {n} studi BRSET", f"How the {n} BRSET studies split their data"))
@@ -240,7 +251,7 @@ def fig_lit_split(lit: dict):
 
 def fig_lit_reporting(lit: dict):
     """What the studies report: one stacked bar per item, one segment per group."""
-    fig, ax = plt.subplots(figsize=(7.2, 3.2))
+    fig, ax = plt.subplots(figsize=_size(7.2, 3.2))
     rows = list(REPORTED)[::-1]
     for g, color in GROUP_COLOR.items():
         left = [sum(v["n"] for k, v in lit["reporting"][c].items() if list(GROUP_COLOR).index(k) < list(GROUP_COLOR).index(g))
