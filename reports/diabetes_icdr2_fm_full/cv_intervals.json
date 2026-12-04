@@ -1,0 +1,974 @@
+{
+  "header": {
+    "cohort": "diabetes",
+    "target": "DR_ICDR >= 2",
+    "n_folds": 5,
+    "ratio_test_train": 0.25,
+    "df": 4,
+    "t_critical": 2.7764451051977934,
+    "se_factor": 0.6708203932499369,
+    "level": 0.95,
+    "interval_a": "paired patient bootstrap over fixed out-of-fold predictions, copied from the stage reports (2.5th and 97.5th percentiles)",
+    "interval_b": "corrected resampled t-interval (inference.corrected_cv_t): mean of the fold differences \u00b1 t * sqrt((1/J + n_test/n_train) * S^2), n_test/n_train = 1/(J - 1)",
+    "reads": "aggregate reports of this folder only (fold AUROCs)"
+  },
+  "contrasts": {
+    "backbone: dinov2_s - retfound_green": {
+      "group": "backbone",
+      "contrast": "dinov2_s - retfound_green",
+      "source": "fm_cv.json",
+      "unit": "image",
+      "a": {
+        "delta": -0.009137105812200619,
+        "ci95": [
+          -0.017803341947553675,
+          -0.0012371395033466078
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": -0.009137105812200619,
+        "ci95": [
+          -0.01993112823462028,
+          0.0016569166102190416
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          -0.004951980792316957,
+          -0.001806032147372294,
+          -0.01632847650546765,
+          -0.012304921968787408,
+          -0.010294117647058787
+        ],
+        "sd_fold_deltas": 0.005795460735504764
+      },
+      "excludes_0": {
+        "a": true,
+        "b": false
+      }
+    },
+    "backbone: dinov2_s - dinov2_b": {
+      "group": "backbone",
+      "contrast": "dinov2_s - dinov2_b",
+      "source": "fm_cv.json",
+      "unit": "image",
+      "a": {
+        "delta": -0.009531089632599276,
+        "ci95": [
+          -0.017093498189393253,
+          -0.002289839999946287
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": -0.009531089632599276,
+        "ci95": [
+          -0.02017246393426006,
+          0.001110284669061509
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          -0.0043817527010804325,
+          -0.005327794834748101,
+          -0.010965108310241112,
+          -0.008343337334933976,
+          -0.018637454981992763
+        ],
+        "sd_fold_deltas": 0.005713501836811988
+      },
+      "excludes_0": {
+        "a": true,
+        "b": false
+      }
+    },
+    "backbone: retfound_green - dinov2_b": {
+      "group": "backbone",
+      "contrast": "retfound_green - dinov2_b",
+      "source": "fm_cv.json",
+      "unit": "image",
+      "a": {
+        "delta": -0.00039398382039865785,
+        "ci95": [
+          -0.008347093776686474,
+          0.007634191121498412
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": -0.00039398382039865785,
+        "ci95": [
+          -0.010848170922564656,
+          0.01006020328176734
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          0.0005702280912365243,
+          -0.0035217626873758068,
+          0.005363368195226537,
+          0.003961584633853432,
+          -0.008343337334933976
+        ],
+        "sd_fold_deltas": 0.005612998426460729
+      },
+      "excludes_0": {
+        "a": false,
+        "b": false
+      }
+    },
+    "K1: Q1 - Q0": {
+      "group": "K1",
+      "contrast": "Q1 - Q0",
+      "source": "stage4_cv.json",
+      "unit": "image",
+      "a": {
+        "delta": 5.411783020170535e-05,
+        "ci95": [
+          -0.0004368343337210168,
+          0.0005270246322221443
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": 5.411783020170535e-05,
+        "ci95": [
+          -0.0002980581795020611,
+          0.0004062938399054718
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          0.00030012004801927006,
+          9.030160736855919e-05,
+          -2.9796489973477058e-05,
+          -0.00021008403361344463,
+          0.0001200480192076192
+        ],
+        "sd_fold_deltas": 0.0001890881968139727
+      },
+      "excludes_0": {
+        "a": false,
+        "b": false
+      }
+    },
+    "K1: Q2 - Q0": {
+      "group": "K1",
+      "contrast": "Q2 - Q0",
+      "source": "stage4_cv.json",
+      "unit": "image",
+      "a": {
+        "delta": -4.801920768306989e-05,
+        "ci95": [
+          -0.00029900744279708844,
+          0.00019407647004641437
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": -4.801920768306989e-05,
+        "ci95": [
+          -0.00024800324887377343,
+          0.00015196483350763366
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          -0.00024009603841534943,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "sd_fold_deltas": 0.00010737421260502447
+      },
+      "excludes_0": {
+        "a": false,
+        "b": false
+      }
+    },
+    "K1: Q3 - Q0": {
+      "group": "K1",
+      "contrast": "Q3 - Q0",
+      "source": "stage4_cv.json",
+      "unit": "image",
+      "a": {
+        "delta": -0.0003669663091839137,
+        "ci95": [
+          -0.0017313670520514141,
+          0.0009397060863196732
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": -0.0003669663091839137,
+        "ci95": [
+          -0.002078079633056395,
+          0.0013441470146885676
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          -0.0013205282112844774,
+          -0.0011739208957919356,
+          8.938946992043117e-05,
+          -0.00033013205282117486,
+          0.0009003601440575881
+        ],
+        "sd_fold_deltas": 0.0009187205375731489
+      },
+      "excludes_0": {
+        "a": false,
+        "b": false
+      }
+    },
+    "K1: Q0 - S3": {
+      "group": "K1",
+      "contrast": "Q0 - S3",
+      "source": "stage4_cv.json",
+      "unit": "image",
+      "a": {
+        "delta": 5.393540271207975e-05,
+        "ci95": [
+          -9.188725588010759e-06,
+          0.00013622468939654045
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": 5.393540271207975e-05,
+        "ci95": [
+          -4.6034821341596474e-05,
+          0.00015390562676575597
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          0.0,
+          0.0,
+          5.9592979946954117e-05,
+          9.00360144057144e-05,
+          0.00012004801920773023
+        ],
+        "sd_fold_deltas": 5.3675403436193554e-05
+      },
+      "excludes_0": {
+        "a": false,
+        "b": false
+      }
+    },
+    "K2: F1 - F0": {
+      "group": "K2",
+      "contrast": "F1 - F0",
+      "source": "stage4_cv.json",
+      "unit": "patient",
+      "a": {
+        "delta": 0.004265546555599497,
+        "ci95": [
+          0.0012034022472702161,
+          0.007816992517961545
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": 0.004265546555599497,
+        "ci95": [
+          -0.001254052757116395,
+          0.00978514586831539
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          0.001504362651689961,
+          0.0010967098703889011,
+          0.00591715976331364,
+          0.004733727810650845,
+          0.008075772681954141
+        ],
+        "sd_fold_deltas": 0.0029635496241069742
+      },
+      "excludes_0": {
+        "a": true,
+        "b": false
+      }
+    },
+    "K2: F2 - F0": {
+      "group": "K2",
+      "contrast": "F2 - F0",
+      "source": "stage4_cv.json",
+      "unit": "patient",
+      "a": {
+        "delta": -0.01845731051421673,
+        "ci95": [
+          -0.02789520150283183,
+          -0.009043660325292588
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": -0.01845731051421673,
+        "ci95": [
+          -0.04183835647214029,
+          0.004923735443706837
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          -0.02146224049744261,
+          -0.00857427716849446,
+          -0.00512820512820511,
+          -0.03698224852071008,
+          -0.020139581256231387
+        ],
+        "sd_fold_deltas": 0.012553608701305898
+      },
+      "excludes_0": {
+        "a": true,
+        "b": false
+      }
+    },
+    "K2: F3 - F0": {
+      "group": "K2",
+      "contrast": "F3 - F0",
+      "source": "stage4_cv.json",
+      "unit": "patient",
+      "a": {
+        "delta": -0.0040052950943356555,
+        "ci95": [
+          -0.012175105431918867,
+          0.003865586283333944
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": -0.00400529509433567,
+        "ci95": [
+          -0.023920613420219672,
+          0.01591002323154833
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          0.0023735499615551436,
+          -0.008973080757726848,
+          0.009467455621301801,
+          -0.018507560815253066,
+          -0.004386839481555382
+        ],
+        "sd_fold_deltas": 0.010692811342786357
+      },
+      "excludes_0": {
+        "a": false,
+        "b": false
+      }
+    },
+    "preprocessing check: squash - pad": {
+      "group": "preprocessing check",
+      "contrast": "squash - pad",
+      "source": "preproc_cv.json",
+      "unit": "image",
+      "a": {
+        "delta": 0.0008364944261426644,
+        "ci95": [
+          -0.0029155772846417185,
+          0.004743910742137336
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": 0.0008364944261426644,
+        "ci95": [
+          -0.008998950535905166,
+          0.010671939388190495
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          0.0089135654261705,
+          -0.001474926253687281,
+          0.002055957808170139,
+          9.00360144057144e-05,
+          -0.005402160864345751
+        ],
+        "sd_fold_deltas": 0.005280787167476408
+      },
+      "excludes_0": {
+        "a": false,
+        "b": false
+      }
+    },
+    "preprocessing check: squash - crop": {
+      "group": "preprocessing check",
+      "contrast": "squash - crop",
+      "source": "preproc_cv.json",
+      "unit": "image",
+      "a": {
+        "delta": 1.0468297446797336e-05,
+        "ci95": [
+          -0.005521222592760882,
+          0.005460030642711041
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": 1.0468297446797336e-05,
+        "ci95": [
+          -0.010563061996508168,
+          0.010583998591401763
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          0.0036314525810324794,
+          0.004093672867377052,
+          -0.005571943625040987,
+          0.0046818727490995915,
+          -0.006782713085234149
+        ],
+        "sd_fold_deltas": 0.005677075445665931
+      },
+      "excludes_0": {
+        "a": false,
+        "b": false
+      }
+    },
+    "preprocessing check: pad - crop": {
+      "group": "preprocessing check",
+      "contrast": "pad - crop",
+      "source": "preproc_cv.json",
+      "unit": "image",
+      "a": {
+        "delta": -0.000826026128695867,
+        "ci95": [
+          -0.006532805864155154,
+          0.004882340226922363
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": -0.000826026128695867,
+        "ci95": [
+          -0.01171303558245317,
+          0.010060983325061435
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          -0.005282112845138021,
+          0.005568599121064333,
+          -0.007627901433211126,
+          0.004591836734693877,
+          -0.001380552220888398
+        ],
+        "sd_fold_deltas": 0.005845386765666527
+      },
+      "excludes_0": {
+        "a": false,
+        "b": false
+      }
+    },
+    "ablation: crop518 - graham392": {
+      "group": "ablation",
+      "contrast": "crop518 - graham392",
+      "source": "preproc_ablation.json",
+      "unit": "image",
+      "a": {
+        "delta": 0.010257711379894752,
+        "ci95": [
+          0.0026060596658777275,
+          0.01815934536444542
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": 0.010257711379894752,
+        "ci95": [
+          0.0006175729956236324,
+          0.01989784976416587
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          0.002941176470588225,
+          0.007796038769490088,
+          0.011739817049551515,
+          0.01206482593037217,
+          0.01674669867947176
+        ],
+        "sd_fold_deltas": 0.0051759243500210965
+      },
+      "excludes_0": {
+        "a": true,
+        "b": true
+      }
+    },
+    "ablation: crop518 - clahe392": {
+      "group": "ablation",
+      "contrast": "crop518 - clahe392",
+      "source": "preproc_ablation.json",
+      "unit": "image",
+      "a": {
+        "delta": 0.00886365362270769,
+        "ci95": [
+          0.00106472951545024,
+          0.017100736004104243
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": 0.00886365362270769,
+        "ci95": [
+          -0.00756289469035222,
+          0.0252902019357676
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          0.010294117647058787,
+          -0.003732466437902593,
+          0.016388069485414603,
+          0.004081632653061273,
+          0.01728691476590638
+        ],
+        "sd_fold_deltas": 0.008819642209606435
+      },
+      "excludes_0": {
+        "a": true,
+        "b": false
+      }
+    },
+    "ablation: crop518 - retina392": {
+      "group": "ablation",
+      "contrast": "crop518 - retina392",
+      "source": "preproc_ablation.json",
+      "unit": "image",
+      "a": {
+        "delta": 0.0042126692457621125,
+        "ci95": [
+          -0.002056315371884393,
+          0.010312374184731521
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": 0.0042126692457621125,
+        "ci95": [
+          -0.007956810859116016,
+          0.01638214935064024
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          0.009873949579831898,
+          -0.0037625669736921497,
+          0.011620631089657607,
+          -0.00024009603841534943,
+          0.0035714285714285587
+        ],
+        "sd_fold_deltas": 0.006533963091723653
+      },
+      "excludes_0": {
+        "a": false,
+        "b": false
+      }
+    },
+    "ablation: crop518 - crop392": {
+      "group": "ablation",
+      "contrast": "crop518 - crop392",
+      "source": "preproc_ablation.json",
+      "unit": "image",
+      "a": {
+        "delta": 0.004431344183333463,
+        "ci95": [
+          0.00022875047478506665,
+          0.008597835030316435
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": 0.004431344183333463,
+        "ci95": [
+          -0.0061141628500252215,
+          0.014976851216692148
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          0.0030312124849940503,
+          -0.003612064294744477,
+          0.009892434671195716,
+          0.009873949579831898,
+          0.0029711884753901296
+        ],
+        "sd_fold_deltas": 0.005662029367372706
+      },
+      "excludes_0": {
+        "a": true,
+        "b": false
+      }
+    },
+    "ablation: graham392 - clahe392": {
+      "group": "ablation",
+      "contrast": "graham392 - clahe392",
+      "source": "preproc_ablation.json",
+      "unit": "image",
+      "a": {
+        "delta": -0.0013940577571870615,
+        "ci95": [
+          -0.009010804073766747,
+          0.006132478527159301
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": -0.0013940577571870615,
+        "ci95": [
+          -0.016493050159699818,
+          0.013704934645325694
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          0.007352941176470562,
+          -0.01152850520739268,
+          0.004648252435863087,
+          -0.007983193277310896,
+          0.0005402160864346195
+        ],
+        "sd_fold_deltas": 0.00810685898082761
+      },
+      "excludes_0": {
+        "a": false,
+        "b": false
+      }
+    },
+    "ablation: graham392 - retina392": {
+      "group": "ablation",
+      "contrast": "graham392 - retina392",
+      "source": "preproc_ablation.json",
+      "unit": "image",
+      "a": {
+        "delta": -0.006045042134132639,
+        "ci95": [
+          -0.013230347654144093,
+          0.001015513684040102
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": -0.006045042134132639,
+        "ci95": [
+          -0.022806603035340697,
+          0.010716518767075418
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          0.006932773109243673,
+          -0.011558605743182238,
+          -0.00011918595989390823,
+          -0.012304921968787519,
+          -0.013175270108043202
+        ],
+        "sd_fold_deltas": 0.008999515126720236
+      },
+      "excludes_0": {
+        "a": false,
+        "b": false
+      }
+    },
+    "ablation: graham392 - crop392": {
+      "group": "ablation",
+      "contrast": "graham392 - crop392",
+      "source": "preproc_ablation.json",
+      "unit": "image",
+      "a": {
+        "delta": -0.005826367196561289,
+        "ci95": [
+          -0.013274927904128254,
+          0.0011133979478614303
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": -0.005826367196561289,
+        "ci95": [
+          -0.01754669175034702,
+          0.005893957357224443
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          9.003601440582543e-05,
+          -0.011408103064234565,
+          -0.0018473823783557997,
+          -0.0021908763505402717,
+          -0.013775510204081631
+        ],
+        "sd_fold_deltas": 0.006292805230583461
+      },
+      "excludes_0": {
+        "a": false,
+        "b": false
+      }
+    },
+    "ablation: clahe392 - retina392": {
+      "group": "ablation",
+      "contrast": "clahe392 - retina392",
+      "source": "preproc_ablation.json",
+      "unit": "image",
+      "a": {
+        "delta": -0.0046509843769455776,
+        "ci95": [
+          -0.011132137252955537,
+          0.0014740086357637485
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": -0.0046509843769455776,
+        "ci95": [
+          -0.014917525315909208,
+          0.005615556562018053
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          -0.00042016806722688926,
+          -3.0100535789556737e-05,
+          -0.0047674383957569955,
+          -0.004321728691476623,
+          -0.013715486194477822
+        ],
+        "sd_fold_deltas": 0.005512248592112723
+      },
+      "excludes_0": {
+        "a": false,
+        "b": false
+      }
+    },
+    "ablation: clahe392 - crop392": {
+      "group": "ablation",
+      "contrast": "clahe392 - crop392",
+      "source": "preproc_ablation.json",
+      "unit": "image",
+      "a": {
+        "delta": -0.004432309439374227,
+        "ci95": [
+          -0.011940323407817022,
+          0.0031312832601353394
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": -0.004432309439374227,
+        "ci95": [
+          -0.01871480262973943,
+          0.009850183750990978
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          -0.007262905162064737,
+          0.00012040214315811593,
+          -0.006495634814218887,
+          0.005792316926770624,
+          -0.01431572629051625
+        ],
+        "sd_fold_deltas": 0.007668469199948227
+      },
+      "excludes_0": {
+        "a": false,
+        "b": false
+      }
+    },
+    "ablation: retina392 - crop392": {
+      "group": "ablation",
+      "contrast": "retina392 - crop392",
+      "source": "preproc_ablation.json",
+      "unit": "image",
+      "a": {
+        "delta": 0.00021867493757135036,
+        "ci95": [
+          -0.0050412662819522055,
+          0.005853470529651225
+        ],
+        "estimand": "mean of the fold AUROC differences"
+      },
+      "b": {
+        "delta": 0.00021867493757135036,
+        "ci95": [
+          -0.01127186419840927,
+          0.01170921407355197
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          -0.006842737094837847,
+          0.00015050267894767266,
+          -0.0017281964184618914,
+          0.010114045618247247,
+          -0.0006002400960384291
+        ],
+        "sd_fold_deltas": 0.006169430244469383
+      },
+      "excludes_0": {
+        "a": false,
+        "b": false
+      }
+    },
+    "K3a: I - P": {
+      "group": "K3a",
+      "contrast": "I - P",
+      "source": "k3_cv.json",
+      "unit": "image",
+      "a": {
+        "delta": 0.0018447484641089806,
+        "ci95": [
+          -0.0008124386046266252,
+          0.0045909423246070415
+        ],
+        "estimand": "difference of the pooled out-of-fold AUROCs"
+      },
+      "b": null,
+      "not_computable": "the image-level and the patient-level scheme use different folds by construction, so the fold AUROCs are not paired on common test sets and the overlap correction (one train/test ratio per fold) does not apply. A (b) interval would need both schemes scored on the same test sets, which the design of K3a rules out; the report gives (a) and the range over five fold seeds instead",
+      "excludes_0": {
+        "a": false,
+        "b": null
+      }
+    },
+    "CNN: CNN - Q0": {
+      "group": "CNN",
+      "contrast": "CNN - Q0",
+      "source": "cnn_cv.json",
+      "unit": "image",
+      "a": {
+        "delta": 0.0062659076570255046,
+        "ci95": [
+          -0.003733723239022088,
+          0.016795549104148003
+        ],
+        "estimand": "difference of the pooled out-of-fold AUROCs"
+      },
+      "b": {
+        "delta": 0.01109604635632746,
+        "ci95": [
+          -0.02706797092216323,
+          0.04926006363481815
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          0.01842737094837943,
+          0.00532779483474799,
+          0.016268883525520694,
+          0.035504201680672254,
+          -0.020048019207683065
+        ],
+        "sd_fold_deltas": 0.02049079156878733
+      },
+      "excludes_0": {
+        "a": false,
+        "b": false
+      }
+    },
+    "CNN: F1-CNN - F1-Q0": {
+      "group": "CNN",
+      "contrast": "F1-CNN - F1-Q0",
+      "source": "cnn_cv.json",
+      "unit": "patient",
+      "a": {
+        "delta": 0.008101479175859572,
+        "ci95": [
+          -0.0024322361567445856,
+          0.01986490859881072
+        ],
+        "estimand": "difference of the pooled out-of-fold AUROCs"
+      },
+      "b": {
+        "delta": 0.010299554983963288,
+        "ci95": [
+          -0.03019869032905504,
+          0.05079780029698162
+        ],
+        "estimand": "mean of the fold AUROC differences",
+        "fold_deltas": [
+          0.017149734229264912,
+          0.010069790628115638,
+          0.017061143984220872,
+          0.03284023668639058,
+          -0.02562313060817556
+        ],
+        "sd_fold_deltas": 0.021744071059269145
+      },
+      "excludes_0": {
+        "a": false,
+        "b": false
+      }
+    }
+  },
+  "rules": {
+    "backbone": {
+      "a": {
+        "selected": "retfound_green",
+        "tied_with_best": [
+          "dinov2_b",
+          "retfound_green"
+        ]
+      },
+      "b": {
+        "selected": "retfound_green",
+        "tied_with_best": [
+          "dinov2_b",
+          "dinov2_s",
+          "retfound_green"
+        ]
+      }
+    },
+    "K1": {
+      "a": {
+        "selected": "Q0"
+      },
+      "b": {
+        "selected": "Q0",
+        "reason": "Q1 has the highest mean CV AUROC; the 95% CI of its \u0394AUROC against Q0 [-0.0003, +0.0004] does not lie above 0, so Q0 stays"
+      }
+    },
+    "K2": {
+      "a": {
+        "selected": "F1"
+      },
+      "b": {
+        "selected": "F0",
+        "reason": "F1 has the highest mean CV AUROC; the 95% CI of its \u0394AUROC against F0 [-0.0013, +0.0098] does not lie above 0, so F0 stays"
+      }
+    },
+    "preprocessing": {
+      "a": {
+        "selected": "crop"
+      },
+      "b": {
+        "selected": "crop",
+        "reason": "squash has the highest mean CV AUROC; the 95% CI of its \u0394AUROC against crop [-0.0106, +0.0106] does not lie above 0, so crop stays"
+      }
+    }
+  },
+  "review_m5": [
+    {
+      "group": "K2",
+      "contrast": "F1 - F0",
+      "reviewer_b": [
+        -0.0013,
+        0.0098
+      ],
+      "ours_b": [
+        -0.001254052757116395,
+        0.00978514586831539
+      ],
+      "agree_to_4_decimals": true
+    },
+    {
+      "group": "backbone",
+      "contrast": "dinov2_s - dinov2_b",
+      "reviewer_b": [
+        -0.0202,
+        0.0011
+      ],
+      "ours_b": [
+        -0.02017246393426006,
+        0.001110284669061509
+      ],
+      "agree_to_4_decimals": true
+    },
+    {
+      "group": "ablation",
+      "contrast": "crop518 - crop392",
+      "reviewer_b": [
+        -0.0061,
+        0.015
+      ],
+      "ours_b": [
+        -0.0061141628500252215,
+        0.014976851216692148
+      ],
+      "agree_to_4_decimals": true
+    }
+  ]
+}

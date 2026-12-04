@@ -437,6 +437,21 @@ The last line is `jupyter execute notebooks/eda.ipynb --inplace` in Python's UTF
 
 Send back `reports/<run>/eda.json`, `eda.md`, `figures/eda/` and the executed `notebooks/eda.ipynb`. Do not send `runs/`.
 
+## Corrected CV intervals and the test-split audit (revision of 2026-12-04)
+
+Two commands added after the internal review of 2026-12-04 (`origin/peer-review/2026-12-04-jiim-readiness`, `peer-review/05`, M1 and M5).
+
+```sh
+python -m brset_fusion.cv_intervals            # no data needed: reads reports/*_fm_full/*.json, writes cv_intervals.json and .md
+python -m brset_fusion.split_audit --config config.local.yaml --preset configs/fm_diabetes_full.yaml   # owner only
+python -m brset_fusion.split_audit --config config.local.yaml --preset configs/fm_all_full.yaml        # owner only
+```
+
+From a git worktree, where `runs/` is not present, add `--runs-root C:/brset-fusion/runs` (and give the path of `config.local.yaml`); the reports are written under the current folder.
+
+- **`cv_intervals`** puts two 95% intervals next to each other for every paired CV contrast of a run (backbones, K1, K2, crop/squash/pad, the ablation, K3b, CNN against the probe). Interval (a) is the paired patient bootstrap already in the stage reports: patients are resampled over fixed out-of-fold predictions, so it does not carry the variation of fitting on another training set. Interval (b) is the corrected resampled t-interval (`inference.corrected_cv_t`, Nadeau & Bengio 2003): mean of the 5 fold differences ± t(4 df) × sqrt((1/5 + 1/4) × S²). The ratio 1/4 is n_test / n_train of one fold of a 5-fold CV; the default of `corrected_cv_t` (0.2/0.6) belongs to the 60/10/10/20 partition of the archived phase-2 plan and is not used. K3a has no interval (b): its two fold schemes cut the data into different folds, so the fold AUROCs are not paired. F3 has one fold vector per seed; the seeds are averaged within a fold. The report also applies the pre-specified rules once more with (b) (`rules`) and compares five intervals with the reviewer's reanalysis (`review_m5`; all agree to 4 decimals). The paper treats (b) as the primary interval for statements that rest on CV and prints both (Table 12).
+- **`split_audit`** answers whether the test patients of a run are the test patients of phase 1 (tag `refs/tags/arsip-2026-11-17`, evaluated 2026-11-15). It compares `runs/<run>/split.csv` with the phase-1 file `runs/<cohort>_icdr2/split.csv` (or `--phase1-split FILE`). If the phase-1 file is gone, it makes the phase-1 split again from the label file with `split_phase1.py`, a verbatim copy of the split function of the tag, and says so in the report. It writes aggregate counts only (`reports/<run>/split_audit.json` and `.md`): test patients and images of each phase, patients in both, patients in one phase only, identical yes or no. No id is written or printed, no model is fitted or scored.
+
 ## What the pipeline does
 
 - Cohort: `diabetes` = yes (primary), or everyone (`--cohort all`). Target: `DR_ICDR >= 2` (secondary `>= 1`).
@@ -457,4 +472,4 @@ Send back `reports/<run>/eda.json`, `eda.md`, `figures/eda/` and the executed `n
   - Subgroups by sex, age band (<50, 50–64, ≥65) and camera.
   - Grad-CAM for the top 8 test images, saved to `runs/<run>/gradcam_LOCAL_ONLY/` only.
 
-Layout: `src/brset_fusion/{config,data,split,models,train,evaluate,report,run}.py`, frozen-embedding probes in `embed.py` and `probe.py`, stage 4 in `stage4.py`, the preprocessing check in `preproc.py`, the preprocessing ablation (CV only, after the holdout) in `preproc_ablation.py`, K3 in `k3.py`, the fine-tuned CNN baseline in `cnn_cv.py`, the final holdout in `holdout.py`, `configs/{default,fm_smoke,fm_pilot,fm_diabetes_full,fm_all_full}.yaml`, `tests/`.
+Layout: `src/brset_fusion/{config,data,split,models,train,evaluate,report,run}.py`, frozen-embedding probes in `embed.py` and `probe.py`, stage 4 in `stage4.py`, the preprocessing check in `preproc.py`, the preprocessing ablation (CV only, after the holdout) in `preproc_ablation.py`, K3 in `k3.py`, the fine-tuned CNN baseline in `cnn_cv.py`, the final holdout in `holdout.py`, the corrected CV intervals in `cv_intervals.py`, the test-split audit in `split_audit.py` (with `split_phase1.py`), `configs/{default,fm_smoke,fm_pilot,fm_diabetes_full,fm_all_full}.yaml`, `tests/`.

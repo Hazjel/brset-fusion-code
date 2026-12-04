@@ -629,7 +629,11 @@ def results_md(res) -> str:
               f"confirm K2 on the test split); `{RFG}`, the backbone the stage-3 rule selected before the supervisor's "
               "decision (" + (f"this folder's `fm_selection.json`: `{stage3}`" if stage3 else
                               "no `fm_selection.json` is in this folder") + "); the fine-tuned EfficientNet-B0 (data "
-              "owner's decision of 2026-11-23, diabetes cohort only).",
+              # Date from git: the CNN code is feb8255 (2026-11-22 01:02 UTC+7) and its CV results cf3471c (2026-11-22
+              # 12:49 UTC+7), both before the holdout (2026-11-22 14:18 UTC). The reports committed on 2026-11-22
+              # print "2026-11-23" here, which was wrong; they are left as committed.
+              "owner's decision of 2026-11-22 at the latest, the date of its code, commit `feb8255`; diabetes cohort "
+              "only).",
               "- Checked before the lock was written (hashes): `stage4_selection.json` against the current config, "
               "`split.csv` and the development data; `preproc_selection.json` against `split.csv` and the development "
               "rows (its own config hash is not compared)."]

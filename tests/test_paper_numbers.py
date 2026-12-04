@@ -1,7 +1,7 @@
 """The manuscript in paper/latex/ against the committed reports.
 
 - the tables are what paper/build.py builds from reports/, and main.tex reads every one of them once;
-- every NUMBERS.md row with a file source agrees with that file;
+- every NUMBERS.md row with a file source agrees with that file (rows of phase 1: with the file in the archive tag);
 - every number in the prose of main.tex is a row of NUMBERS.md;
 - every reference has a DOI or a URL and is cited, and every citation has a reference;
 - every figure and cross-reference of main.tex exists, and the Overleaf zip holds all of them;
@@ -10,6 +10,7 @@
 import csv
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -40,7 +41,7 @@ def rows():
     out = []
     for line in read("NUMBERS.md").split("## Numbers in the text")[1].splitlines():
         cells = [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line)[1:-1]]
-        if len(cells) == 5 and cells[4] in ("json", "json-ci", "csv", "text", "manual"):
+        if len(cells) == 5 and cells[4] in ("json", "json-ci", "csv", "text", "git", "manual"):
             out.append(dict(zip(("value", "claim", "source", "locator", "check"), cells)))
     return out
 
@@ -89,7 +90,7 @@ def test_tables_are_built_from_the_reports_and_read_by_main_tex():
 
 
 def test_numbers_md_agrees_with_its_sources():
-    checked = 0
+    checked = from_tag = 0
     for row in rows():
         printed = numbers(row["value"])
         if row["check"] == "json":
@@ -106,9 +107,14 @@ def test_numbers_md_agrees_with_its_sources():
             assert quote in cell, row
         elif row["check"] == "text":
             assert row["locator"] in source(row).read_text(encoding="utf-8"), row
+        elif row["check"] == "git":  # a file of the archive tag: `<ref>:<path>`; a clone without the tag cannot check it
+            shown = subprocess.run(["git", "show", row["source"].strip("`")], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+            assert shown.returncode or row["locator"] in shown.stdout, row
+            from_tag += not shown.returncode
         if row["check"] in ("json", "json-ci"):
             checked += len(printed)
     assert checked >= 15  # the acceptance bar; the file holds far more
+    assert from_tag in (0, sum(row["check"] == "git" for row in rows()))  # the tag is there for all rows or for none
 
 
 def test_every_number_of_the_prose_is_in_numbers_md():
