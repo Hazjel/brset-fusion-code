@@ -1,0 +1,1654 @@
+{
+  "header": {
+    "dataset": "mbrset",
+    "cohort": "diabetes",
+    "target": "final_icdr >= 2",
+    "models": [
+      {
+        "name": "Q0",
+        "role": "primary",
+        "unit": "image",
+        "what": "frozen `dinov2_b` embedding + logistic regression, tuned with the stage-4 procedure (C and class_weight by grouped inner CV on train)"
+      },
+      {
+        "name": "F1",
+        "role": "primary",
+        "unit": "patient",
+        "what": "mean of the patient's Q0 image probabilities"
+      },
+      {
+        "name": "F0",
+        "role": "secondary",
+        "unit": "patient",
+        "what": "max of the patient's Q0 image probabilities (baseline of K2)"
+      },
+      {
+        "name": "retfound_green",
+        "role": "secondary",
+        "unit": "image",
+        "what": "frozen RETFound-Green embedding + the stage-3 probe (C by grouped inner CV on train)"
+      },
+      {
+        "name": "CNN",
+        "role": "secondary",
+        "unit": "image",
+        "what": "EfficientNet-B0, ImageNet weights, every layer fine-tuned on train (recipe of cnn_cv; early stopping and the learning rate on val_a)"
+      },
+      {
+        "name": "F1-CNN",
+        "role": "secondary",
+        "unit": "patient",
+        "what": "mean of the patient's CNN image probabilities"
+      }
+    ],
+    "n_bootstrap": 2000,
+    "ece_bins": 15,
+    "schema": {
+      "columns": [
+        "patient",
+        "age",
+        "sex",
+        "dm_time",
+        "insulin",
+        "insulin_time",
+        "oraltreatment_dm",
+        "systemic_hypertension",
+        "insurance",
+        "educational_level",
+        "alcohol_consumption",
+        "smoking",
+        "obesity",
+        "vascular_disease",
+        "acute_myocardial_infarction",
+        "nephropathy",
+        "neuropathy",
+        "diabetic_foot",
+        "file",
+        "laterality",
+        "final_artifacts",
+        "final_quality",
+        "final_icdr",
+        "final_edema"
+      ],
+      "columns_read": [
+        "patient",
+        "file",
+        "final_icdr",
+        "final_quality",
+        "final_edema",
+        "sex",
+        "age"
+      ],
+      "values": {
+        "final_icdr": "['', '0', '1', '2', '3', '4']",
+        "final_quality": "['no', 'yes']",
+        "final_edema": "['', 'no', 'yes']",
+        "sex": "['0', '1']"
+      }
+    },
+    "files": {
+      "extension": ".jpg",
+      "n_missing": 0,
+      "n_unreadable": 0
+    },
+    "embeddings": {
+      "dinov2_b": {
+        "dim": 768,
+        "image_size": 392,
+        "device": "cuda",
+        "fp16": true,
+        "extract_seconds": 112.0,
+        "peak_gpu_mb": 1169.7,
+        "n_extracted": 5165
+      },
+      "retfound_green": {
+        "dim": 384,
+        "image_size": 392,
+        "device": "cuda",
+        "fp16": true,
+        "extract_seconds": 119.6,
+        "peak_gpu_mb": 502.0,
+        "n_extracted": 5165
+      }
+    },
+    "notes": [
+      "No model was fitted, tuned or recalibrated on mBRSET. The models, hyperparameters and Youden thresholds are those of the completed holdout (frozen.joblib and the CNN checkpoint, checked by sha256). Before any mBRSET label was read, the frozen models reproduced their stored BRSET val_b probabilities.",
+      "Preprocessing is the code path and the settings of the holdout; only the image folder differs. mBRSET photos are close to square, so the centre crop cuts little of them and the retina fills less of the input than in BRSET. This is part of the shift under test and is not corrected.",
+      "Reference standard: final_icdr >= 2. Images without a grade have no reference standard: they are predicted and counted, enter the all-images patient scores and the referral rates, and enter no accuracy metric. They are probably not missing at random, so accuracy on graded images is an upper bound on performance in use.",
+      "95% CI: percentile interval of the patient bootstrap (whole patients resampled; per patient every patient is one unit). The sensitivity-anchored threshold rests on the few referable patients of val_b and is unstable. Sensitivity at 90% specificity is read off the mBRSET ROC curve and is a data-chosen point.",
+      "Calibration slope and intercept describe probabilities that were not calibrated for this use: Q0 may be fitted with balanced class weights, the CNN uses class-weighted BCE, and the patient scores are aggregates of image probabilities. Nothing is corrected.",
+      "H-ext1 compares two independent samples with a normal approximation built from the two bootstrap intervals; it is rough near AUROC = 1. A difference between the two data sets mixes the change of camera with the change of case mix (prevalence and severity of retinopathy, image quality, graders) and cannot be assigned to the camera alone. Only H-ext2 is a confirmatory test; every other number is descriptive.",
+      "mBRSET comes from the group that released BRSET and follows the same labelling protocol (two graders with adjudication). It is external in camera, site, time and graders, not in institution. Grade 4 includes post-laser status. The CNN is one network (one training seed).",
+      "The label counts were seen before the lock (a --dry-run prints them). They cannot change a model, a threshold, the mapping or the margin, which are fixed by hashes and by the protocol."
+    ],
+    "cnn_input": "every 512 px crop re-encoded as the holdout's image cache stores it (JPEG quality 95), in memory; no cache file was written",
+    "seconds": {
+      "before_lock": 127,
+      "after_lock": 639
+    }
+  },
+  "counts": {
+    "images": 5165,
+    "patients": 1290,
+    "min_cell": 10,
+    "final_icdr": {
+      "rows": {
+        "0": {
+          "images": 3750,
+          "patients": 1075
+        },
+        "1": {
+          "images": 270,
+          "patients": 160
+        },
+        "2": {
+          "images": 570,
+          "patients": 230
+        },
+        "3": {
+          "images": 80,
+          "patients": 40
+        },
+        "4": {
+          "images": 210,
+          "patients": 70
+        },
+        "no grade": {
+          "images": 280,
+          "patients": 195
+        }
+      }
+    },
+    "target_per_image": {
+      "rows": {
+        "referable": {
+          "images": 860,
+          "patients": 300
+        },
+        "not referable": {
+          "images": 4020,
+          "patients": 1125
+        },
+        "no reference standard": {
+          "images": 280,
+          "patients": 195
+        }
+      }
+    },
+    "final_quality": {
+      "rows": {
+        "adequate": {
+          "images": 4870,
+          "patients": 1285
+        },
+        "inadequate": {
+          "images": 290,
+          "patients": 200
+        }
+      }
+    },
+    "grade_by_quality": {
+      "rows": {
+        "graded, adequate": {
+          "images": 4860,
+          "patients": 1285
+        },
+        "graded, inadequate": {
+          "images": 25,
+          "patients": 20
+        },
+        "no grade, adequate": {
+          "images": 15,
+          "patients": 10
+        },
+        "no grade, inadequate": {
+          "images": 265,
+          "patients": 185
+        }
+      }
+    },
+    "target_per_patient": {
+      "rows": {
+        "referable or no reference standard": {
+          "patients": 305
+        },
+        "not referable": {
+          "patients": 990
+        }
+      }
+    },
+    "images_per_patient": {
+      "not_printed": "one category is left after merging"
+    },
+    "final_edema": {
+      "rows": {
+        "yes": {
+          "images": 425,
+          "patients": 155
+        },
+        "no": {
+          "images": 4470,
+          "patients": 1220
+        },
+        "empty or unknown": {
+          "images": 265,
+          "patients": 185
+        }
+      }
+    },
+    "target_dme_per_image": {
+      "rows": {
+        "referable": {
+          "images": 900,
+          "patients": 310
+        },
+        "not referable": {
+          "images": 3990,
+          "patients": 1115
+        },
+        "no reference standard": {
+          "images": 275,
+          "patients": 195
+        }
+      }
+    },
+    "target_dme_per_patient": {
+      "rows": {
+        "referable or no reference standard": {
+          "patients": 310
+        },
+        "not referable": {
+          "patients": 980
+        }
+      }
+    },
+    "sex": {
+      "rows": {
+        "female": {
+          "patients": 840
+        },
+        "male": {
+          "patients": 450
+        }
+      }
+    },
+    "age_band": {
+      "rows": {
+        "<50 or missing": {
+          "patients": 200
+        },
+        "50-64": {
+          "patients": 545
+        },
+        ">=65": {
+          "patients": 550
+        }
+      }
+    }
+  },
+  "n": {
+    "images": 4885,
+    "patients": 1285
+  },
+  "models": {
+    "Q0": {
+      "auprc": 0.7087344453502397,
+      "brier": 0.1264185552926823,
+      "cal_slope": 0.614331293947632,
+      "cal_intercept": 3.9388449887376513,
+      "sensitivity": 0.2529002320185615,
+      "specificity": 0.9985082048731975,
+      "sensitivity_sens90": 0.22389791183294663,
+      "specificity_sens90": 0.9987568373943312,
+      "auroc": 0.8605837845446334,
+      "ece": 0.13355174559489744,
+      "threshold": 0.3369339406490326,
+      "auroc_ci95": [
+        0.838477345510145,
+        0.8816642125376872
+      ],
+      "ppv": 0.9732142857142857,
+      "npv": 0.8618025751072962,
+      "sens_at_spec90": 0.6682134570765661,
+      "threshold_sens90": 0.44586682319641113,
+      "ci95": {
+        "auprc": [
+          0.6619643631505377,
+          0.7537546829274381
+        ],
+        "brier": [
+          0.11184921994820635,
+          0.14132504481619992
+        ],
+        "cal_slope": [
+          0.5641016597017642,
+          0.6731132061177333
+        ],
+        "cal_intercept": [
+          3.728630734718889,
+          4.142513755585653
+        ],
+        "sensitivity": [
+          0.21097212646154728,
+          0.2978548608455013
+        ],
+        "specificity": [
+          0.9969495530634284,
+          0.9997544249520894
+        ],
+        "sensitivity_sens90": [
+          0.18260648441201177,
+          0.2678375411635565
+        ],
+        "specificity_sens90": [
+          0.9972151546047991,
+          1.0
+        ]
+      },
+      "bootstrap_skipped": 0,
+      "bootstrap_nan": {}
+    },
+    "F1": {
+      "auprc": 0.74454841768474,
+      "brier": 0.1764227449527141,
+      "cal_slope": 0.6995729438484943,
+      "cal_intercept": 4.161055350735628,
+      "sensitivity": 0.1605351170568562,
+      "specificity": 1.0,
+      "sensitivity_sens90": 0.1605351170568562,
+      "specificity_sens90": 1.0,
+      "auroc": 0.8547384669546261,
+      "ece": 0.189542860633357,
+      "threshold": 0.42657778412103653,
+      "auroc_ci95": [
+        0.8271214034663803,
+        0.8807041241261417
+      ],
+      "ppv": 1.0,
+      "npv": 0.7974172719935432,
+      "sens_at_spec90": 0.6220735785953178,
+      "threshold_sens90": 0.42657778412103653,
+      "ci95": {
+        "auprc": [
+          0.6984714424075081,
+          0.7901818357395206
+        ],
+        "brier": [
+          0.15663520781039186,
+          0.1963173079618254
+        ],
+        "cal_slope": [
+          0.6249304174750978,
+          0.7890376833379155
+        ],
+        "cal_intercept": [
+          3.934918480573752,
+          4.354000571982077
+        ],
+        "sensitivity": [
+          0.11999657534246574,
+          0.2029434046345811
+        ],
+        "specificity": [
+          1.0,
+          1.0
+        ],
+        "sensitivity_sens90": [
+          0.11999657534246574,
+          0.2029434046345811
+        ],
+        "specificity_sens90": [
+          1.0,
+          1.0
+        ]
+      },
+      "bootstrap_skipped": 0,
+      "bootstrap_nan": {
+        "cal_intercept": 235
+      }
+    },
+    "F0": {
+      "auprc": 0.7388262434830738,
+      "brier": 0.14962918635409658,
+      "cal_slope": 0.6321786877487807,
+      "cal_intercept": 3.2352142895782223,
+      "sensitivity": 0.28762541806020064,
+      "specificity": 0.9969635627530364,
+      "sensitivity_sens90": 0.25418060200668896,
+      "specificity_sens90": 0.9969635627530364,
+      "auroc": 0.8527514115878841,
+      "ece": 0.15709925619354562,
+      "threshold": 0.475877583026886,
+      "auroc_ci95": [
+        0.8241776199089191,
+        0.8790463059065159
+      ],
+      "ppv": 0.9662921348314607,
+      "npv": 0.82220367278798,
+      "sens_at_spec90": 0.6086956521739131,
+      "threshold_sens90": 0.5417087078094482,
+      "ci95": {
+        "auprc": [
+          0.6920020238523681,
+          0.7855447430241609
+        ],
+        "brier": [
+          0.13123941793145633,
+          0.16787920803126524
+        ],
+        "cal_slope": [
+          0.5613070224744279,
+          0.7175005063489244
+        ],
+        "cal_intercept": [
+          3.0004536101874586,
+          3.462092117759901
+        ],
+        "sensitivity": [
+          0.23601647949474036,
+          0.34098744448708806
+        ],
+        "specificity": [
+          0.9936382909328115,
+          1.0
+        ],
+        "sensitivity_sens90": [
+          0.2056931702906541,
+          0.30406139835487656
+        ],
+        "specificity_sens90": [
+          0.9936382909328115,
+          1.0
+        ]
+      },
+      "bootstrap_skipped": 0,
+      "bootstrap_nan": {}
+    },
+    "retfound_green": {
+      "auprc": 0.742382997488118,
+      "brier": 0.093595768704561,
+      "cal_slope": 0.7618193893413993,
+      "cal_intercept": 1.7039841372666027,
+      "sensitivity": 0.43503480278422274,
+      "specificity": 0.9900546991546494,
+      "sensitivity_sens90": 0.4060324825986079,
+      "specificity_sens90": 0.9920437593237196,
+      "auroc": 0.8805214014336462,
+      "ece": 0.0848138926282065,
+      "threshold": 0.37264443200081265,
+      "auroc_ci95": [
+        0.8608663621336041,
+        0.8994296303557654
+      ],
+      "ppv": 0.9036144578313253,
+      "npv": 0.8910270754083688,
+      "sens_at_spec90": 0.691415313225058,
+      "threshold_sens90": 0.45619891204306334,
+      "ci95": {
+        "auprc": [
+          0.6982766288226682,
+          0.7833050896491696
+        ],
+        "brier": [
+          0.08247929597139121,
+          0.10503475280434972
+        ],
+        "cal_slope": [
+          0.6966686365104149,
+          0.8329993143599894
+        ],
+        "cal_intercept": [
+          1.5129930878785098,
+          1.8869413077204369
+        ],
+        "sensitivity": [
+          0.3865735940702891,
+          0.48596554120903196
+        ],
+        "specificity": [
+          0.9856146328502844,
+          0.9938275785019197
+        ],
+        "sensitivity_sens90": [
+          0.3596552877602326,
+          0.45627051416203834
+        ],
+        "specificity_sens90": [
+          0.9882091812633449,
+          0.9954107015915734
+        ]
+      },
+      "bootstrap_skipped": 0,
+      "bootstrap_nan": {}
+    },
+    "CNN": {
+      "auprc": 0.8028520593459493,
+      "brier": 0.11378852025084928,
+      "cal_slope": 0.7584906563435428,
+      "cal_intercept": -1.8708810647619392,
+      "sensitivity": 0.7853828306264501,
+      "specificity": 0.8920934858279463,
+      "sensitivity_sens90": 0.6310904872389791,
+      "specificity_sens90": 0.9731476877175534,
+      "auroc": 0.9075013469998535,
+      "ece": 0.14802572921851503,
+      "threshold": 0.5802926421165466,
+      "auroc_ci95": [
+        0.8901931409792132,
+        0.9238648286706685
+      ],
+      "ppv": 0.6093609360936093,
+      "npv": 0.9509673999469918,
+      "sens_at_spec90": 0.7749419953596288,
+      "threshold_sens90": 0.8978744745254517,
+      "ci95": {
+        "auprc": [
+          0.7664491269900402,
+          0.8352540479319531
+        ],
+        "brier": [
+          0.10573381042616393,
+          0.12169341361200683
+        ],
+        "cal_slope": [
+          0.7000320654206204,
+          0.8275521585060776
+        ],
+        "cal_intercept": [
+          -2.075159016650748,
+          -1.6753116844171572
+        ],
+        "sensitivity": [
+          0.7469047315664288,
+          0.8204932093223233
+        ],
+        "specificity": [
+          0.8807884501813886,
+          0.9045220589429386
+        ],
+        "sensitivity_sens90": [
+          0.5839506172839506,
+          0.6737996977447105
+        ],
+        "specificity_sens90": [
+          0.9670159764145333,
+          0.9794150651664012
+        ]
+      },
+      "bootstrap_skipped": 0,
+      "bootstrap_nan": {}
+    },
+    "F1-CNN": {
+      "auprc": 0.7959398291109175,
+      "brier": 0.10897530168147548,
+      "cal_slope": 1.0993021709270738,
+      "cal_intercept": -0.793659010315106,
+      "sensitivity": 0.7190635451505016,
+      "specificity": 0.8906882591093117,
+      "sensitivity_sens90": 0.6989966555183946,
+      "specificity_sens90": 0.9159919028340081,
+      "auroc": 0.8814333879463256,
+      "ece": 0.09799777275561754,
+      "threshold": 0.4655199572443962,
+      "auroc_ci95": [
+        0.8578552761341223,
+        0.9050420938508054
+      ],
+      "ppv": 0.6656346749226006,
+      "npv": 0.9128630705394191,
+      "sens_at_spec90": 0.7090301003344481,
+      "threshold_sens90": 0.51500478759408,
+      "ci95": {
+        "auprc": [
+          0.7556419184470872,
+          0.8321762609903939
+        ],
+        "brier": [
+          0.09965691938680431,
+          0.11816854477846002
+        ],
+        "cal_slope": [
+          0.9608495658731738,
+          1.2775738342694716
+        ],
+        "cal_intercept": [
+          -0.9596012542923013,
+          -0.6287244400734462
+        ],
+        "sensitivity": [
+          0.6645957865223233,
+          0.7703223657533453
+        ],
+        "specificity": [
+          0.8711340206185567,
+          0.9106430034860253
+        ],
+        "sensitivity_sens90": [
+          0.646639240506329,
+          0.7508305647840532
+        ],
+        "specificity_sens90": [
+          0.8987969804639955,
+          0.9329915204617218
+        ]
+      },
+      "bootstrap_skipped": 0,
+      "bootstrap_nan": {}
+    }
+  },
+  "contrasts": {
+    "F1-CNN - F1": {
+      "unit": "patient",
+      "delta": 0.02669492099169979,
+      "ci95": [
+        -1.4510826805771895e-05,
+        0.05410495717450601
+      ],
+      "n_skipped": 0,
+      "flagged": false
+    },
+    "CNN - Q0": {
+      "unit": "image",
+      "delta": 0.046917562455220274,
+      "ci95": [
+        0.028285220471392297,
+        0.06467249881921495
+      ],
+      "n_skipped": 0,
+      "flagged": false
+    },
+    "retfound_green - Q0": {
+      "unit": "image",
+      "delta": 0.019937616889013077,
+      "ci95": [
+        0.006903365933145597,
+        0.034025814959225555
+      ],
+      "n_skipped": 0,
+      "flagged": false
+    }
+  },
+  "h_ext2": {
+    "contrast": "F1-CNN - F1",
+    "margin": 0.02,
+    "reading": "non-inferiority not shown",
+    "interval_excludes_0": false
+  },
+  "h_ext1": {
+    "F1": {
+      "internal_auroc": 0.9526923076923077,
+      "delta": -0.09795384073768165,
+      "ci95": [
+        -0.1378411626879676,
+        -0.05806651878739571
+      ],
+      "reading": "supported"
+    },
+    "Q0": {
+      "internal_auroc": 0.9534215066129961,
+      "delta": -0.09283772206836272,
+      "ci95": [
+        -0.12842546911070285,
+        -0.05724997502602259
+      ],
+      "reading": "supported"
+    },
+    "F1-CNN": {
+      "internal_auroc": 0.9783333333333333,
+      "delta": -0.09689994538700764,
+      "ci95": [
+        -0.12563622814852182,
+        -0.06816366262549345
+      ],
+      "reading": "supported"
+    },
+    "CNN": {
+      "internal_auroc": 0.9695766244968373,
+      "delta": -0.06207527749698383,
+      "ci95": [
+        -0.08822561683362605,
+        -0.035924938160341605
+      ],
+      "reading": "supported"
+    }
+  },
+  "all_images": {
+    "F1": {
+      "auprc": 0.7456300990093293,
+      "brier": 0.17722398410387594,
+      "cal_slope": 0.703096226524824,
+      "cal_intercept": 4.149614900734597,
+      "sensitivity": 0.1605351170568562,
+      "specificity": 1.0,
+      "sensitivity_sens90": 0.1605351170568562,
+      "specificity_sens90": 1.0,
+      "auroc": 0.8542882482769826,
+      "ece": 0.19047944332508862,
+      "threshold": 0.42657778412103653,
+      "auroc_ci95": [
+        0.8268786814699973,
+        0.879786078588884
+      ],
+      "ppv": 1.0,
+      "npv": 0.7974172719935432,
+      "sens_at_spec90": 0.6254180602006689,
+      "threshold_sens90": 0.42657778412103653,
+      "ci95": {
+        "auprc": [
+          0.6992810229688189,
+          0.7903758742971329
+        ],
+        "brier": [
+          0.15741925367632556,
+          0.19679263635687388
+        ],
+        "cal_slope": [
+          0.6284073421427426,
+          0.7898284825008591
+        ],
+        "cal_intercept": [
+          3.9176315799481722,
+          4.335561670858507
+        ],
+        "sensitivity": [
+          0.11999657534246574,
+          0.2029434046345811
+        ],
+        "specificity": [
+          1.0,
+          1.0
+        ],
+        "sensitivity_sens90": [
+          0.11999657534246574,
+          0.2029434046345811
+        ],
+        "specificity_sens90": [
+          1.0,
+          1.0
+        ]
+      },
+      "bootstrap_skipped": 0,
+      "bootstrap_nan": {
+        "cal_intercept": 266
+      }
+    },
+    "F0": {
+      "auprc": 0.7379559075081176,
+      "brier": 0.14875391216274966,
+      "cal_slope": 0.6315575308430731,
+      "cal_intercept": 3.178926212934139,
+      "sensitivity": 0.2909698996655518,
+      "specificity": 0.9969635627530364,
+      "sensitivity_sens90": 0.25752508361204013,
+      "specificity_sens90": 0.9969635627530364,
+      "auroc": 0.852639703194183,
+      "ece": 0.15583878956923528,
+      "threshold": 0.475877583026886,
+      "auroc_ci95": [
+        0.8247126962469352,
+        0.8780282970220272
+      ],
+      "ppv": 0.9666666666666667,
+      "npv": 0.822890559732665,
+      "sens_at_spec90": 0.6120401337792643,
+      "threshold_sens90": 0.5417087078094482,
+      "ci95": {
+        "auprc": [
+          0.6896259360491482,
+          0.7840728905445442
+        ],
+        "brier": [
+          0.13068125564222957,
+          0.16721994432443363
+        ],
+        "cal_slope": [
+          0.5597807741838949,
+          0.715439290578718
+        ],
+        "cal_intercept": [
+          2.9438670477292086,
+          3.4071275364450906
+        ],
+        "sensitivity": [
+          0.23843416370106763,
+          0.343049352750809
+        ],
+        "specificity": [
+          0.9936382909328115,
+          1.0
+        ],
+        "sensitivity_sens90": [
+          0.20890302583665685,
+          0.3069371643046657
+        ],
+        "specificity_sens90": [
+          0.9936382909328115,
+          1.0
+        ]
+      },
+      "bootstrap_skipped": 0,
+      "bootstrap_nan": {}
+    },
+    "F1-CNN": {
+      "auprc": 0.793230977805887,
+      "brier": 0.11065327715104593,
+      "cal_slope": 1.115754685870476,
+      "cal_intercept": -0.8016378493096951,
+      "sensitivity": 0.7190635451505016,
+      "specificity": 0.8846153846153846,
+      "sensitivity_sens90": 0.6889632107023411,
+      "specificity_sens90": 0.9129554655870445,
+      "auroc": 0.8794903389164964,
+      "ece": 0.10153406469850412,
+      "threshold": 0.4655199572443962,
+      "auroc_ci95": [
+        0.855228776509722,
+        0.9034507314630442
+      ],
+      "ppv": 0.6534954407294833,
+      "npv": 0.9123173277661796,
+      "sens_at_spec90": 0.705685618729097,
+      "threshold_sens90": 0.51500478759408,
+      "ci95": {
+        "auprc": [
+          0.753027215327637,
+          0.8296765191378047
+        ],
+        "brier": [
+          0.10147934539926083,
+          0.11981740752216999
+        ],
+        "cal_slope": [
+          0.9789920343648689,
+          1.2986670743681374
+        ],
+        "cal_intercept": [
+          -0.9656926433743374,
+          -0.6395341945576856
+        ],
+        "sensitivity": [
+          0.6645139640614852,
+          0.7697166071725053
+        ],
+        "specificity": [
+          0.8653351844908135,
+          0.9049653841417632
+        ],
+        "sensitivity_sens90": [
+          0.6360754111771291,
+          0.7416107382550335
+        ],
+        "specificity_sens90": [
+          0.8951600584718481,
+          0.9300231658230874
+        ]
+      },
+      "bootstrap_skipped": 0,
+      "bootstrap_nan": {}
+    }
+  },
+  "refer_ungradable": {
+    "Q0": {
+      "youden": {
+        "ungradable_refer": {
+          "sensitivity": 0.25406032482598606,
+          "specificity": 0.9925410243659871,
+          "ci95": {
+            "sensitivity": [
+              0.21183743648151393,
+              0.2998728813559322
+            ],
+            "specificity": [
+              0.9891322570553244,
+              0.9955767148663999
+            ]
+          },
+          "referred": 0.09992254066615028
+        }
+      },
+      "sens90": {
+        "ungradable_refer": {
+          "sensitivity": 0.22505800464037123,
+          "specificity": 0.9927896568871208,
+          "ci95": {
+            "sensitivity": [
+              0.18369061450256358,
+              0.2699014513322956
+            ],
+            "specificity": [
+              0.9895043369702567,
+              0.995783990937419
+            ]
+          },
+          "referred": 0.09488768396591789
+        }
+      }
+    },
+    "F1": {
+      "youden": {
+        "threshold_only": {
+          "sensitivity": 0.1605351170568562,
+          "specificity": 1.0,
+          "ci95": {
+            "sensitivity": [
+              0.11999657534246574,
+              0.2029434046345811
+            ],
+            "specificity": [
+              1.0,
+              1.0
+            ]
+          },
+          "referred": 0.037180480247869865
+        },
+        "ungradable_refer": {
+          "sensitivity": 0.24749163879598662,
+          "specificity": 0.8350202429149798,
+          "ci95": {
+            "sensitivity": [
+              0.19857885333766445,
+              0.295825159320696
+            ],
+            "specificity": [
+              0.812042368700629,
+              0.8577237867739501
+            ]
+          },
+          "referred": 0.18667699457784662
+        }
+      },
+      "sens90": {
+        "threshold_only": {
+          "sensitivity": 0.1605351170568562,
+          "specificity": 1.0,
+          "ci95": {
+            "sensitivity": [
+              0.11999657534246574,
+              0.2029434046345811
+            ],
+            "specificity": [
+              1.0,
+              1.0
+            ]
+          },
+          "referred": 0.037180480247869865
+        },
+        "ungradable_refer": {
+          "sensitivity": 0.24749163879598662,
+          "specificity": 0.8350202429149798,
+          "ci95": {
+            "sensitivity": [
+              0.19857885333766445,
+              0.295825159320696
+            ],
+            "specificity": [
+              0.812042368700629,
+              0.8577237867739501
+            ]
+          },
+          "referred": 0.18667699457784662
+        }
+      }
+    },
+    "F0": {
+      "youden": {
+        "threshold_only": {
+          "sensitivity": 0.2909698996655518,
+          "specificity": 0.9969635627530364,
+          "ci95": {
+            "sensitivity": [
+              0.23843416370106763,
+              0.343049352750809
+            ],
+            "specificity": [
+              0.9936382909328115,
+              1.0
+            ]
+          },
+          "referred": 0.0704879938032533
+        },
+        "ungradable_refer": {
+          "sensitivity": 0.36454849498327757,
+          "specificity": 0.8319838056680162,
+          "ci95": {
+            "sensitivity": [
+              0.30742636018371317,
+              0.41846511627906974
+            ],
+            "specificity": [
+              0.8086145695646613,
+              0.8550036213786213
+            ]
+          },
+          "referred": 0.2161115414407436
+        }
+      },
+      "sens90": {
+        "threshold_only": {
+          "sensitivity": 0.25752508361204013,
+          "specificity": 0.9969635627530364,
+          "ci95": {
+            "sensitivity": [
+              0.20890302583665685,
+              0.3069371643046657
+            ],
+            "specificity": [
+              0.9936382909328115,
+              1.0
+            ]
+          },
+          "referred": 0.0627420604182804
+        },
+        "ungradable_refer": {
+          "sensitivity": 0.3311036789297659,
+          "specificity": 0.8319838056680162,
+          "ci95": {
+            "sensitivity": [
+              0.275958969606751,
+              0.3832824208868312
+            ],
+            "specificity": [
+              0.8086145695646613,
+              0.8550036213786213
+            ]
+          },
+          "referred": 0.20836560805577073
+        }
+      }
+    },
+    "retfound_green": {
+      "youden": {
+        "ungradable_refer": {
+          "sensitivity": 0.43503480278422274,
+          "specificity": 0.984087518647439,
+          "ci95": {
+            "sensitivity": [
+              0.3865735940702891,
+              0.48596554120903196
+            ],
+            "specificity": [
+              0.9787907224916095,
+              0.9890140068740465
+            ]
+          },
+          "referred": 0.13729666924864445
+        }
+      },
+      "sens90": {
+        "ungradable_refer": {
+          "sensitivity": 0.4060324825986079,
+          "specificity": 0.9860765788165092,
+          "ci95": {
+            "sensitivity": [
+              0.3596552877602326,
+              0.45627051416203834
+            ],
+            "specificity": [
+              0.9811177317228141,
+              0.9906378355878619
+            ]
+          },
+          "referred": 0.13090627420604184
+        }
+      }
+    },
+    "CNN": {
+      "youden": {
+        "ungradable_refer": {
+          "sensitivity": 0.7853828306264501,
+          "specificity": 0.887120835405271,
+          "ci95": {
+            "sensitivity": [
+              0.7469047315664288,
+              0.8204932093223233
+            ],
+            "specificity": [
+              0.8755712493182624,
+              0.8997046711502275
+            ]
+          },
+          "referred": 0.27207591014717275
+        }
+      },
+      "sens90": {
+        "ungradable_refer": {
+          "sensitivity": 0.6310904872389791,
+          "specificity": 0.9674291397314769,
+          "ci95": {
+            "sensitivity": [
+              0.5839506172839506,
+              0.6737996977447105
+            ],
+            "specificity": [
+              0.9606220215701028,
+              0.9739132054688007
+            ]
+          },
+          "referred": 0.18357862122385749
+        }
+      }
+    },
+    "F1-CNN": {
+      "youden": {
+        "threshold_only": {
+          "sensitivity": 0.7190635451505016,
+          "specificity": 0.8846153846153846,
+          "ci95": {
+            "sensitivity": [
+              0.6645139640614852,
+              0.7697166071725053
+            ],
+            "specificity": [
+              0.8653351844908135,
+              0.9049653841417632
+            ]
+          },
+          "referred": 0.25561580170410536
+        },
+        "ungradable_refer": {
+          "sensitivity": 0.7324414715719063,
+          "specificity": 0.757085020242915,
+          "ci95": {
+            "sensitivity": [
+              0.6795752076561935,
+              0.782014570534096
+            ],
+            "specificity": [
+              0.7310779178210964,
+              0.7847250683060109
+            ]
+          },
+          "referred": 0.35863671572424477
+        }
+      },
+      "sens90": {
+        "threshold_only": {
+          "sensitivity": 0.6889632107023411,
+          "specificity": 0.9129554655870445,
+          "ci95": {
+            "sensitivity": [
+              0.6360754111771291,
+              0.7416107382550335
+            ],
+            "specificity": [
+              0.8951600584718481,
+              0.9300231658230874
+            ]
+          },
+          "referred": 0.22695584817970565
+        },
+        "ungradable_refer": {
+          "sensitivity": 0.7090301003344481,
+          "specificity": 0.7773279352226721,
+          "ci95": {
+            "sensitivity": [
+              0.6570429104477612,
+              0.7606691950085637
+            ],
+            "specificity": [
+              0.7522475285908121,
+              0.8030154560682199
+            ]
+          },
+          "referred": 0.337722695584818
+        }
+      }
+    }
+  },
+  "referable_dme": {
+    "n": {
+      "image": 4890,
+      "patient": 1285
+    },
+    "models": {
+      "Q0": {
+        "auprc": 0.7039774337281923,
+        "brier": 0.13355992376659462,
+        "cal_slope": 0.5988437848068295,
+        "cal_intercept": 4.050044096514532,
+        "sensitivity": 0.2424916573971079,
+        "specificity": 0.9984958636249687,
+        "sensitivity_sens90": 0.21468298109010012,
+        "specificity_sens90": 0.9987465530208072,
+        "auroc": 0.853662086867919,
+        "ece": 0.14096188417076802,
+        "threshold": 0.3369339406490326,
+        "auroc_ci95": [
+          0.831964477462882,
+          0.8754422662479732
+        ],
+        "ppv": 0.9732142857142857,
+        "npv": 0.8539879931389365,
+        "sens_at_spec90": 0.6540600667408232,
+        "threshold_sens90": 0.44586682319641113,
+        "ci95": {
+          "auprc": [
+            0.6582602138431399,
+            0.7483249711152902
+          ],
+          "brier": [
+            0.11862955732769369,
+            0.1485956664752468
+          ],
+          "cal_slope": [
+            0.5513218356494543,
+            0.6570786705182192
+          ],
+          "cal_intercept": [
+            3.8371078379983663,
+            4.254698017378172
+          ],
+          "sensitivity": [
+            0.20188765592206592,
+            0.2861783668084996
+          ],
+          "specificity": [
+            0.9969290005955964,
+            0.9997526604457082
+          ],
+          "sensitivity_sens90": [
+            0.1746902893674381,
+            0.2559185680566483
+          ],
+          "specificity_sens90": [
+            0.9971881390593047,
+            1.0
+          ]
+        },
+        "bootstrap_skipped": 0,
+        "bootstrap_nan": {
+          "cal_intercept": 6
+        }
+      },
+      "F1": {
+        "auprc": 0.7394088769920333,
+        "brier": 0.18342509591029743,
+        "cal_slope": 0.6791627197820788,
+        "cal_intercept": 4.2420775032233236,
+        "sensitivity": 0.15584415584415584,
+        "specificity": 1.0,
+        "sensitivity_sens90": 0.15584415584415584,
+        "specificity_sens90": 1.0,
+        "auroc": 0.8467890638472866,
+        "ece": 0.19683399860885228,
+        "threshold": 0.42657778412103653,
+        "auroc_ci95": [
+          0.8185299834543688,
+          0.8732663564170465
+        ],
+        "ppv": 1.0,
+        "npv": 0.7901533494753834,
+        "sens_at_spec90": 0.6071428571428571,
+        "threshold_sens90": 0.42657778412103653,
+        "ci95": {
+          "auprc": [
+            0.6943941547897431,
+            0.7833592592293169
+          ],
+          "brier": [
+            0.16352455868867236,
+            0.20362489891683405
+          ],
+          "cal_slope": [
+            0.6069894803036029,
+            0.7654247725572139
+          ],
+          "cal_intercept": [
+            4.011020174795195,
+            4.410457530238607
+          ],
+          "sensitivity": [
+            0.1167192429022082,
+            0.19745222929936307
+          ],
+          "specificity": [
+            1.0,
+            1.0
+          ],
+          "sensitivity_sens90": [
+            0.1167192429022082,
+            0.19745222929936307
+          ],
+          "specificity_sens90": [
+            1.0,
+            1.0
+          ]
+        },
+        "bootstrap_skipped": 0,
+        "bootstrap_nan": {
+          "cal_intercept": 433
+        }
+      },
+      "F0": {
+        "auprc": 0.7337747242339088,
+        "brier": 0.15609961128099542,
+        "cal_slope": 0.6139091164032966,
+        "cal_intercept": 3.3202152181472426,
+        "sensitivity": 0.2792207792207792,
+        "specificity": 0.9969356486210419,
+        "sensitivity_sens90": 0.24675324675324675,
+        "specificity_sens90": 0.9969356486210419,
+        "auroc": 0.8444609527347015,
+        "ece": 0.16408819318786302,
+        "threshold": 0.475877583026886,
+        "auroc_ci95": [
+          0.8158561548481833,
+          0.8714617157592769
+        ],
+        "ppv": 0.9662921348314607,
+        "npv": 0.8146911519198664,
+        "sens_at_spec90": 0.5941558441558441,
+        "threshold_sens90": 0.5417087078094482,
+        "ci95": {
+          "auprc": [
+            0.6886505822722265,
+            0.7791274586150666
+          ],
+          "brier": [
+            0.13785046978454948,
+            0.17499459046677693
+          ],
+          "cal_slope": [
+            0.5461525063032618,
+            0.6945048326539772
+          ],
+          "cal_intercept": [
+            3.085388115541545,
+            3.541390822911986
+          ],
+          "sensitivity": [
+            0.22875113621607582,
+            0.32867488443759624
+          ],
+          "specificity": [
+            0.9935709017149179,
+            1.0
+          ],
+          "sensitivity_sens90": [
+            0.19859606993753337,
+            0.2951388888888889
+          ],
+          "specificity_sens90": [
+            0.9935709017149179,
+            1.0
+          ]
+        },
+        "bootstrap_skipped": 0,
+        "bootstrap_nan": {}
+      },
+      "retfound_green": {
+        "auprc": 0.7369491211494513,
+        "brier": 0.09989814276685038,
+        "cal_slope": 0.7446495093718483,
+        "cal_intercept": 1.807465133739156,
+        "sensitivity": 0.41935483870967744,
+        "specificity": 0.9899724241664578,
+        "sensitivity_sens90": 0.39154616240266965,
+        "specificity_sens90": 0.9919779393331662,
+        "auroc": 0.8749603679306078,
+        "ece": 0.0919917282151911,
+        "threshold": 0.37264443200081265,
+        "auroc_ci95": [
+          0.8553097707336571,
+          0.8942570094770756
+        ],
+        "ppv": 0.9040767386091128,
+        "npv": 0.8832475956161933,
+        "sens_at_spec90": 0.6774193548387096,
+        "threshold_sens90": 0.45619891204306334,
+        "ci95": {
+          "auprc": [
+            0.6939222516408446,
+            0.778142446300716
+          ],
+          "brier": [
+            0.0883564299979487,
+            0.11191631402502414
+          ],
+          "cal_slope": [
+            0.6821167533338414,
+            0.8137955990888232
+          ],
+          "cal_intercept": [
+            1.6147646356037126,
+            1.9908437361668094
+          ],
+          "sensitivity": [
+            0.3710537807341123,
+            0.46865291529152914
+          ],
+          "specificity": [
+            0.9854777622688733,
+            0.9937778291305476
+          ],
+          "sensitivity_sens90": [
+            0.3447380238762408,
+            0.44001010101010096
+          ],
+          "specificity_sens90": [
+            0.9881346848590361,
+            0.9953681599139247
+          ]
+        },
+        "bootstrap_skipped": 0,
+        "bootstrap_nan": {}
+      },
+      "CNN": {
+        "auprc": 0.7963038964242627,
+        "brier": 0.11503288020095602,
+        "cal_slope": 0.7388926350345913,
+        "cal_intercept": -1.7465789815575208,
+        "sensitivity": 0.7664071190211346,
+        "specificity": 0.8934570067686137,
+        "sensitivity_sens90": 0.610678531701891,
+        "specificity_sens90": 0.9736776134369516,
+        "auroc": 0.9010414066937693,
+        "ece": 0.14097220332838278,
+        "threshold": 0.5802926421165466,
+        "auroc_ci95": [
+          0.883818058748812,
+          0.917711947458351
+        ],
+        "ppv": 0.618491921005386,
+        "npv": 0.9443561208267091,
+        "sens_at_spec90": 0.7575083426028921,
+        "threshold_sens90": 0.8978744745254517,
+        "ci95": {
+          "auprc": [
+            0.7593961799935058,
+            0.828130930704374
+          ],
+          "brier": [
+            0.10704586943065238,
+            0.12293318096765836
+          ],
+          "cal_slope": [
+            0.6819985669169776,
+            0.8043420284568203
+          ],
+          "cal_intercept": [
+            -1.9472303875334203,
+            -1.5540537687488365
+          ],
+          "sensitivity": [
+            0.7273730534306331,
+            0.802998669781325
+          ],
+          "specificity": [
+            0.8822448883575575,
+            0.9059940372988755
+          ],
+          "sensitivity_sens90": [
+            0.5649473323312465,
+            0.6551733695236639
+          ],
+          "specificity_sens90": [
+            0.9676687675809382,
+            0.9797157148652789
+          ]
+        },
+        "bootstrap_skipped": 0,
+        "bootstrap_nan": {}
+      },
+      "F1-CNN": {
+        "auprc": 0.7896223589230166,
+        "brier": 0.11185148730852548,
+        "cal_slope": 1.0680635775848812,
+        "cal_intercept": -0.7263049085603308,
+        "sensitivity": 0.7012987012987013,
+        "specificity": 0.8907048008171604,
+        "sensitivity_sens90": 0.6818181818181818,
+        "specificity_sens90": 0.916241062308478,
+        "auroc": 0.874842471114177,
+        "ece": 0.09260210980519581,
+        "threshold": 0.4655199572443962,
+        "auroc_ci95": [
+          0.8504223117117125,
+          0.8993189475248209
+        ],
+        "ppv": 0.6687306501547987,
+        "npv": 0.9045643153526971,
+        "sens_at_spec90": 0.6915584415584416,
+        "threshold_sens90": 0.51500478759408,
+        "ci95": {
+          "auprc": [
+            0.7506371321940686,
+            0.8258697940549924
+          ],
+          "brier": [
+            0.10233341070342462,
+            0.12140215777132564
+          ],
+          "cal_slope": [
+            0.9363003397542433,
+            1.23570511772637
+          ],
+          "cal_intercept": [
+            -0.8929114872756974,
+            -0.5687870164331497
+          ],
+          "sensitivity": [
+            0.6487320390010264,
+            0.7517184526543735
+          ],
+          "specificity": [
+            0.8709677419354839,
+            0.9110674468194211
+          ],
+          "sensitivity_sens90": [
+            0.6286738445378152,
+            0.7333333333333333
+          ],
+          "specificity_sens90": [
+            0.899270487237777,
+            0.9331963001027749
+          ]
+        },
+        "bootstrap_skipped": 0,
+        "bootstrap_nan": {}
+      }
+    }
+  },
+  "subgroups": {
+    "model": "F1",
+    "sex": {
+      "rows": {
+        "female": {
+          "patients": 840,
+          "referable": 180,
+          "auroc": 0.8481724068614314,
+          "ci95": [
+            0.8130602621437298,
+            0.8820614189134892
+          ]
+        },
+        "male": {
+          "patients": 450,
+          "referable": 115,
+          "auroc": 0.8646895273401297,
+          "ci95": [
+            0.8202652428782361,
+            0.9088049344722272
+          ]
+        }
+      }
+    },
+    "age_band": {
+      "rows": {
+        "<50 or missing": {
+          "patients": 200,
+          "referable": 35,
+          "auroc": 0.8397896581945662,
+          "ci95": [
+            0.7490686534899841,
+            0.9226972615287565
+          ]
+        },
+        "50-64": {
+          "patients": 540,
+          "referable": 145,
+          "auroc": 0.8803826098967507,
+          "ci95": [
+            0.8430098242015482,
+            0.9147807360824227
+          ]
+        },
+        ">=65": {
+          "patients": 550,
+          "referable": 115,
+          "auroc": 0.837487853729153,
+          "ci95": [
+            0.7943550583215468,
+            0.8797381446848124
+          ]
+        }
+      }
+    }
+  },
+  "lock": {
+    "note": "Written after the locked models were verified and the mBRSET labels were mapped and counted, and before any model saw an mBRSET image. The models, thresholds, label mapping and margin were fixed before the label file was read (hashes below; the protocol is in git). From the first attempt on, mBRSET counts as used: the command refuses to run again, and after a failed run only --resume-after-failure continues, with the same label file, protocol, snapshot, checkpoint and thresholds, as a further attempt listed here. This file is committed, so every attempt is in the git history.",
+    "dataset": "mbrset",
+    "target": "final_icdr >= 2",
+    "attempts": [
+      {
+        "attempt": 1,
+        "id": "86c026867adb4c24a05a47d28f80e368",
+        "status": "completed",
+        "started_utc": "2026-12-04T14:09:13+00:00",
+        "git_commit": "d246522f01227782b17c90a6491445305107c839",
+        "fixed": {
+          "hashes": {
+            "labels_sha256": "530fa47270c322493c29242063e6741218341981fdac6edfebf4d6ff4b957689",
+            "protocol_sha256": "556c243b6534140c81a5d2102bf453d215ce45fe1c059a2085abaeb507815283",
+            "snapshot_sha256": "736634d7c3fa4083edc9963d4b1749b42106d4f9a006362a045bbf035afd9bc0",
+            "cnn_checkpoint_sha256": "36694b59b11f08ff7a6eefea5b1ccbb5e670025a62518888eb26a17f42909dd5",
+            "holdout_lock_sha256": "48fcffd8e682ce330f8150db222b49341bcf6ee513f4517a488d7b47bd5646d1"
+          },
+          "thresholds_val_b": {
+            "Q0": 0.3369339406490326,
+            "retfound_green": 0.37264443200081265,
+            "CNN": 0.5802926421165466,
+            "F1": 0.42657778412103653,
+            "F0": 0.475877583026886,
+            "F1-CNN": 0.4655199572443962
+          },
+          "thresholds_sens90_val_b": {
+            "Q0": 0.44586682319641113,
+            "retfound_green": 0.45619891204306334,
+            "CNN": 0.8978744745254517,
+            "F1": 0.42657778412103653,
+            "F0": 0.5417087078094482,
+            "F1-CNN": 0.51500478759408
+          },
+          "margin": 0.02,
+          "val_b_reproduced_max_abs_diff": {
+            "Q0": 0.0,
+            "retfound_green": 0.0,
+            "CNN": 0.0
+          }
+        },
+        "finished_utc": "2026-12-04T14:19:52+00:00"
+      }
+    ]
+  }
+}

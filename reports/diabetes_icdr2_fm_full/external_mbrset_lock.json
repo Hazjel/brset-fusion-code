@@ -1,0 +1,46 @@
+{
+  "note": "Written after the locked models were verified and the mBRSET labels were mapped and counted, and before any model saw an mBRSET image. The models, thresholds, label mapping and margin were fixed before the label file was read (hashes below; the protocol is in git). From the first attempt on, mBRSET counts as used: the command refuses to run again, and after a failed run only --resume-after-failure continues, with the same label file, protocol, snapshot, checkpoint and thresholds, as a further attempt listed here. This file is committed, so every attempt is in the git history.",
+  "dataset": "mbrset",
+  "target": "final_icdr >= 2",
+  "attempts": [
+    {
+      "attempt": 1,
+      "id": "86c026867adb4c24a05a47d28f80e368",
+      "status": "completed",
+      "started_utc": "2026-12-04T14:09:13+00:00",
+      "git_commit": "d246522f01227782b17c90a6491445305107c839",
+      "fixed": {
+        "hashes": {
+          "labels_sha256": "530fa47270c322493c29242063e6741218341981fdac6edfebf4d6ff4b957689",
+          "protocol_sha256": "556c243b6534140c81a5d2102bf453d215ce45fe1c059a2085abaeb507815283",
+          "snapshot_sha256": "736634d7c3fa4083edc9963d4b1749b42106d4f9a006362a045bbf035afd9bc0",
+          "cnn_checkpoint_sha256": "36694b59b11f08ff7a6eefea5b1ccbb5e670025a62518888eb26a17f42909dd5",
+          "holdout_lock_sha256": "48fcffd8e682ce330f8150db222b49341bcf6ee513f4517a488d7b47bd5646d1"
+        },
+        "thresholds_val_b": {
+          "Q0": 0.3369339406490326,
+          "retfound_green": 0.37264443200081265,
+          "CNN": 0.5802926421165466,
+          "F1": 0.42657778412103653,
+          "F0": 0.475877583026886,
+          "F1-CNN": 0.4655199572443962
+        },
+        "thresholds_sens90_val_b": {
+          "Q0": 0.44586682319641113,
+          "retfound_green": 0.45619891204306334,
+          "CNN": 0.8978744745254517,
+          "F1": 0.42657778412103653,
+          "F0": 0.5417087078094482,
+          "F1-CNN": 0.51500478759408
+        },
+        "margin": 0.02,
+        "val_b_reproduced_max_abs_diff": {
+          "Q0": 0.0,
+          "retfound_green": 0.0,
+          "CNN": 0.0
+        }
+      },
+      "finished_utc": "2026-12-04T14:19:52+00:00"
+    }
+  ]
+}
