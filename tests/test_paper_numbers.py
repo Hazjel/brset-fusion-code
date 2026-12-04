@@ -41,7 +41,7 @@ def rows():
     out = []
     for line in read("NUMBERS.md").split("## Numbers in the text")[1].splitlines():
         cells = [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line)[1:-1]]
-        if len(cells) == 5 and cells[4] in ("json", "json-ci", "csv", "text", "git", "manual"):
+        if len(cells) == 5 and cells[4] in ("json", "json-ci", "json-pct", "csv", "text", "git", "manual"):
             out.append(dict(zip(("value", "claim", "source", "locator", "check"), cells)))
     return out
 
@@ -95,6 +95,8 @@ def test_numbers_md_agrees_with_its_sources():
         printed = numbers(row["value"])
         if row["check"] == "json":
             assert len(printed) == 1 and same(printed[0], at(row)), row
+        elif row["check"] == "json-pct":  # a share stored as a fraction, printed as a percentage
+            assert len(printed) == 1 and same(printed[0], 100 * at(row)), row
         elif row["check"] == "json-ci":
             node = at(row)
             point, interval = ("auroc", "auroc_ci95") if "auroc" in node else ("delta", "ci95")
