@@ -340,12 +340,14 @@ def methodology():
     arrow(ax, (14.8, 4.1), (15.2, 4.1), lw=1.0)
 
     x, w = 15.2, 5.6  # 7
-    card(ax, x, y, w, h, "7", "Final test (done once)", red)
+    card(ax, x, y, w, h, "7", "Final test (locked models)", red)
     box(ax, x + 0.25, 5.15, w - 0.5, 1.2, "Final models\nQ0 per image · F1 per patient", "#fef9e7", ec="#b7950b",
         fs=6.5, bold=True)
     arrow(ax, (x + w / 2, 5.15), (x + w / 2, 4.75))
-    ax.text(x + w / 2, 3.5, "test split, evaluated once:\nAUROC with 95% CI, AUPRC\nsensitivity and specificity\n"
-            "(threshold from val_b)\ncalibration", ha="center", va="center", fontsize=6.3)
+    # the same split had been evaluated in phase 1 (image + metadata study): "once" holds for this study only
+    ax.text(x + w / 2, 3.45, "test split, read once in this study\n(evaluated before in phase 1):\n"
+            "AUROC with 95% CI, AUPRC\nsensitivity and specificity\n(threshold from val_b), calibration",
+            ha="center", va="center", fontsize=6.3)
     box(ax, x + 0.25, 1.05, w - 0.5, 1.05, "compared with AUROC reported\nby earlier BRSET studies", "white", ec=grey,
         fs=6)
     save(fig, "fig_methodology")
