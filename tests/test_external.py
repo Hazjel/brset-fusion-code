@@ -76,16 +76,86 @@ def test_labels_map_to_icdr_2_or_more_and_what_cannot_be_mapped_is_kept_or_stops
         assert "PX" not in str(e.value) and "mb0" not in str(e.value)  # category values only, never an id
 
 
-def test_only_the_four_columns_are_loaded_and_a_missing_one_stops(tmp_path):
-    raw = frame(final_icdr=["0", "2"]).assign(age="AGE_SENTINEL", final_edema="EDEMA_SENTINEL", referable_dr="X")
+def test_only_the_named_columns_are_loaded_and_a_missing_required_one_stops(tmp_path):
+    raw = frame(final_icdr=["0", "2"]).assign(age=["61", "47"], sex=["0", "1"], final_edema=["No", "Yes"],
+                                              insurance="INSURANCE_SENTINEL", referable_dr="REFERABLE_SENTINEL")
     raw.to_csv(tmp_path / "l.csv", index=False)
     got, facts = external.read_labels(tmp_path / "l.csv", SCHEMA)
-    assert sorted(got.columns) == sorted(external.READ) and "SENTINEL" not in got.to_csv()
-    assert facts["columns"] == list(raw.columns) and facts["columns_read"] == list(external.READ)
-    assert facts["values"] == {"final_icdr": "['0', '2']", "final_quality": "['yes']"}
+    assert list(got.columns) and set(got.columns) == {*external.READ, *external.OPTIONAL} and "SENTINEL" not in got.to_csv()
+    assert facts["columns"] == list(raw.columns) and facts["columns_read"] == [*external.READ, *external.OPTIONAL]
+    assert facts["values"] == {"final_icdr": "['0', '2']", "final_quality": "['yes']", "final_edema": "['no', 'yes']",
+                               "sex": "['0', '1']"}  # single ages are not printed
+    # the columns of the secondary analyses are optional: without them the file is read as before
+    raw[list(external.READ)].to_csv(tmp_path / "l.csv", index=False)
+    got, facts = external.read_labels(tmp_path / "l.csv", SCHEMA)
+    assert set(got.columns) == set(external.READ) and facts["columns_read"] == list(external.READ)
+    assert set(external.map_labels(got, SCHEMA)[0].columns) == {"image_id", "patient_id", "grade", "y", "quality"}
     raw.drop(columns="final_quality").to_csv(tmp_path / "l.csv", index=False)
     with pytest.raises(SystemExit, match=r"no column \['final_quality'\]"):
         external.read_labels(tmp_path / "l.csv", SCHEMA)
+
+
+def test_referable_with_macular_oedema_is_icdr_2_or_more_or_edema_yes_and_empty_values_give_no_reference():
+    icdr = ["0", "0", "0", "1", "2", "3", "", "", "", "1", "4"]
+    edema = ["no", "Yes", "", "0", "No", "", "yes", "NO", "", "maybe", "1"]
+    d, _ = external.map_labels(frame(final_icdr=icdr, final_edema=edema), SCHEMA)
+    #         both no; edema; edema empty; both no; grade; grade (edema empty); edema (no grade); grade empty and no
+    #         edema; both empty; an unknown value counts as empty; both
+    want = [0, 1, np.nan, 0, 1, 1, 1, np.nan, np.nan, np.nan, 1]
+    assert np.array_equal(d["y_dme"].to_numpy(), np.array(want, float), equal_nan=True)
+    assert list(d["edema"]) == ["no", "yes", "empty or unknown", "no", "no", "empty or unknown", "yes", "no",
+                                "empty or unknown", "empty or unknown", "yes"]
+    primary = external.map_labels(frame(final_icdr=icdr), SCHEMA)[0]
+    assert d[list(primary.columns)].equals(primary) and "y_dme" not in primary  # the primary label does not change
+    seen = d["y"].notna()
+    assert (d["y_dme"][seen & d["y_dme"].notna()] >= d["y"][seen & d["y_dme"].notna()]).all()  # never less referable
+
+
+def test_sex_and_age_band_are_mapped_as_documented_and_a_patient_with_two_values_is_inconsistent():
+    raw = frame(sex=["0", " 1 ", "Female", "male", "2", "", "1.0", "0"], age=["49", "50", "64.0", "65", "", "abc", "17", "90"],
+                patient=["a", "a", "b", "b", "c", "c", "d", "d"])
+    d, _ = external.map_labels(raw, SCHEMA)
+    assert list(d["sex"]) == ["female", "male", "female", "male", "missing", "missing", "male", "female"]
+    assert list(d["age_band"]) == ["<50", "50-64", "50-64", ">=65", "missing", "missing", "<50", ">=65"]
+    one = external.per_patient(d["sex"], d["patient_id"])
+    assert one.to_dict() == {"a": "inconsistent", "b": "inconsistent", "c": "missing", "d": "inconsistent"}
+    assert external.per_patient(["x", "x", "y"], ["p2", "p2", "p1"]).to_dict() == {"p1": "y", "p2": "x"}
+    assert list(external.per_patient(["x", "x", "y"], ["p2", "p2", "p1"]).index) == ["p1", "p2"]  # np.unique order
+
+
+def test_subgroups_merge_until_10_patients_per_class_or_are_not_printed():
+    rng = np.random.default_rng(3)
+    e = {"min_cell": 10, "n_bootstrap": 40, "bootstrap_seed": 0}
+
+    def make(sizes):  # category -> (referable, other)
+        cat = np.concatenate([[c] * (a + b) for c, (a, b) in sizes.items()])
+        y = np.concatenate([[1] * a + [0] * b for a, b in sizes.values()])
+        return cat, y, np.clip(0.35 * y + rng.random(len(y)) * 0.65, 0, 1)
+
+    cat, y, s = make({"female": (17, 44), "male": (12, 31), "missing": (2, 3)})
+    res = external.subgroup(cat, ["female", "male", "missing", "inconsistent"], (), y, s, e)
+    assert list(res["rows"]) == ["female", "male or missing"]  # the small group is pooled with the smaller of the others
+    assert res["rows"]["female"]["patients"] == 60 and res["rows"]["female"]["referable"] == 15  # 61 -> 60, 17 -> 15
+    assert res["rows"]["male or missing"] == {**res["rows"]["male or missing"], "patients": 50, "referable": 15}
+    m = cat == "female"
+    for name, mask in (("female", m), ("male or missing", ~m)):
+        r = res["rows"][name]
+        assert r["auroc"] == pytest.approx(roc_auc_score(y[mask], s[mask])) and r["ci95"][0] <= r["auroc"] <= r["ci95"][1]
+
+    # age bands are a scale: a band with too few patients of one class joins its neighbour, not the largest band
+    cat, y, s = make({"<50": (4, 30), "50-64": (15, 40), ">=65": (20, 35), "missing": (1, 2)})
+    res = external.subgroup(cat, [*external.BANDS, "missing", "inconsistent"], external.BANDS, y, s, e)
+    assert list(res["rows"]) == ["<50 or 50-64", ">=65 or missing"]  # `missing` is on no scale: to the smallest group
+    assert all(v % 5 == 0 for r in res["rows"].values() for v in (r["patients"], r["referable"]))
+
+    # one class too small everywhere, or one group left: nothing is printed
+    cat, y, s = make({"female": (6, 40), "male": (3, 30)})
+    assert external.subgroup(cat, ["female", "male"], (), y, s, e) == {
+        "not_printed": "a group with fewer than 10 patients of one class is left with all categories merged"}
+    cat, y, s = make({"female": (12, 40), "male": (3, 30)})
+    assert external.subgroup(cat, ["female", "male"], (), y, s, e) == {"not_printed": "one group is left after merging"}
+    cat, y, s = make({"female": (12, 40)})
+    assert external.subgroup(cat, ["female", "male"], (), y, s, e) == {"not_printed": "one group is left after merging"}
 
 
 def counts_of(node) -> list[int]:
@@ -250,10 +320,12 @@ def state(tmp_path, monkeypatch, fake_cnn):  # noqa: F811
     grade = np.where(ext["y"] == 1, rng.integers(2, 5, n), rng.integers(0, 2, n)).astype(float).astype(str)  # "2.0"
     grade[rng.random(n) < 0.08] = ""
     labels = pd.DataFrame({
-        "patient": "PX" + ext["patient_id"].str[1:], "age": "AGE_SENTINEL", "sex": "SEX_SENTINEL",
+        "patient": "PX" + ext["patient_id"].str[1:], "insurance": "INSURANCE_SENTINEL",
+        "age": ext["age"].map(lambda v: "" if np.isnan(v) else str(int(v))), "sex": (1 - ext["female"]).astype(int).astype(str),
         "file": "mb" + ext["image_id"].str[3:] + ".jpg", "laterality": np.where(rng.random(n) < 0.5, "Left", "Right"),
         "final_artifacts": "ARTIFACT_SENTINEL", "final_quality": np.where(rng.random(n) < 0.15, "No", "Yes"),
-        "final_icdr": grade, "final_edema": "EDEMA_SENTINEL"})
+        "final_icdr": grade, "final_edema": rng.choice(["Yes", "No", ""], n, p=[0.12, 0.83, 0.05]),
+        "referable_dr": "REFERABLE_SENTINEL"})
     data = tmp_path / "mbrset"
     (data / "images").mkdir(parents=True)
     labels.to_csv(data / external.LABELS, index=False)
@@ -414,14 +486,18 @@ def test_dry_run_then_one_run_with_the_locked_models_unfitted_and_an_id_free_rep
     printed = capsys.readouterr().out
     assert printed.count("Dry run: nothing was written and no image was scored") == 2
     shown = json.loads(printed[printed.index("{"):printed.index("Dry run")])
-    assert shown["schema"]["columns"] == list(s.labels.columns) and shown["schema"]["columns_read"] == list(external.READ)
-    assert shown["schema"]["values"] == {"final_icdr": "['', '0', '1', '2', '3', '4']", "final_quality": "['no', 'yes']"}
+    assert shown["schema"]["columns"] == list(s.labels.columns)
+    assert shown["schema"]["columns_read"] == [*external.READ, *external.OPTIONAL]
+    assert shown["schema"]["values"] == {"final_icdr": "['', '0', '1', '2', '3', '4']", "final_quality": "['no', 'yes']",
+                                         "final_edema": "['', 'no', 'yes']", "sex": "['0', '1']"}
     assert shown["files"] == {"extension": ".jpg", "n_missing": 0, "n_unreadable": 0}
     counts = shown["counts"]
     assert counts_of(counts) and all(n % 5 == 0 for n in counts_of(counts))
     assert counts["images"] == external._round(len(s.labels)) and counts["patients"] == external._round(s.labels["patient"].nunique())
     assert NO_GRADE in " ".join(counts["final_icdr"]["rows"]) and set(counts["final_quality"]["rows"]) == {"adequate", "inadequate"}
-    assert all(set(cols) == set(external.READ) for cols in mapped)  # the clinical columns were not loaded
+    assert all(set(cols) == {*external.READ, *external.OPTIONAL} for cols in mapped)  # no other column was loaded
+    assert {"final_edema", "target_dme_per_image", "target_dme_per_patient", "sex", "age_band"} <= set(counts)
+    assert set(counts["sex"]["rows"]) == {"female", "male"} and "images" not in counts["sex"]["rows"]["female"]
     assert not leaks(printed, s), leaks(printed, s)
     assert not s.calls and not s.asked and not s.work.exists()  # no embedding, no development row, no file
     assert {f.name: f.read_bytes() for f in s.out.iterdir()} == before
@@ -467,7 +543,7 @@ def test_dry_run_then_one_run_with_the_locked_models_unfitted_and_an_id_free_rep
     md = (s.out / external.OWN[1]).read_text(encoding="utf-8")
     assert set(res["models"]) == set(MODELS) and res["lock"] == lock and res["counts"] == counts
     # the numbers are those of the frozen pipelines on the external rows: recomputed here from the snapshot
-    d = external.map_labels(s.labels[list(external.READ)], s.cfg)[0]
+    d = external.map_labels(s.labels[[*external.READ, *external.OPTIONAL]], s.cfg)[0]
     g = d["y"].notna().to_numpy()
     q0 = joblib.load(s.work_h / FROZEN)["fitted"]["Q0"][0]  # the file the lock vouches for
     p = q0.predict_proba(np.stack([s.vectors["dinov2_b"][i] for i in s.ids]))[:, 1]
@@ -505,6 +581,36 @@ def test_dry_run_then_one_run_with_the_locked_models_unfitted_and_an_id_free_rep
     for words in ("H-ext1", "H-ext2", "margin 0.02", "evaluated once", "Ungradable images referred", "calibration slope",
                   "sensitivity ≥ 0.90 on BRSET val_b", a["fixed"]["hashes"]["protocol_sha256"][:12], a["id"][:12]):
         assert words in md, words
+
+    # ---- 2b. the secondary analyses: another label and subgroups, with the same models and thresholds ----
+    assert set(a["fixed"]) == {"hashes", "thresholds_val_b", "thresholds_sens90_val_b", "margin",
+                               "val_b_reproduced_max_abs_diff"}  # the lock is what it was: nothing secondary in it
+    dme = res["referable_dme"]
+    k = d["y_dme"].notna().to_numpy()
+    assert k.sum() != g.sum() and (d["y_dme"][k] != d["y"][k]).any()  # another analysis set and other labels
+    assert set(dme["models"]) == set(MODELS) and dme["n"]["image"] == external._round(int(k.sum()))
+    assert dme["models"]["Q0"]["auroc"] == pytest.approx(roc_auc_score(d["y_dme"][k], p[k]))
+    yd, f1d = d[k].groupby("patient_id")["y_dme"].max(), pd.Series(p[k]).groupby(d["patient_id"][k].to_numpy()).mean()
+    assert dme["models"]["F1"]["auroc"] == pytest.approx(roc_auc_score(yd, f1d)) and dme["n"]["patient"] == external._round(len(yd))
+    assert dme["models"]["F1"]["sensitivity"] == pytest.approx((f1d[yd == 1] >= t).mean())
+    for name in MODELS:  # the thresholds of the primary analysis, as locked
+        assert dme["models"][name]["threshold"] == hold["thresholds_val_b"][name] == res["models"][name]["threshold"]
+        assert dme["models"][name]["threshold_sens90"] == a["fixed"]["thresholds_sens90_val_b"][name]
+        assert set(dme["models"][name]) == set(res["models"][name])  # the same metrics
+    sub = res["subgroups"]
+    assert sub["model"] == "F1" and set(sub) == {"model", "sex", "age_band"}
+    sex = external.per_patient(d["sex"][g], d["patient_id"][g])
+    assert set(sub["sex"]["rows"]) == {"female", "male"} and (sex.index == yp.index).all()
+    for group, r in sub["sex"]["rows"].items():
+        m = (sex == group).to_numpy()
+        assert r["auroc"] == pytest.approx(roc_auc_score(yp[m], f1[m])) and r["ci95"][0] <= r["auroc"] <= r["ci95"][1]
+        assert r["patients"] == external._round(int(m.sum())) and r["referable"] == external._round(int(yp[m].sum()))
+    ages = sub["age_band"]["rows"]  # 30% of the toy patients have no age: a row of its own or merged, never dropped
+    assert "missing" in " ".join(ages) and all(v % 5 == 0 for r in ages.values() for v in (r["patients"], r["referable"]))
+    for words in ("## Secondary analyses", "### Referable including macular oedema", "#### Per patient",
+                  "### Subgroups of `F1`, per patient (descriptive)", "| sex | female |", "| age_band |"):
+        assert words in md, words
+    assert md.index("## Secondary analyses") > md.index("## Ungradable images referred") > md.index("## Hypotheses")
 
     # ---- 3. aggregates only: no id, no file name, no value of an unread column, in anything that leaves ----
     for f in s.out.iterdir():
@@ -588,6 +694,41 @@ def test_a_failed_run_stays_in_the_lock_and_resumes_only_unchanged(state, monkey
         external.main(resume)
 
 
+def test_secondary_analyses_change_nothing_primary_and_are_left_out_when_they_cannot_be_given(state, monkeypatch):
+    s = state
+    no_fit(monkeypatch)
+    cfg, rng = s.cfg, np.random.default_rng(7)
+    full = external.map_labels(s.labels[[*external.READ, *external.OPTIONAL]], cfg)[0]
+    bare = external.map_labels(s.labels[list(external.READ)], cfg)[0]
+    sig = full["y"].fillna(0.3).to_numpy()
+    p = {m: np.clip(0.4 * sig + 0.6 * rng.random(len(full)), 0.01, 0.99) for m in ("Q0", RFG, "CNN")}
+    thr = {m: 0.5 for m in MODELS}
+    internal = {m: {"auroc": 0.97, "auroc_ci95": [0.95, 0.99]} for m in MODELS}
+    a, b = (external.evaluate(d, p, thr, thr, cfg, internal) for d in (full, bare))
+    secondary = ("referable_dme", "subgroups")
+    assert {k: v for k, v in a.items() if k not in secondary} == {k: v for k, v in b.items() if k not in secondary}
+    absent = {"not_printed": "the label file has no such column"}
+    assert b["referable_dme"] == absent and b["subgroups"] == {"model": "F1", "sex": absent, "age_band": absent}
+    assert "models" in a["referable_dme"] and "rows" in a["subgroups"]["sex"]
+
+    # a file without the three columns: the run completes, and the report says what is missing
+    s.labels.drop(columns=list(external.OPTIONAL)).to_csv(s.data / external.LABELS, index=False)
+    external.main(s.args)
+    res = json.loads((s.out / external.OWN[0]).read_text())
+    md = (s.out / external.OWN[1]).read_text(encoding="utf-8")
+    assert res["referable_dme"] == absent and res["subgroups"]["sex"] == absent and set(res["models"]) == set(MODELS)
+    assert not {"final_edema", "sex", "age_band", "target_dme_per_image"} & set(res["counts"])
+    assert md.count("the label file has no such column") == 3 and "#### Per patient" not in md
+
+    # the other label with a class under 10: left out, with the reason; the rest of the evaluation is as before
+    lone = full.assign(y_dme=np.where(full["y"].notna(), 1.0, np.nan))  # everything referable
+    c = external.evaluate(lone, p, thr, thr, cfg, internal)
+    assert c["referable_dme"] == {"not_printed": "a class has fewer than 10 images or patients"}
+    assert c["models"] == a["models"] and c["subgroups"] == a["subgroups"]
+    none = external.other_label(np.full(len(full), np.nan), full["patient_id"].to_numpy(), p, thr, thr, cfg)
+    assert none == {"not_printed": "no image has this reference label"}
+
+
 def test_small_external_classes_stop_before_the_lock(state, monkeypatch):
     s = state
     no_fit(monkeypatch)
@@ -646,11 +787,12 @@ def test_end_to_end_after_a_real_holdout_on_synthetic_images(tmp_path, steady, m
     rng = np.random.default_rng(4)
     data = tmp_path / "mbrset"
     write_images(new, data / "images", size=40)
-    pd.DataFrame({"patient": "PX" + new["patient_id"].str[1:], "age": "AGE_SENTINEL", "file": new["image_id"] + ".jpg",
+    pd.DataFrame({"patient": "PX" + new["patient_id"].str[1:], "age": new["patient_age"], "file": new["image_id"] + ".jpg",
+                  "sex": new["patient_sex"].map({"1": "1", "2": "0"}), "insurance": "INSURANCE_SENTINEL",
                   "laterality": new["exam_eye"].map({"1": "Right", "2": "Left"}),
                   "final_quality": np.where(new["focus"] == "1", "Yes", "No"),
                   "final_icdr": (new["DR_ICDR"] + ".0").where(rng.random(len(new)) > 0.06, ""),
-                  "final_edema": "EDEMA_SENTINEL"}).to_csv(data / external.LABELS, index=False)
+                  "final_edema": new["macular_edema"].map({"1": "Yes", "0": "No"})}).to_csv(data / external.LABELS, index=False)
     ext_ids, brset_ids = list(new["image_id"]), set(pd.read_csv(tmp_path / "labels.csv", dtype=str)["image_id"])
     datasets, before = [], steady["images"]
 
@@ -683,6 +825,7 @@ def test_end_to_end_after_a_real_holdout_on_synthetic_images(tmp_path, steady, m
     assert set(datasets[0][0]) <= brset_ids and datasets[1][0] == tuple(ext_ids)
     res = json.loads((rep / external.OWN[0]).read_text())
     assert set(res["models"]) == set(MODELS) and all(0.5 < res["models"][k]["auroc"] <= 1 for k in ("Q0", "F1"))
+    assert set(res["referable_dme"]["models"]) == set(MODELS) and "rows" in res["subgroups"]["sex"]  # secondary
     assert max(lock["attempts"][0]["fixed"]["val_b_reproduced_max_abs_diff"].values()) <= holdout.ATOL_CNN
     for f in (external.LOCK, *external.OWN):  # aggregates only
         text = (rep / f).read_text(encoding="utf-8")
@@ -713,3 +856,11 @@ def test_the_protocol_names_what_the_code_does():
         assert words in text, words
     assert re.search(r"Columns read: `patient`, `file`, `final_icdr`, `final_quality`", text)
     assert external.READ == ("patient", "file", "final_icdr", "final_quality") and external.SENSITIVITY == 0.90
+    # the secondary analyses, fixed before the data were opened
+    for words in ("## 10a. Secondary analyses", "`referable_dme` = `final_icdr` ≥ 2 **or** `final_edema` = yes",
+                  "treated like an empty `final_icdr`", "< 50, 50–64, ≥ 65", "at least 10 referable and 10 other patients",
+                  "The primary analysis, the hypotheses, the margin and the lock are as first written",
+                  "and only if the file has them: `final_edema`, `sex`, `age`"):
+        assert words in text, words
+    assert external.OPTIONAL == ("final_edema", "sex", "age") and external.BANDS == ("<50", "50-64", ">=65")
+    assert external.EDEMA == {"yes": 1.0, "1": 1.0, "no": 0.0, "0": 0.0} and external.SEX["0"] == "female"

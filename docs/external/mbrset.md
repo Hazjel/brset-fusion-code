@@ -52,7 +52,7 @@ Akibatnya untuk proyek ini, aturan data yang berlaku untuk BRSET berlaku juga un
 
 ## Kolom label
 
-Dari daftar kolom di halaman PhysioNet dan Tabel 2 paper. CLI hanya membaca empat kolom bertanda "dibaca".
+Dari daftar kolom di halaman PhysioNet dan Tabel 2 paper. CLI hanya membaca kolom bertanda "dibaca": empat untuk analisis primer, dan tiga lagi (`final_edema`, `sex`, `age`) untuk analisis sekunder kalau kolomnya ada.
 
 | Kolom | Isi menurut dokumentasi | Dipakai |
 |---|---|---|
@@ -61,9 +61,11 @@ Dari daftar kolom di halaman PhysioNet dan Tabel 2 paper. CLI hanya membaca empa
 | `final_icdr` | skor ICDR: 0 tanpa retinopati, 1 NPDR ringan, 2 NPDR sedang, 3 NPDR berat, 4 DR proliferatif **dan status pasca-laser** | dibaca: label acuan |
 | `final_quality` | penilaian kualitas akhir, `yes` atau `no` (`yes` = cukup untuk penilaian klinis; 94,3% `yes`) | dibaca: kebijakan "ungradable → refer" |
 | `final_artifacts` | ada artefak (fokus, iluminasi, debu), `yes` atau `no` (82,7% `yes`) | tidak dibaca |
-| `final_edema` | edema makula, `yes` atau `no` | tidak dibaca |
+| `final_edema` | edema makula, `yes` atau `no` (266 kosong) | dibaca: analisis sekunder, label referable termasuk edema makula |
+| `sex` | 0 perempuan, 1 laki-laki (65,1% perempuan) | dibaca: subgrup deskriptif |
+| `age` | usia dalam tahun (rata-rata 61,4) | dibaca: subgrup deskriptif, rentang < 50, 50–64, ≥ 65 |
 | `laterality` | `Left` / `Right` | tidak dibaca |
-| `age`, `sex`, `dm_time`, `insulin`, `insulin_time`, `oraltreatment_dm`, `systemic_hypertension`, `insurance`, `educational_level`, `alcohol_consumption`, `smoking`, `obesity`, `vascular_disease`, `acute_myocardial_infarction`, `nephropathy`, `neuropathy`, `diabetic_foot` | data klinis dan demografis pasien | tidak dibaca |
+| `dm_time`, `insulin`, `insulin_time`, `oraltreatment_dm`, `systemic_hypertension`, `insurance`, `educational_level`, `alcohol_consumption`, `smoking`, `obesity`, `vascular_disease`, `acute_myocardial_infarction`, `nephropathy`, `neuropathy`, `diabetic_foot` | data klinis dan demografis pasien | tidak dibaca |
 
 Sebaran yang dilaporkan penulis (per gambar, dari 5.164):
 
@@ -88,7 +90,7 @@ Perbedaan dengan BRSET yang penting untuk tafsir hasil: BRSET dinilai satu penil
 ## Risiko yang perlu diketahui sebelum run
 
 1. **Gambar tanpa grade (sekitar 281).** Halaman publik tidak menjelaskan sebabnya. Dugaan yang masuk akal: gambar tidak bisa dinilai. Kalau dugaan itu benar, metrik pada gambar bergrade lebih optimistis daripada pemakaian nyata. Karena itu protokol juga melaporkan kebijakan "ungradable → refer".
-2. **Kolom `referable_dr`.** Tabel paper memuat `referable_dr` (ya 997, tidak 4.167), yang tidak ada di daftar kolom dan tidak didefinisikan. Jumlahnya tidak sama dengan `final_icdr` ≥ 2 (862), jadi definisinya lain, mungkin memasukkan edema makula. Kita **tidak memakai** kolom itu. Angka kita tidak bisa dibandingkan langsung dengan baseline penulis.
+2. **Kolom `referable_dr`.** Tabel paper memuat `referable_dr` (ya 997, tidak 4.167), yang tidak ada di daftar kolom dan tidak didefinisikan. Jumlahnya tidak sama dengan `final_icdr` ≥ 2 (862), jadi definisinya lain, mungkin memasukkan edema makula. Kita **tidak memakai** kolom itu. Angka kita tidak bisa dibandingkan langsung dengan baseline penulis. Analisis sekunder memakai definisi kita sendiri yang tertulis: `final_icdr` ≥ 2 atau `final_edema` = yes.
 3. **Grade 4 memuat status pasca-laser.** Mata yang sudah dilaser tanpa neovaskular aktif tetap grade 4. Di BRSET definisi grade 4 serupa (protokol yang sama), tetapi proporsinya bisa berbeda.
 4. **Pergeseran domain yang disengaja.** Kamera genggam, gambar lebih sering berartefak (82,7%), dua bidang pandang per mata, dan gambar hampir persegi. Crop tengah yang di BRSET memotong tepi kiri-kanan foto hampir tidak memotong apa pun di mBRSET, jadi retina tampak lebih kecil di input model.
 5. **Kode nilai belum pasti.** Dokumentasi menulis `yes`/`no` dan `Yes`/`No`; tabel menulis grade sebagai `0.0`…`4.0`. CLI menormalkan huruf besar-kecil dan `2.0` → `2`, dan berhenti sebelum lock kalau ada nilai lain.

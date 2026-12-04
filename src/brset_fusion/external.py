@@ -16,8 +16,8 @@ Nothing is fitted, tuned or recalibrated here. The order of main() is the protoc
 3. A real run only, still before any mBRSET label: locked. holdout.thaw takes the snapshot as it is (and stops when
    the config, split.csv or the development data differ from it), holdout.verify applies the frozen models to the
    BRSET val_b images and requires their stored val_b probabilities. The BRSET test split is not read.
-4. load: the label file is read (four columns), mapped as the protocol says (map_labels) and counted. --dry-run
-   prints the schema and the rounded counts and ends here.
+4. load: the label file is read (READ, and OPTIONAL when present), mapped as the protocol says (map_labels) and
+   counted. --dry-run prints the schema and the rounded counts and ends here.
 5. The lock is written: hashes of the label file, protocol, snapshot, checkpoint and holdout lock, the thresholds
    (Youden on val_b from the snapshot; sensitivity >= 0.90 on val_b, sens_thresholds) and the margin.
 6. Only then the models see mBRSET images (predict), the metrics are taken (evaluate) and external_mbrset.md / .json
@@ -38,7 +38,7 @@ import joblib
 import numpy as np
 import pandas as pd
 from scipy.special import expit, logit
-from sklearn.metrics import average_precision_score
+from sklearn.metrics import average_precision_score, roc_auc_score
 
 from . import cnn_cv, holdout, probe, stage4
 from .config import load_config
@@ -46,6 +46,7 @@ from .data import _missing, _norm, unreadable_images
 from .data import _show as _values
 from .eda import _round, merge_groups
 from .embed import check_ids, extract, precision
+from .evaluate import age_band
 from .holdout import FROZEN, RFG, _sha, _write
 from .inference import Fold, paired_patient_bootstrap
 from .probe import DEV, check_split
@@ -55,9 +56,16 @@ LABELS, IMAGES = "labels_mbrset.csv", "images"  # in --data-dir, unless --labels
 LOCK = "external_mbrset_lock.json"
 OWN = ("external_mbrset.json", "external_mbrset.md")
 PROTOCOL = Path(__file__).resolve().parents[2] / "docs" / "external" / "mbrset-protocol.md"
-READ = ("patient", "file", "final_icdr", "final_quality")  # the only columns whose values are read
+READ = ("patient", "file", "final_icdr", "final_quality")  # required; with OPTIONAL the only columns that are read
+# secondary analyses (protocol, section 10a): a column the file does not have leaves its analysis out
+OPTIONAL = ("final_edema", "sex", "age")
 GRADES = ("0", "1", "2", "3", "4")
 QUALITY = {"yes": "adequate", "1": "adequate", "no": "inadequate", "0": "inadequate"}
+EDEMA = {"yes": 1.0, "1": 1.0, "no": 0.0, "0": 0.0}  # any other value counts as empty: no reference from this column
+SEX = {"0": "female", "1": "male", "female": "female", "male": "male"}  # as documented for mBRSET; else `missing`
+BANDS = ("<50", "50-64", ">=65")  # evaluate.age_band, the bands of the EDA report
+MISSING, MIXED = "missing", "inconsistent"  # a patient value that is absent, or differs between the patient's rows
+SUBGROUP_MODEL = "F1"  # subgroups are given for the primary patient model, as in the holdout report
 EXTENSIONS = (".jpg", ".jpeg", ".png")
 MARGIN = 0.02  # non-inferiority margin of H-ext2, in AUROC (protocol, section 10)
 SENSITIVITY = 0.90  # the secondary, sensitivity-anchored threshold on val_b (protocol, section 7)
@@ -201,24 +209,31 @@ def sens_thresholds(fixed: dict, rows) -> dict:
 
 
 def read_labels(path: Path, cfg) -> tuple[pd.DataFrame, dict]:
-    """The four columns of READ, as text, and the schema facts: every column name of the file and the distinct
-    values of the two label columns. The other columns are not loaded. Stops when a column of READ is missing.
-    Never returns an id or a file name in the facts."""
+    """The columns of READ and those of OPTIONAL that the file has, as text, and the schema facts: every column name
+    of the file and the distinct values of the label columns and of `sex` (single ages are not printed). The other
+    columns are not loaded. Stops when a column of READ is missing. Never returns an id or a file name in the
+    facts."""
     columns = list(pd.read_csv(path, nrows=0).columns)  # the header line only
     absent = [c for c in READ if c not in columns]
     if absent:
         raise SystemExit(f"the label file has no column {absent}; its columns are {columns}. Nothing was written.")
-    raw = pd.read_csv(path, dtype=str, keep_default_na=False, usecols=list(READ))
+    use = [*READ, *(c for c in OPTIONAL if c in columns)]
+    raw = pd.read_csv(path, dtype=str, keep_default_na=False, usecols=use)
     k = cfg["schema"]["low_cardinality_max"]
-    return raw, {"columns": columns, "columns_read": list(READ),
-                 "values": {c: _values(set(_norm(raw[c])), k) for c in ("final_icdr", "final_quality")}}
+    return raw, {"columns": columns, "columns_read": use,
+                 "values": {c: _values(set(_norm(raw[c])), k) for c in use if c.startswith("final_") or c == "sex"}}
 
 
 def map_labels(raw: pd.DataFrame, cfg) -> tuple[pd.DataFrame, str]:
     """The label mapping of the protocol (section 3). One row per image: image_id (the file name without its
     extension), patient_id, grade ("0".."4" or NO_GRADE), y (1 = final_icdr >= target_threshold, 0, NaN without a
     grade) and quality (adequate / inadequate / unknown). Also returns the image extension. A value the protocol
-    does not name stops the run; no rule is invented here."""
+    does not name stops the run; no rule is invented here.
+
+    For the secondary analyses, when the file has the column: y_dme (referable including macular oedema:
+    final_icdr >= 2 OR final_edema = yes; an empty or unknown final_edema is treated like an empty final_icdr, so
+    the label is 1 when either column says so, 0 when both say no, and NaN otherwise), sex (female / male /
+    missing) and age_band (evaluate.age_band). None of these stops the run."""
     def stop(why):
         raise SystemExit(f"mBRSET labels: {why} The protocol names no rule for this, so nothing was mapped, locked or "
                          "predicted. Amend docs/external/mbrset-protocol.md in git first.")
@@ -239,8 +254,16 @@ def map_labels(raw: pd.DataFrame, cfg) -> tuple[pd.DataFrame, str]:
         stop(f"`final_quality` has values other than yes/no: {_values(set(q[~no_q]) - set(QUALITY), k)}.")
     y = (pd.to_numeric(grade.where(~no_grade)) >= cfg["target_threshold"]).astype(float).where(~no_grade)
     d = pd.DataFrame({"image_id": ids, "patient_id": patient, "grade": grade.where(~no_grade, NO_GRADE), "y": y,
-                      "quality": q.map(QUALITY).where(~no_q, "unknown")}).reset_index(drop=True)
-    return d, ext.iloc[0] or ".jpg"
+                      "quality": q.map(QUALITY).where(~no_q, "unknown")})
+    if "final_edema" in raw:
+        edema = _norm(raw["final_edema"]).map(EDEMA)  # NaN: empty or not a documented value
+        d["edema"] = edema.map({1.0: "yes", 0.0: "no"}).fillna("empty or unknown")
+        d["y_dme"] = np.where((y == 1) | (edema == 1), 1.0, np.where((y == 0) & (edema == 0), 0.0, np.nan))
+    if "sex" in raw:
+        d["sex"] = _norm(raw["sex"]).map(SEX).fillna(MISSING)
+    if "age" in raw:
+        d["age_band"] = age_band(pd.to_numeric(_norm(raw["age"]), errors="coerce"))
+    return d.reset_index(drop=True), ext.iloc[0] or ".jpg"
 
 
 def data_cfg(cfg, images: Path, ext: str, work: Path) -> dict:
@@ -288,24 +311,40 @@ def table(cat, pat, names, min_cell, ordered=(), blocks=(), images=True) -> dict
                                       "patients": _round(patients(g))} for g in groups}}
 
 
+def per_patient(values, pat) -> pd.Series:
+    """One value per patient, in np.unique order of the patient ids: the value of the patient's rows, or MIXED when
+    they differ."""
+    return pd.Series(np.asarray(values)).groupby(np.asarray(pat)).agg(lambda v: v.iloc[0] if v.nunique() == 1 else MIXED)
+
+
 def describe(d: pd.DataFrame, min_cell) -> dict:
-    """Rounded counts of the mapped labels: what --dry-run prints and what the report opens with."""
+    """Rounded counts of the mapped labels: what --dry-run prints and what the report opens with. The tables of the
+    secondary analyses are there when the file has their columns."""
     pat = d["patient_id"].to_numpy()
     by = d.groupby("patient_id")
-    referable = by["y"].max().map({1.0: "referable", 0.0: "not referable"}).fillna(NO_REFERENCE)
+    target, words = ["referable", "not referable", NO_REFERENCE], {1.0: "referable", 0.0: "not referable"}
+    referable = by["y"].max().map(words).fillna(NO_REFERENCE)
     n_img = by.size().clip(upper=5).astype(str).replace("5", "5 or more")
     graded = np.where(d["grade"] == NO_GRADE, NO_GRADE, "graded")
     both = [f"{g}, {q}" for g in ("graded", NO_GRADE) for q in ("adequate", "inadequate", "unknown")]
-    return {"images": _round(len(d)), "patients": _round(len(by)), "min_cell": min_cell,
-            "final_icdr": table(d["grade"], pat, [*GRADES, NO_GRADE], min_cell, GRADES, (GRADES[:2], GRADES[2:])),
-            "target_per_image": table(d["y"].map({1.0: "referable", 0.0: "not referable"}).fillna(NO_REFERENCE), pat,
-                                      ["referable", "not referable", NO_REFERENCE], min_cell),
-            "final_quality": table(d["quality"], pat, ["adequate", "inadequate", "unknown"], min_cell),
-            "grade_by_quality": table(pd.Series(graded) + ", " + d["quality"], pat, both, min_cell),
-            "target_per_patient": table(referable, referable.index, ["referable", "not referable", NO_REFERENCE],
-                                        min_cell, images=False),
-            "images_per_patient": table(n_img, n_img.index, ["1", "2", "3", "4", "5 or more"], min_cell,
-                                        ["1", "2", "3", "4", "5 or more"], images=False)}
+    res = {"images": _round(len(d)), "patients": _round(len(by)), "min_cell": min_cell,
+           "final_icdr": table(d["grade"], pat, [*GRADES, NO_GRADE], min_cell, GRADES, (GRADES[:2], GRADES[2:])),
+           "target_per_image": table(d["y"].map(words).fillna(NO_REFERENCE), pat, target, min_cell),
+           "final_quality": table(d["quality"], pat, ["adequate", "inadequate", "unknown"], min_cell),
+           "grade_by_quality": table(pd.Series(graded) + ", " + d["quality"], pat, both, min_cell),
+           "target_per_patient": table(referable, referable.index, target, min_cell, images=False),
+           "images_per_patient": table(n_img, n_img.index, ["1", "2", "3", "4", "5 or more"], min_cell,
+                                       ["1", "2", "3", "4", "5 or more"], images=False)}
+    if "y_dme" in d:
+        dme = by["y_dme"].max().map(words).fillna(NO_REFERENCE)
+        res.update(final_edema=table(d["edema"], pat, ["yes", "no", "empty or unknown"], min_cell),
+                   target_dme_per_image=table(d["y_dme"].map(words).fillna(NO_REFERENCE), pat, target, min_cell),
+                   target_dme_per_patient=table(dme, dme.index, target, min_cell, images=False))
+    for col, names, ordered in (("sex", ["female", "male", MISSING, MIXED], ()), ("age_band", [*BANDS, MISSING, MIXED], BANDS)):
+        if col in d:
+            one = per_patient(d[col], pat)
+            res[col] = table(one, one.index, names, min_cell, ordered, images=False)
+    return res
 
 
 def predict(d: pd.DataFrame, fixed: dict, net, xcfg) -> tuple[dict, dict]:
@@ -415,19 +454,70 @@ def shift(ext: dict, internal: dict) -> dict:
             "reading": "supported" if hi < 0 else "contradicted" if lo > 0 else "not shown"}
 
 
+def analysis_sets(label, pat, p) -> tuple[np.ndarray, dict, dict]:
+    """The two analysis sets of a reference label (NaN = no reference standard): the images that have it, and the
+    patients with such an image, scored on those images and referable when any of them is (as the holdout).
+    Returns the image mask, model -> scores (image models and F0 / F1 / F1-CNN) and unit -> (labels, bootstrap
+    groups, patient index of every unit)."""
+    g = ~np.isnan(label)
+    y, pid = label[g].astype(int), holdout._patients(pat[g])
+    n = int(pid.max()) + 1
+    img = {k: v[g] for k, v in p.items()}
+    one = np.arange(n)
+    return g, {**img, **holdout.patient_scores(img, pid)}, {"image": (y, pat[g], pid),
+                                                           "patient": (stage4.patient_labels(y, pid, n), one, one)}
+
+
+def other_label(label, pat, p, thr, thr90, cfg) -> dict:
+    """Secondary: the metrics of the primary analysis against another reference label, with the same models and
+    thresholds. Not printed when a class has fewer than eval.min_cell images or patients."""
+    k = cfg["eval"]["min_cell"]
+    if not np.isfinite(label).any():
+        return {"not_printed": "no image has this reference label"}
+    _, sc, units = analysis_sets(label, pat, p)
+    if min(min(int(y.sum()), int(len(y) - y.sum())) for y, _, _ in units.values()) < k:
+        return {"not_printed": f"a class has fewer than {k} images or patients"}
+    return {"n": {u: _round(len(y)) for u, (y, _, _) in units.items()},
+            "models": {m["name"]: row(units[m["unit"]][0], sc[m["name"]], thr[m["name"]], thr90[m["name"]],
+                                      units[m["unit"]][1], cfg) for m in holdout.model_list(cfg)}}
+
+
+def subgroup(cat, names, ordered, y, score, e) -> dict:
+    """Descriptive: the AUROC of a patient score within the categories of one patient variable, with its bootstrap
+    interval. Small-cell rule: categories are merged (eda.merge_groups; neighbours on an ordered scale, the others
+    pooled) until every group has at least eval.min_cell referable and eval.min_cell other patients; not printed
+    when that cannot be done or one group is left. Counts are rounded to multiples of 5."""
+    cat, names = np.asarray(cat), [c for c in names if (np.asarray(cat) == c).any()]
+
+    def classes(group):
+        pos = int(y[np.isin(cat, group)].sum())
+        return [pos, int(np.isin(cat, group).sum()) - pos]
+
+    groups = merge_groups(names, classes, lambda g: sum(classes(g)), e["min_cell"], ordered) if names else None
+    if groups is None or len(groups) < 2:
+        return {"not_printed": f"a group with fewer than {e['min_cell']} patients of one class is left with all "
+                               "categories merged" if groups is None else "one group is left after merging"}
+    rows = {}
+    for group in groups:
+        m = np.isin(cat, group)
+        yy, ss = y[m], score[m]
+        ci, _ = boot(yy, np.arange(len(yy)), lambda r: {"auroc": float(roc_auc_score(yy[r], ss[r]))}, e["n_bootstrap"],
+                     e["bootstrap_seed"])
+        rows[" or ".join(group)] = {"patients": _round(len(yy)), "referable": _round(int(yy.sum())),
+                                    "auroc": float(roc_auc_score(yy, ss)), "ci95": ci["auroc"]}
+    return {"rows": rows}
+
+
 def evaluate(d: pd.DataFrame, p: dict, thr: dict, thr90: dict, cfg, internal: dict) -> dict:
-    """d: the scorable rows (image_id, patient_id, y with NaN = no grade, quality); p: image model -> probabilities
-    for those rows; thr / thr90: the two locked thresholds per model; internal: the `models` of final_holdout.json.
+    """d: the scorable rows (image_id, patient_id, y with NaN = no grade, quality, and for the secondary analyses
+    y_dme, sex, age_band when the file has their columns); p: image model -> probabilities for those rows; thr /
+    thr90: the two locked thresholds per model; internal: the `models` of final_holdout.json.
     Primary sets: graded images; patients with a graded image, scored on their graded images (as the holdout)."""
     e, models = cfg["eval"], holdout.model_list(cfg)
     pat, bad = d["patient_id"].to_numpy(), (d["quality"] == "inadequate").to_numpy()
-    g = d["y"].notna().to_numpy()
-    y, pid = d["y"].to_numpy()[g].astype(int), holdout._patients(pat[g])
-    n = int(pid.max()) + 1
-    yp, one = stage4.patient_labels(y, pid, n), np.arange(n)
-    img = {k: v[g] for k, v in p.items()}
-    sc = {**img, **holdout.patient_scores(img, pid)}
-    units = {"image": (y, pat[g], pid), "patient": (yp, one, one)}
+    g, sc, units = analysis_sets(d["y"].to_numpy(float), pat, p)
+    (y, _, _), (yp, one, _) = units["image"], units["patient"]
+    n = len(yp)
     unit = {m["name"]: m["unit"] for m in models}
     res = {"n": {"images": _round(len(y)), "patients": _round(n)},
            "models": {k: row(units[u][0], sc[k], thr[k], thr90[k], units[u][1], cfg) for k, u in unit.items()}}
@@ -453,6 +543,14 @@ def evaluate(d: pd.DataFrame, p: dict, thr: dict, thr90: dict, cfg, internal: di
                 rows = {"threshold_only": policy(yp, full[k] >= t, one, everyone[k] >= t, e),
                         "ungradable_refer": policy(yp, (full[k] >= t) | any_bad, one, (everyone[k] >= t) | every_bad, e)}
             res["refer_ungradable"].setdefault(k, {})[name] = rows
+    # secondary, fixed in the protocol (section 10a); the numbers above do not depend on them
+    absent = {"not_printed": "the label file has no such column"}
+    res["referable_dme"] = other_label(d["y_dme"].to_numpy(float), pat, p, thr, thr90, cfg) if "y_dme" in d else absent
+    res["subgroups"] = {"model": SUBGROUP_MODEL}  # the primary patient set: np.unique order of the patients
+    for name, col, names, ordered in (("sex", "sex", ["female", "male", MISSING, MIXED], ()),
+                                      ("age_band", "age_band", [*BANDS, MISSING, MIXED], BANDS)):
+        res["subgroups"][name] = (subgroup(per_patient(d[col].to_numpy()[g], pat[g]).reindex(np.unique(pat[g])).to_numpy(),
+                                           names, ordered, yp, sc[SUBGROUP_MODEL], e) if col in d else absent)
     return res
 
 
@@ -473,6 +571,54 @@ def _table_md(title, t, total) -> list[str]:
                     for name, c in t["rows"].items()]
 
 
+def _models_md(rows: dict, models: list, level: str) -> list[str]:
+    """The result tables of one reference label, per image and per patient."""
+    lines = []
+    for unit in ("image", "patient"):
+        names = [m["name"] for m in models if m["unit"] == unit]
+        lines += ["", f"{level} Per {unit}", "", "| model | AUROC [95% CI] | AUPRC | sensitivity | specificity | PPV | NPV | "
+                  "sens. at 90% spec. (mBRSET ROC) | Brier | ECE | calibration slope | calibration intercept |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        for k in names:
+            r = rows[k]
+            lines.append(f"| {k} | {_f(r['auroc'])} [{_f(r['auroc_ci95'][0])}, {_f(r['auroc_ci95'][1])}] | "
+                         f"{_ci(r, 'auprc')} | {_ci(r, 'sensitivity')} | {_ci(r, 'specificity')} | {_f(r['ppv'])} | "
+                         f"{_f(r['npv'])} | {_f(r['sens_at_spec90'])} | {_ci(r, 'brier')} | {_f(r['ece'])} | "
+                         f"{_ci(r, 'cal_slope')} | {_ci(r, 'cal_intercept')} |")
+        lines += ["", f"At the sensitivity-anchored threshold (secondary, fixed on BRSET val_b), per {unit}:", "",
+                  "| model | sensitivity | specificity |", "|---|---|---|"]
+        lines += [f"| {k} | {_ci(rows[k], 'sensitivity_sens90')} | {_ci(rows[k], 'specificity_sens90')} |" for k in names]
+    return lines
+
+
+def _secondary_md(res, h) -> list[str]:
+    """The two secondary analyses of the protocol (section 10a)."""
+    dme, sub = res["referable_dme"], res["subgroups"]
+    lines = ["", "## Secondary analyses", "", "Fixed in the protocol before the data were opened. Same models and "
+             "thresholds; nothing above depends on them, and no hypothesis is tested here.", "",
+             "### Referable including macular oedema", "",
+             "Reference label: `final_icdr` >= 2 or `final_edema` = yes. An empty or unknown `final_edema` is treated "
+             "like an empty `final_icdr`: the label is referable when either column says so, not referable when both "
+             "say no, and without a reference standard otherwise."]
+    if "not_printed" in dme:
+        lines += ["", f"Not printed: {dme['not_printed']}."]
+    else:
+        lines += ["", f"Measured on {dme['n']['image']} images of {dme['n']['patient']} patients."]
+        lines += _models_md(dme["models"], h["models"], "####")
+    lines += ["", f"### Subgroups of `{sub['model']}`, per patient (descriptive)", "",
+              "The primary patient set and label. Categories are merged until every group has at least "
+              f"{res['counts']['min_cell']} referable and {res['counts']['min_cell']} other patients; counts are rounded "
+              "to multiples of 5. A patient whose rows disagree is `inconsistent`. No test between groups.", "",
+              "| variable | group | patients | referable | AUROC [95% CI] |", "|---|---|---|---|---|"]
+    notes = []
+    for var in ("sex", "age_band"):
+        if "not_printed" in sub[var]:
+            notes.append(f"`{var}`: not printed ({sub[var]['not_printed']}).")
+        lines += [f"| {var} | {g} | {r['patients']} | {r['referable']} | {_f(r['auroc'])} [{_f(r['ci95'][0])}, "
+                  f"{_f(r['ci95'][1])}] |" for g, r in sub[var].get("rows", {}).items()]
+    return lines + ([""] + notes if notes else [])
+
+
 def results_md(res) -> str:
     h, lock, c = res["header"], res["lock"], res["counts"]
     attempts, fixed = lock["attempts"], lock["attempts"][-1]["fixed"]
@@ -489,8 +635,12 @@ def results_md(res) -> str:
              f"{h['files']['n_missing']}; not decodable: {h['files']['n_unreadable']}; both are left out."]
     for title, key in (("final_icdr", "final_icdr"), ("target, per image", "target_per_image"),
                        ("final_quality", "final_quality"), ("grade and quality", "grade_by_quality"),
-                       ("target, per patient", "target_per_patient"), ("images per patient", "images_per_patient")):
-        lines += _table_md(title, c[key], total)
+                       ("target, per patient", "target_per_patient"), ("images per patient", "images_per_patient"),
+                       ("final_edema", "final_edema"), ("target with macular oedema, per image", "target_dme_per_image"),
+                       ("target with macular oedema, per patient", "target_dme_per_patient"), ("sex", "sex"),
+                       ("age band", "age_band")):
+        if key in c:
+            lines += _table_md(title, c[key], total)
     lines += ["", f"Accuracy is measured on {res['n']['images']} graded images of {res['n']['patients']} patients. "
               "Images without a grade have no reference standard; they are predicted and enter the all-images scores "
               "and the referral rates.", "", "## Models and thresholds", "",
@@ -502,21 +652,7 @@ def results_md(res) -> str:
               "probabilities: largest absolute difference "
               + ", ".join(f"`{k}` {v:.1e}" for k, v in fixed["val_b_reproduced_max_abs_diff"].items()) + ".", "",
               "## Results", "", f"95% CI: patient bootstrap, {h['n_bootstrap']} resamples."]
-    for unit in ("image", "patient"):
-        names = [m["name"] for m in h["models"] if m["unit"] == unit]
-        lines += ["", f"### Per {unit}", "", "| model | AUROC [95% CI] | AUPRC | sensitivity | specificity | PPV | NPV | "
-                  "sens. at 90% spec. (mBRSET ROC) | Brier | ECE | calibration slope | calibration intercept |",
-                  "|---|---|---|---|---|---|---|---|---|---|---|---|"]
-        for k in names:
-            r = res["models"][k]
-            lines.append(f"| {k} | {_f(r['auroc'])} [{_f(r['auroc_ci95'][0])}, {_f(r['auroc_ci95'][1])}] | "
-                         f"{_ci(r, 'auprc')} | {_ci(r, 'sensitivity')} | {_ci(r, 'specificity')} | {_f(r['ppv'])} | "
-                         f"{_f(r['npv'])} | {_f(r['sens_at_spec90'])} | {_ci(r, 'brier')} | {_f(r['ece'])} | "
-                         f"{_ci(r, 'cal_slope')} | {_ci(r, 'cal_intercept')} |")
-        lines += ["", f"At the sensitivity-anchored threshold (secondary, fixed on BRSET val_b), per {unit}:", "",
-                  "| model | sensitivity | specificity |", "|---|---|---|"]
-        lines += [f"| {k} | {_ci(res['models'][k], 'sensitivity_sens90')} | {_ci(res['models'][k], 'specificity_sens90')} |"
-                  for k in names]
+    lines += _models_md(res["models"], h["models"], "###")
     lines += ["", "### Per patient, score over all images (sensitivity analysis)", "",
               "Same patients and labels; the score also uses the patient's images without a grade.", "",
               "| model | AUROC [95% CI] | sensitivity | specificity |", "|---|---|---|---|"]
@@ -544,6 +680,7 @@ def results_md(res) -> str:
         for name, rows in per.items():
             lines += [f"| {k} | {name} | {what.replace('_', ' ')} | {_ci(r, 'sensitivity')} | {_ci(r, 'specificity')} | "
                       f"{100 * r['referred']:.1f}% |" for what, r in rows.items()]
+    lines += _secondary_md(res, h)
     lines += ["", "## Embeddings", "", "| backbone | dim | input (px) | extracted | extraction (s) | device |",
               "|---|---|---|---|---|---|"]
     lines += [f"| {b} | {m['dim']} | {m['image_size']} | {m['n_extracted']} | {m['extract_seconds']} | {m['device']} |"

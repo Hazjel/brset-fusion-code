@@ -4,6 +4,8 @@ Written 2026-12-04, before any mBRSET file was downloaded or opened by anyone in
 
 Background on the data set, its licence and its label columns: [`mbrset.md`](mbrset.md).
 
+Amended once, on 2026-12-04, still before any mBRSET file was downloaded or opened: two secondary analyses were added (section 10a: a reference label that includes macular oedema, and descriptive subgroups by sex and age band). The primary analysis, the hypotheses, the margin and the lock are as first written.
+
 ## 1. Aim
 
 To apply the models of the final holdout of the diabetes cohort, unchanged, to a data set that played no part in their development: another camera type (handheld, smartphone-based), another site and campaign, labels by two graders with adjudication. This answers reviewer points M2 (no external validation), M4 (frozen model versus fine-tuned CNN on data never used before) and M7-1 and M7-4 (operating point, ungradable images).
@@ -12,7 +14,7 @@ To apply the models of the final holdout of the diabetes cohort, unchanged, to a
 
 - mBRSET version 1.0 (PhysioNet, doi:10.13026/qxpd-1y65), label file `labels_mbrset.csv`. Its sha256 goes into the lock.
 - All patients and all images are used. Every mBRSET patient has diabetes, which matches the cohort the models were built on. Nothing is filtered by quality, artefacts, laterality or field of view.
-- Columns read: `patient`, `file`, `final_icdr`, `final_quality`. No other column is read, including the clinical and demographic columns, `final_edema` and any `referable_dr` column.
+- Columns read: `patient`, `file`, `final_icdr`, `final_quality`. For the secondary analyses of section 10a, and only if the file has them: `final_edema`, `sex`, `age`. No other column is read, including the other clinical and demographic columns and any `referable_dr` column.
 
 ## 3. Reference standard and label mapping
 
@@ -41,7 +43,7 @@ A patient is referable when any graded image of the patient is referable, as in 
 
 `final_quality`: `yes` (or `1`) means adequate for clinical assessment, `no` (or `0`) inadequate, as documented (94.3% `yes`). An empty value counts as "unknown" and is treated as adequate in section 8. Any other value stops the command before the lock.
 
-Not used as a reference standard: `referable_dr` (present in the authors' tables, not defined, and not equal to ICDR ≥ 2) and `final_edema`. The results are therefore not comparable with baselines that use those columns. A label that includes macular oedema is not part of this protocol.
+Not used as a reference standard: `referable_dr` (present in the authors' tables, not defined, and not equal to ICDR ≥ 2). The results are therefore not comparable with baselines that use that column. `final_edema` plays no part in the primary reference standard; it enters one secondary analysis (section 10a).
 
 ## 4. Models
 
@@ -140,6 +142,38 @@ Why 0.02:
 
 The margin is an AUROC margin. It says nothing about sensitivity at an operating point, which is reported separately (section 9).
 
+## 10a. Secondary analyses
+
+Fixed on 2026-12-04, before the data were opened. They use the predictions, models and thresholds of the primary analysis as they are. No hypothesis is tested, nothing is selected, and no number of sections 6 to 10 depends on them. If the label file lacks a column, the analysis that needs it is left out and the report says so; the run does not stop.
+
+**(a) Referable including macular oedema (M7-3).** Reference label `referable_dme` = `final_icdr` ≥ 2 **or** `final_edema` = yes.
+
+| `final_edema` (after trimming and lower-casing) | Meaning |
+|---|---|
+| `yes`, `1` | macular oedema |
+| `no`, `0` | no macular oedema |
+| empty, or any other value | treated like an empty `final_icdr`: no information from this column |
+
+| `final_icdr` | `final_edema` | `referable_dme` |
+|---|---|---|
+| 2, 3 or 4 | any, also empty | referable (1) |
+| any, also empty | yes | referable (1) |
+| 0 or 1 | no | not referable (0) |
+| 0 or 1 | empty or unknown | no reference standard |
+| empty | no, empty or unknown | no reference standard |
+
+So an image is referable when either column says so, not referable when both say no, and without a reference standard when the known values do not settle it. Unlike `final_icdr`, an unknown `final_edema` value does not stop the command; the dry run prints the distinct values.
+
+The analysis sets are built as in section 6 (images with this label; patients with such an image, referable when any is). The metrics, intervals and both thresholds are those of section 9, for every model of section 4. It is left out when a class has fewer than 10 images or 10 patients. The hypotheses and the "ungradable → refer" policy are not repeated for this label.
+
+**(b) Subgroups by sex and age band (M7-5), descriptive.** For the primary patient model `F1`, on the primary patient set and label: the AUROC per group with its 95% bootstrap interval (2,000 resamples of the patients of the group, seed 0).
+
+- Sex: `sex` = 0 is female and 1 is male, as documented; any other value or an empty one is `missing`.
+- Age band: `age` in years, in the bands of the EDA report: < 50, 50–64, ≥ 65; an empty or non-numeric value is `missing`.
+- A patient whose rows carry different values is `inconsistent`.
+- Small cells: categories are merged until every group has at least 10 referable and 10 other patients (`eda.merge_groups`: an age band joins a neighbouring band, `missing` and `inconsistent` join the smallest group). If that cannot be reached, or one group is left, the variable is not printed. The numbers of patients and of referable patients are rounded to multiples of 5.
+- No test between groups and no interval for a difference. The groups are small, the intervals are wide, and a difference between groups is not a finding of this study.
+
 ## 11. Small cells and what leaves the machine
 
 mBRSET is under the same credentialed licence as BRSET. The report holds aggregates and hashes only: no patient id, image id, file name or row.
@@ -153,7 +187,7 @@ mBRSET is under the same credentialed licence as BRSET. The report holds aggrega
 
 1. Refuse when `external_mbrset_lock.json` already lists a completed run. After a failed run, only `--resume-after-failure` continues, as a further attempt in the lock and in the report, and only with the same label file, protocol, snapshot, checkpoint and thresholds.
 2. The checks of section 4, before any mBRSET label is read.
-3. The label file is read, mapped (section 3) and counted. `--dry-run` stops here and prints the column names, the distinct values of `final_icdr` and `final_quality` and the rounded counts. It writes nothing and can be repeated. Of the checks of section 4 it runs the first three (lock, sha256, precision); the last two need the GPU and belong to the run.
+3. The label file is read, mapped (section 3) and counted. `--dry-run` stops here and prints the column names, the distinct values of `final_icdr`, `final_quality`, `final_edema` and `sex`, and the rounded counts. It writes nothing and can be repeated. Of the checks of section 4 it runs the first three (lock, sha256, precision); the last two need the GPU and belong to the run.
 4. `external_mbrset_lock.json` is written: attempt id, time, git commit, sha256 of the label file, of this protocol, of the snapshot, of the CNN checkpoint and of `holdout_lock.json`, the two sets of thresholds and the margin.
 5. Only then the models see mBRSET images: embeddings, predictions, metrics, report. The lock is set to `completed` last.
 
@@ -162,8 +196,8 @@ The label counts of step 3 are seen before the lock. They cannot change a model,
 ## 13. Not planned
 
 - No fine-tuning, recalibration or threshold search on mBRSET.
-- No subgroup analysis. If one is added later, it is post hoc and is labelled so.
-- No label that includes macular oedema, and no use of `final_artifacts`, `laterality` or the clinical columns.
+- No subgroup analysis beyond section 10a (b), and no label beyond section 10a (a). Anything added after the data are opened is post hoc and is labelled so.
+- No use of `final_artifacts`, `laterality` or the clinical columns other than `sex` and `age`.
 - No other external data set. Messidor-2 and IDRiD are described in `mbrset.md` as fallbacks and need their own protocol.
 
 ## 14. Limitations known in advance
