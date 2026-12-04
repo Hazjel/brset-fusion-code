@@ -1,0 +1,27 @@
+{
+  "header": {
+    "cohort": "diabetes",
+    "target": "DR_ICDR >= 2",
+    "phase1": "refs/tags/arsip-2026-11-17; its test split was evaluated on 2026-11-15 (results commit d9f11fd)",
+    "created_utc": "2026-12-04T10:05:59+00:00",
+    "git_commit": "6ff6a0f60feb66adec6fc77cc2e5a4a457a76bdb",
+    "note": "Aggregate counts only. Image counts are rows of this run's cohort table that belong to the test patients of a phase."
+  },
+  "phase1": {
+    "source": "file",
+    "what": "the phase-1 split file `diabetes_icdr2/split.csv`",
+    "test_patients": 202,
+    "test_images": 390,
+    "test_patients_without_a_row_in_the_cohort": 0
+  },
+  "phase2": {
+    "what": "`diabetes_icdr2_fm_full/split.csv`",
+    "test_patients": 202,
+    "test_images": 390,
+    "test_patients_without_a_row_in_the_cohort": 0
+  },
+  "test_patients_in_both": 202,
+  "test_patients_in_one_phase_only": 0,
+  "test_patients_identical": true,
+  "all_four_parts_identical": true
+}
