@@ -101,6 +101,7 @@ Mulai baca dari [`docs/STATUS.md`](docs/STATUS.md) (progres dan langkah berikutn
 |---|---|
 | [`docs/STATUS.md`](docs/STATUS.md) | Ringkasan progres, lokasi semua bagian, urutan run berikutnya |
 | [`docs/literature/`](docs/literature/) | Literature review BRSET 2023–2026: laporan, tabel bahasa Indonesia, 90 studi (CSV), studi yang dikeluarkan, search log |
+| [`docs/external/`](docs/external/) | Validasi eksternal: catatan akses, lisensi dan label mBRSET (dengan cadangan Messidor-2 dan IDRiD), dan protokol analisis yang ditulis sebelum data dibuka |
 | [`notebooks/`](notebooks/) | Penyajian hasil (tabel dan grafik): `fm_results.ipynb` (hasil utama CV), `preprocessing.ipynb` (pra-pemrosesan) dan `eda.ipynb` (statistik data dan paper pembanding); hanya membaca laporan agregat di `reports/` dan ringkasan literatur |
 | [`reports/`](reports/) | Hasil agregat per run (AUROC/AUPRC per fold, perbandingan berpasangan, backbone terpilih, ringkasan kolom data) |
 | [`figures/samples/`](figures/samples/) | Contoh foto fundus BRSET, satu per derajat ICDR 0–4, tanpa identitas (diperkecil, tanpa metadata, diperiksa pemilik data); satu-satunya pengecualian dari aturan data, lihat "Data rules" |
@@ -351,6 +352,56 @@ Do **not** run `python -m brset_fusion.probe ... --stage holdout` (the older sta
   - With another program on the GPU, extraction ran about 10 times slower in a synthetic test of this command (2 images per second for DINOv2-B). Peak GPU memory is 3.7 GB for the CNN (batch 16, 512 px) and 1.2 GB for extraction.
 
 Send back `reports/diabetes_icdr2_fm_full/` and `reports/all_icdr2_fm_full/` only. Do not send `runs/`.
+
+## External validation (mBRSET)
+
+The locked models of the final holdout (diabetes cohort) are applied, unchanged, to mBRSET v1.0: 5,164 photos of 1,291 patients with diabetes, taken with a handheld smartphone-based camera (Phelcom Eyer). **This is evaluated once. A second run is refused.** Nothing is fitted, tuned or recalibrated on mBRSET.
+
+- What the data set is, its licence and its label columns: [`docs/external/mbrset.md`](docs/external/mbrset.md).
+- The analysis plan, written before the data were opened: [`docs/external/mbrset-protocol.md`](docs/external/mbrset-protocol.md). The command writes the sha256 of that file into its lock. Do not edit it between the dry run and the run.
+
+Access (owner only; the data rules of BRSET apply to mBRSET as they are):
+
+1. Log in to PhysioNet with the credentialed account used for BRSET. The CITI "Data or Specimens Only Research" training must still be valid.
+2. Open <https://physionet.org/content/mbrset/1.0/>, go to "Files" and **sign the Data Use Agreement of this project**. The agreement signed for BRSET does not cover mBRSET; it is the same licence (PhysioNet Credentialed Health Data License 1.5.0), signed per project.
+3. Download version 1.0 to `C:\data\mbrset\`, outside this repo, with the command the "Files" section shows.
+4. `--data-dir` is the folder that holds `labels_mbrset.csv`. If the label file or the image folder has another name than `labels_mbrset.csv` / `images`, pass `--labels <file>` or `--image-dir <folder>`.
+
+Run it on the machine and GPU of the holdout, with the same `config.local.yaml`, with `runs/diabetes_icdr2_fm_full/holdout/` and the BRSET data and embedding cache still in place. Close other programs that use the GPU.
+
+```sh
+# 1. Dry run: prints the column names, the distinct values of final_icdr and final_quality, and rounded counts
+#    after the mapping. It writes nothing and scores no image, and can be repeated.
+python -m brset_fusion.external --config config.local.yaml --preset configs/fm_diabetes_full.yaml --dataset mbrset --data-dir C:/data/mbrset/<folder> --dry-run
+
+# 2. The run, once, after the dry-run output was checked against section 3 of the protocol.
+python -m brset_fusion.external --config config.local.yaml --preset configs/fm_diabetes_full.yaml --dataset mbrset --data-dir C:/data/mbrset/<folder>
+```
+
+- What to check in the dry-run output before the run:
+  - `final_icdr` has the values `0` to `4` and an empty value only, and `final_quality` has `yes` and `no` only. Any other value stops the command; the protocol is then amended in git first.
+  - About 94% of the images are `adequate`. If most are `inadequate`, the coding of `final_quality` is not the documented one: stop and report it.
+  - `n_missing` is 0 or small. If it is large, the image folder or the extension is wrong (`--image-dir`).
+- Reference standard: referable = `final_icdr` ≥ 2, the ICDR scale of BRSET. Images without a grade (about 280) have no reference standard. They are not removed: they are predicted and counted and enter the referral rates, but no accuracy metric.
+- Order of the run:
+  1. It stops if `reports/<run>/external_mbrset_lock.json` lists a completed run.
+  2. Before any mBRSET label is read: `holdout_lock.json` must be completed; `frozen.joblib` and the CNN checkpoint must have the sha256 recorded there; the snapshot must belong to this config, `split.csv` and development data; and the frozen models must reproduce their stored BRSET val_b probabilities (the BRSET test split is not read).
+  3. The label file is read (four columns: `patient`, `file`, `final_icdr`, `final_quality`), mapped and counted.
+  4. `external_mbrset_lock.json` is written: hashes of the label file, the protocol, the snapshot, the checkpoint and `holdout_lock.json`, both sets of thresholds and the margin.
+  5. Only then the models score the mBRSET images (GPU), and `external_mbrset.md` / `.json` are written. The lock is set to `completed` last.
+
+  A stop in steps 1–3 leaves no lock; fix the cause and run again. After a failure in step 5 the plain command is refused; `--resume-after-failure` scores again with the same label file, protocol and locked models, as a further attempt that the lock and the report list. Do not start two runs at the same time.
+- What is reported, per image and per patient (`F1`, the mean of the patient's image probabilities): AUROC, AUPRC, sensitivity and specificity at the locked Youden threshold and at a sensitivity ≥ 0.90 threshold fixed on BRSET val_b, Brier score, ECE, calibration slope and intercept, each with a 95% interval from 2,000 patient resamples (ECE without one); the policy "ungradable → refer" (`final_quality = no`); and two hypotheses stated in the protocol: H-ext1 (the external AUROC is lower than on the BRSET test split) and H-ext2 (per patient, the frozen model is non-inferior to the fine-tuned CNN, margin 0.02 AUROC).
+- Output, aggregates and hashes only: `reports/diabetes_icdr2_fm_full/external_mbrset.json`, `external_mbrset.md` and `external_mbrset_lock.json`. Descriptive counts are merged to at least 10 patients per row and rounded to multiples of 5. Local only, never sent: `runs/diabetes_icdr2_fm_full/external_mbrset/` (embeddings and `predictions.csv`).
+- Expected run time on the RTX 3060 (6 GB): about 15 to 25 minutes for the run and 1 to 3 minutes for the dry run. These are estimates from a synthetic test of this command (256 made-up 1600 × 1600 JPEGs while another program used a third of the GPU), not a measurement on mBRSET.
+  - Decoding check of every image file: 10 to 14 ms per image, 1 to 2 minutes for 5,164 images.
+  - Embeddings: about 24 images per second for each backbone once the loader runs, so about 4 minutes per backbone; peak GPU memory 1.2 GB.
+  - CNN at 512 px: about 22 images per second, about 4 minutes.
+  - Metrics with 2,000 resamples at the size of mBRSET: about 2 minutes on the CPU.
+  - Checks before the label file is read (cached BRSET embeddings, CNN on val_b): 1 to 3 minutes.
+  - With a program that keeps the GPU busy, extraction ran about 10 times slower in an earlier synthetic test; the run can then take over an hour.
+
+Send back `reports/diabetes_icdr2_fm_full/` only (`external_mbrset.json`, `external_mbrset.md`, `external_mbrset_lock.json`), and the dry-run output if anything in it looks unexpected. Do not send `runs/` or anything from `C:\data\mbrset\`.
 
 ## Preprocessing ablation (CV only, after the holdout)
 
