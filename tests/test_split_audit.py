@@ -1,4 +1,5 @@
 """split_audit on synthetic labels only: identical test patients, one patient moved, phase-1 file gone."""
+import ast
 import json
 import subprocess
 from pathlib import Path
@@ -105,6 +106,13 @@ def test_phase1_code_is_the_code_of_the_tag():
     assert copy == git("show", f"{PHASE1['tag']}:src/brset_fusion/split.py").stdout.replace("\r\n", "\n")
     assert git("rev-parse", f"{PHASE1['tag']}:src/brset_fusion/split.py").stdout.strip() == PHASE1["split_blob"]
     assert git("rev-parse", f"{PHASE1['tag']}:src/brset_fusion/data.py").stdout.strip() == PHASE1["data_blob"]
-    # cohort and target of a split that is made again come from data.prepare: it must still be the phase-1 file
-    assert git("diff", "--quiet", PHASE1["tag"], "--", "src/brset_fusion/data.py").returncode == 0, \
-        "data.py differs from the tag: copy the phase-1 prepare into split_phase1.py before changing it"
+    # cohort and target of a split that is made again come from data.prepare: every top-level statement of the
+    # phase-1 data.py (prepare, its helpers and constants) must still be there unchanged. Only imports and the image
+    # dataset, which no split reads, may move.
+    def top(src):
+        return {ast.dump(n) for n in ast.parse(src).body
+                if not isinstance(n, (ast.Import, ast.ImportFrom)) and getattr(n, "name", "") != "FundusDataset"}
+
+    moved = top(git("show", f"{PHASE1['tag']}:src/brset_fusion/data.py").stdout) \
+        - top((ROOT / "src/brset_fusion/data.py").read_text(encoding="utf-8"))
+    assert not moved, "data.py moved away from the tag: copy the phase-1 prepare into split_phase1.py before changing it"

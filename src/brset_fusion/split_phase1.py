@@ -12,7 +12,8 @@ Phase-1 settings, from `refs/tags/arsip-2026-11-17:configs/default.yaml`:
 - split.seed 42, split.fractions [0.70, 0.15, 0.15], split.val_b_fraction 0.5, subset_patients null;
 - run folder `runs/<cohort>_icdr<threshold>` (split.csv and, when the schema stage found any, unreadable_images.txt).
 Cohort and target are built by data.prepare, which on 2026-12-04 was also the blob of the tag
-(a1a0fd7d70f15bd2df998f466fd3c5cb0b920ad3); the test fails if data.py moves away from it.
+(a1a0fd7d70f15bd2df998f466fd3c5cb0b920ad3); the test fails if any top-level statement of that blob other than the
+imports and FundusDataset (changed later for the mBRSET run, read by no split) moves away from it.
 """
 PHASE1 = {"tag": "refs/tags/arsip-2026-11-17", "seed": 42, "fractions": (0.70, 0.15, 0.15), "val_b_fraction": 0.5,
           "run_dir": "runs/{cohort}_icdr{threshold}", "split_blob": "c93693b4446d5352188056abc6794e53c0766357",
