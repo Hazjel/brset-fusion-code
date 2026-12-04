@@ -1,4 +1,5 @@
 """Label loading, schema checks, cohort/target preparation, metadata features, image dataset."""
+import io
 import os
 from pathlib import Path
 
@@ -203,7 +204,22 @@ class MetaFeatures:
         return np.hstack([Z.to_numpy(), X.isna().to_numpy(float)]).astype(np.float32)
 
 
+CACHE_JPEG = {"format": "JPEG", "quality": 95}  # how the pre-resize cache (paths.cache_dir) stores a crop
+
+
+def from_cache(img: Image.Image) -> Image.Image:
+    """The crop as a read of the pre-resize cache returns it: encoded with CACHE_JPEG and decoded again, in memory."""
+    buf = io.BytesIO()
+    img.save(buf, **CACHE_JPEG)
+    buf.seek(0)
+    return Image.open(buf).convert("RGB")
+
+
 class FundusDataset(Dataset):
+    """paths.cache_dir: every crop is stored as a JPEG on its first read and read from there afterwards.
+    paths.cache_in_memory (external.py, with no cache_dir): no file is written, and every crop goes through the same
+    JPEG encoding in memory, for a network that was trained and thresholded on cached crops."""
+
     def __init__(self, image_ids, meta, y, cfg, train: bool):
         p, self.size = cfg["paths"], cfg["train"]["image_size"]
         self.ids = list(image_ids)
@@ -211,6 +227,7 @@ class FundusDataset(Dataset):
         self.y = torch.tensor(np.asarray(y, dtype=np.float32))
         self.image_dir, self.ext = Path(p["image_dir"]), p["image_ext"]
         self.cache = Path(p["cache_dir"]) / str(self.size) if p.get("cache_dir") else None
+        self.recode = bool(p.get("cache_in_memory")) and not self.cache
         aug = [T.RandomHorizontalFlip(), T.RandomRotation(10), T.ColorJitter(0.1, 0.1, 0.1)] if train else []
         self.tf = T.Compose([*aug, T.ToTensor(), T.Normalize(IMAGENET_MEAN, IMAGENET_STD)])
 
@@ -226,9 +243,9 @@ class FundusDataset(Dataset):
         if self.cache:
             self.cache.mkdir(parents=True, exist_ok=True)
             tmp = self.cache / f"{iid}.{os.getpid()}.tmp"
-            img.save(tmp, format="JPEG", quality=95)
+            img.save(tmp, **CACHE_JPEG)
             os.replace(tmp, self.cache / f"{iid}.jpg")
-        return img
+        return from_cache(img) if self.recode else img
 
     def __getitem__(self, i):
         return self.tf(self.load(i)), self.meta[i], self.y[i]

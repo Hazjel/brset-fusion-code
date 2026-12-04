@@ -72,6 +72,9 @@ SENSITIVITY = 0.90  # the secondary, sensitivity-anchored threshold on val_b (pr
 NO_GRADE, NO_REFERENCE = "no grade", "no reference standard"
 CONTRASTS = (("F1-CNN", "F1"), ("CNN", "Q0"), (RFG, "Q0"))  # a - b on the same patients or images; the first is H-ext2
 UNREAD = "No mBRSET label was read and no mBRSET image was opened."
+CNN_INPUT = {True: "every 512 px crop re-encoded as the holdout's image cache stores it (JPEG quality 95), in memory; no "
+                   "cache file was written",
+             False: "the 512 px crop as decoded; the holdout ran without the image cache"}
 LOCK_NOTE = ("Written after the locked models were verified and the mBRSET labels were mapped and counted, and before "
              "any model saw an mBRSET image. The models, thresholds, label mapping and margin were fixed before the "
              "label file was read (hashes below; the protocol is in git). From the first attempt on, mBRSET counts as "
@@ -95,7 +98,9 @@ NOTES = [
     "with balanced class weights, the CNN uses class-weighted BCE, and the patient scores are aggregates of image "
     "probabilities. Nothing is corrected.",
     "H-ext1 compares two independent samples with a normal approximation built from the two bootstrap intervals; it is "
-    "rough near AUROC = 1. Only H-ext2 is a confirmatory test; every other number is descriptive.",
+    "rough near AUROC = 1. A difference between the two data sets mixes the change of camera with the change of case "
+    "mix (prevalence and severity of retinopathy, image quality, graders) and cannot be assigned to the camera alone. "
+    "Only H-ext2 is a confirmatory test; every other number is descriptive.",
     "mBRSET comes from the group that released BRSET and follows the same labelling protocol (two graders with "
     "adjudication). It is external in camera, site, time and graders, not in institution. Grade 4 includes post-laser "
     "status. The CNN is one network (one training seed).",
@@ -269,9 +274,13 @@ def map_labels(raw: pd.DataFrame, cfg) -> tuple[pd.DataFrame, str]:
 def data_cfg(cfg, images: Path, ext: str, work: Path) -> dict:
     """cfg with the image source swapped and nothing else: what shapes a model input (fm.image_size,
     train.image_size, the backbone entries) stays that of the holdout. The embeddings get a cache folder of their
-    own, and the pre-resize image cache, whose files are named by image id alone, is off."""
+    own. The pre-resize image cache of the CNN, whose files are named by image id alone, gets no file from another
+    data set; when the holdout ran with it (paths.cache_dir of this config, which holdout.thaw checks against the
+    snapshot), the network was trained and thresholded on crops stored as JPEG, so every external crop goes through
+    the same encoding in memory (data.from_cache, the function of the cache itself)."""
     return {**cfg, "paths": {**cfg["paths"], "labels_csv": None, "image_dir": str(images), "image_ext": ext,
-                             "embed_cache": str(work / "embeddings"), "cache_dir": None}}
+                             "embed_cache": str(work / "embeddings"), "cache_dir": None,
+                             "cache_in_memory": bool(cfg["paths"].get("cache_dir"))}}
 
 
 def load(labels: Path, images: Path, cfg, work: Path) -> tuple[pd.DataFrame, dict, dict]:
@@ -387,10 +396,12 @@ def rates(y, flag) -> dict:
     return {"sensitivity": float(flag[y == 1].mean()), "specificity": float((~flag[y == 0]).mean())}
 
 
-def boot(y, groups, fn, n_boot, seed) -> tuple[dict, int]:
+def boot(y, groups, fn, n_boot, seed) -> tuple[dict, int, dict]:
     """95% percentile interval of every value of fn(rows), whole patients resampled with replacement: the
     resamples of evaluate.paired_bootstrap_delta (same generator, same draws; a resample with one class is
-    skipped). Returns the intervals and the number of skipped resamples."""
+    skipped). A value that is NaN in a resample (a calibration fit that did not converge) is left out of its
+    interval. Returns the intervals, the number of skipped resamples and, per value that has any, the number of
+    NaN resamples."""
     y = np.asarray(y)
     codes, uniq = pd.factorize(np.asarray(groups))
     rows_of = np.split(np.argsort(codes, kind="stable"), np.cumsum(np.bincount(codes))[:-1])
@@ -402,7 +413,8 @@ def boot(y, groups, fn, n_boot, seed) -> tuple[dict, int]:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)  # a value that is NaN in every resample: its interval is NaN
         ci = {k: [float(v) for v in np.nanpercentile([d[k] for d in draws], [2.5, 97.5])] for k in draws[0]}
-    return ci, n_boot - len(draws)
+    lost = {k: int(np.isnan([d[k] for d in draws]).sum()) for k in draws[0]}
+    return ci, n_boot - len(draws), {k: n for k, n in lost.items() if n}
 
 
 def row(y, p, thr, thr90, groups, cfg) -> dict:
@@ -418,15 +430,15 @@ def row(y, p, thr, thr90, groups, cfg) -> dict:
                 "cal_slope": slope, "cal_intercept": intercept, **rates(yy, pp >= thr),
                 **{f"{k}_sens90": v for k, v in rates(yy, pp >= thr90).items()}}
 
-    ci, skipped = boot(y, groups, point, e["n_bootstrap"], e["bootstrap_seed"])
+    ci, skipped, lost = boot(y, groups, point, e["n_bootstrap"], e["bootstrap_seed"])
     return {**point(np.arange(len(y))), **holdout.score(y, p, thr, groups, cfg), "threshold_sens90": float(thr90),
-            "ci95": ci, "bootstrap_skipped": skipped}
+            "ci95": ci, "bootstrap_skipped": skipped, "bootstrap_nan": lost}
 
 
 def policy(y, flag, groups, referred, e) -> dict:
     """Sensitivity and specificity of a referral flag with their intervals, and the share referred among all units
     (those without a reference standard included)."""
-    ci, _ = boot(y, groups, lambda r: rates(y[r], flag[r]), e["n_bootstrap"], e["bootstrap_seed"])
+    ci, _, _ = boot(y, groups, lambda r: rates(y[r], flag[r]), e["n_bootstrap"], e["bootstrap_seed"])
     return {**rates(y, flag), "ci95": ci, "referred": float(np.mean(referred))}
 
 
@@ -501,7 +513,7 @@ def subgroup(cat, names, ordered, y, score, e) -> dict:
     for group in groups:
         m = np.isin(cat, group)
         yy, ss = y[m], score[m]
-        ci, _ = boot(yy, np.arange(len(yy)), lambda r: {"auroc": float(roc_auc_score(yy[r], ss[r]))}, e["n_bootstrap"],
+        ci, _, _ = boot(yy, np.arange(len(yy)), lambda r: {"auroc": float(roc_auc_score(yy[r], ss[r]))}, e["n_bootstrap"],
                      e["bootstrap_seed"])
         rows[" or ".join(group)] = {"patients": _round(len(yy)), "referable": _round(int(yy.sum())),
                                     "auroc": float(roc_auc_score(yy, ss)), "ci95": ci["auroc"]}
@@ -549,8 +561,9 @@ def evaluate(d: pd.DataFrame, p: dict, thr: dict, thr90: dict, cfg, internal: di
     res["subgroups"] = {"model": SUBGROUP_MODEL}  # the primary patient set: np.unique order of the patients
     for name, col, names, ordered in (("sex", "sex", ["female", "male", MISSING, MIXED], ()),
                                       ("age_band", "age_band", [*BANDS, MISSING, MIXED], BANDS)):
-        res["subgroups"][name] = (subgroup(per_patient(d[col].to_numpy()[g], pat[g]).reindex(np.unique(pat[g])).to_numpy(),
-                                           names, ordered, yp, sc[SUBGROUP_MODEL], e) if col in d else absent)
+        # the patient's value from all rows of the patient, graded or not, as describe() takes it
+        res["subgroups"][name] = (subgroup(per_patient(d[col], pat).reindex(np.unique(pat[g])).to_numpy(), names, ordered,
+                                           yp, sc[SUBGROUP_MODEL], e) if col in d else absent)
     return res
 
 
@@ -588,6 +601,9 @@ def _models_md(rows: dict, models: list, level: str) -> list[str]:
         lines += ["", f"At the sensitivity-anchored threshold (secondary, fixed on BRSET val_b), per {unit}:", "",
                   "| model | sensitivity | specificity |", "|---|---|---|"]
         lines += [f"| {k} | {_ci(rows[k], 'sensitivity_sens90')} | {_ci(rows[k], 'specificity_sens90')} |" for k in names]
+    lost = [f"`{k}` {name} {n}" for k in rows for name, n in rows[k]["bootstrap_nan"].items()]
+    lines += ["", "Resamples left out of an interval because the value could not be computed (a calibration fit that "
+              "did not converge), per model and value: " + (", ".join(lost) if lost else "none") + "."]
     return lines
 
 
@@ -685,7 +701,7 @@ def results_md(res) -> str:
               "|---|---|---|---|---|---|"]
     lines += [f"| {b} | {m['dim']} | {m['image_size']} | {m['n_extracted']} | {m['extract_seconds']} | {m['device']} |"
               for b, m in h["embeddings"].items()]
-    lines += ["", "## Lock and attempts", "", lock["note"], "",
+    lines += ["", f"CNN input: {h['cnn_input']}.", "", "## Lock and attempts", "", lock["note"], "",
               "| attempt | id | started (UTC) | finished (UTC) | status | git commit |", "|---|---|---|---|---|---|"]
     lines += [f"| {a['attempt']} | `{a['id'][:12]}` | {a['started_utc']} | {a.get('finished_utc', 'n/a')} | {a['status']}"
               + (f" ({a['error']})" if a.get("error") else "") + f" | `{a['git_commit'][:12]}` |" for a in attempts]
@@ -745,6 +761,7 @@ def run(cfg, a, out: Path, run_dir: Path):
         head = {"dataset": a.dataset, "cohort": cfg["cohort"], "target": lock["target"],
                 "models": holdout.model_list(cfg), "n_bootstrap": e["n_bootstrap"], "ece_bins": e["ece_bins"],
                 "schema": facts["schema"], "files": facts["files"], "embeddings": meta, "notes": NOTES,
+                "cnn_input": CNN_INPUT[xcfg["paths"]["cache_in_memory"]],
                 "seconds": {"before_lock": round(t1 - t0), "after_lock": round(time.perf_counter() - t1)}}
         res = {"header": head, "counts": counts, **core, "lock": lock}
         _write(out / OWN[1], results_md(res))

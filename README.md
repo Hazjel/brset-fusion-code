@@ -383,6 +383,7 @@ python -m brset_fusion.external --config config.local.yaml --preset configs/fm_d
   - About 94% of the images are `adequate`. If most are `inadequate`, the coding of `final_quality` is not the documented one: stop and report it.
   - `n_missing` is 0 or small. If it is large, the image folder or the extension is wrong (`--image-dir`).
   - `final_edema` has `yes`, `no` and an empty value only, and `sex` has `0` and `1` only, with about 65% `female`. Other values do not stop the command (they count as empty or missing), so report them before the run if they appear.
+- CNN input: `config.local.yaml` sets `paths.cache_dir`, so in the holdout the CNN read 512 px crops that the image cache had stored as JPEG (quality 95). The command gives every mBRSET crop the same encoding in memory, with the function of the cache itself, and writes no cache file. Keep `paths.cache_dir` as it was for the holdout; without it the crops are not re-encoded, and `holdout.thaw` stops the run because the config differs from the snapshot. The report says which applied.
 - Reference standard: referable = `final_icdr` ≥ 2, the ICDR scale of BRSET. Images without a grade (about 280) have no reference standard. They are not removed: they are predicted and counted and enter the referral rates, but no accuracy metric.
 - Order of the run:
   1. It stops if `reports/<run>/external_mbrset_lock.json` lists a completed run.

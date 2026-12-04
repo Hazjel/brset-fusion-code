@@ -74,7 +74,7 @@ Sebaran yang dilaporkan penulis (per gambar, dari 5.164):
 | Gambar | 3.750 | 272 | 568 | 82 | 212 | 281 |
 
 - Referable menurut target kita (`final_icdr` ≥ 2): 568 + 82 + 212 = 862 gambar, 17,6% dari 4.884 gambar yang bergrade.
-- `final_quality`: `yes` 4.872, `no` 292, tidak ada yang kosong. `final_edema`: `no` 4.472, `yes` 427, kosong 266.
+- `final_quality`: `yes` 4.872, `no` 292, tidak ada yang kosong (tabel paper). Teks halaman PhysioNet menulis 4.833 gambar (94,3%) berkualitas baik; kedua sumber menyebut 94,3%, jadi salah satu hitungannya keliru. `final_edema`: `no` 4.472, `yes` 427, kosong 266.
 - Angka di teks dan di tabel paper tidak sama persis (teks: 3.759 tanpa DR, 570 sedang, 4.885 bergrade; tabel: 3.750, 568, jumlah 4.884). Angka sebenarnya baru diketahui dari `--dry-run`.
 
 ## Siapa yang menilai label

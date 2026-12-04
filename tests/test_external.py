@@ -20,7 +20,7 @@ from sklearn.model_selection import GridSearchCV
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-from brset_fusion import cnn_cv, embed, external, holdout, probe, stage4, train
+from brset_fusion import cnn_cv, data, embed, external, holdout, probe, stage4, train
 from brset_fusion.config import load_config
 from brset_fusion.data import FundusDataset
 from brset_fusion.evaluate import paired_bootstrap_delta
@@ -238,12 +238,19 @@ def test_bootstrap_resamples_whole_patients_as_the_holdout_does():
     g = np.repeat(np.arange(80), 3)
     y = np.repeat(rng.integers(0, 2, 80), 3)
     p = np.clip(0.3 * y + rng.random(240) * 0.7, 0, 1)
-    ci, skipped = external.boot(y, g, lambda r: {"auroc": roc_auc_score(y[r], p[r])}, 60, 0)
+    ci, skipped, lost = external.boot(y, g, lambda r: {"auroc": roc_auc_score(y[r], p[r])}, 60, 0)
     _, lo, hi = paired_bootstrap_delta(y, p, np.zeros(240), g, 60, 0)  # holdout.score's interval: the same draws
-    assert ci["auroc"] == pytest.approx([lo + 0.5, hi + 0.5]) and skipped == 0
+    assert ci["auroc"] == pytest.approx([lo + 0.5, hi + 0.5]) and skipped == 0 and lost == {}
     seen = []
     external.boot(y, g, lambda r: seen.append(r) or {"n": len(r)}, 20, 0)
     assert all(len(r) == 240 and (np.bincount(g[r], minlength=80) % 3 == 0).all() for r in seen)  # whole patients only
+    # a value that could not be computed in a resample is left out of its interval, and counted
+    turn = iter(range(20))
+    ci, skipped, lost = external.boot(y, g, lambda r: {"a": 1.0, "b": np.nan if next(turn) % 4 == 0 else 2.0}, 20, 0)
+    assert lost == {"b": 5} and skipped == 0 and ci == {"a": [1.0, 1.0], "b": [2.0, 2.0]}
+    row = external.row(np.r_[np.zeros(50, int), np.ones(50, int)], np.r_[np.full(50, 0.1), np.full(50, 0.9)], 0.5, 0.5,
+                       np.arange(100), {"eval": {"n_bootstrap": 20, "bootstrap_seed": 0, "ece_bins": 15}})
+    assert row["bootstrap_nan"] == {"cal_slope": 20} and np.isnan(row["ci95"]["cal_slope"]).all()  # separated classes
 
 
 def test_h_ext2_reading_and_h_ext1_reading_follow_the_protocol():
@@ -267,8 +274,8 @@ def test_preprocessing_is_that_of_the_holdout_only_the_image_source_differs(tmp_
                                    "cache_dir": str(tmp_path / "resized"), "labels_csv": "labels.csv"})
     x = external.data_cfg(cfg, tmp_path / "mbrset", ".jpg", tmp_path / "work")
     assert {k: v for k, v in x.items() if k != "paths"} == {k: v for k, v in cfg.items() if k != "paths"}
-    changed = {k for k in x["paths"] if x["paths"][k] != cfg["paths"][k]}
-    assert changed == {"image_dir", "embed_cache", "cache_dir", "labels_csv"} and cfg["paths"]["cache_dir"]  # cfg untouched
+    changed = {k for k in x["paths"] if x["paths"][k] != cfg["paths"].get(k)}
+    assert changed == {"image_dir", "embed_cache", "cache_dir", "labels_csv", "cache_in_memory"} and cfg["paths"]["cache_dir"]
     assert x["paths"]["cache_dir"] is None and x["paths"]["labels_csv"] is None
     # embeddings of the external images never land in the BRSET cache, whatever the ids are
     assert embed.embed_dir(x, "dinov2_b").parent == tmp_path / "work" / "embeddings"
@@ -280,14 +287,37 @@ def test_preprocessing_is_that_of_the_holdout_only_the_image_source_differs(tmp_
     write_images(labels, tmp_path / "brset", size=60)
     shutil.copytree(tmp_path / "brset", tmp_path / "mbrset")
     ids = list(labels["image_id"])
-    plain = {**cfg, "paths": {**cfg["paths"], "cache_dir": None}}
     for name in ("dinov2_b", RFG):
         spec, size = embed.BACKBONES[name], embed.input_size(cfg, name)
         a, b = embed.Images(ids, cfg, spec, size), embed.Images(ids, x, spec, size)
         assert all(torch.equal(a[k], b[k]) for k in range(2)) and a[0].shape == (3, size, size)
-    a, b = (FundusDataset(ids, np.zeros((2, 1)), np.zeros(2), c, train=False) for c in (plain, x))
-    assert all(torch.equal(a[k][0], b[k][0]) for k in range(2)) and a[0][0].shape[-1] == cfg["train"]["image_size"]
-    assert not (tmp_path / "resized").exists()  # and no pre-resize cache is written for the external images
+
+    def cnn_inputs(c):
+        ds = FundusDataset(ids, np.zeros((2, 1)), np.zeros(2), c, train=False)
+        return [ds[k][0] for k in range(2)]
+
+    def same(a, b):
+        return all(torch.equal(u, v) for u, v in zip(a, b))
+
+    # The CNN, holdout WITH the image cache (the owner's config): a crop is stored as JPEG on its first read and read
+    # from there afterwards, so the network was trained and thresholded on re-encoded crops. The external crop gets
+    # the same encoding in memory, and no cache file.
+    plain = {**cfg, "paths": {**cfg["paths"], "cache_dir": None}}
+    decoded = cnn_inputs(plain)  # the crop as decoded, never through the cache
+    cnn_inputs(cfg)  # the read that fills the cache
+    cached, files = cnn_inputs(cfg), sorted(f.name for f in (tmp_path / "resized").rglob("*.jpg"))
+    assert files == sorted(f"{i}.jpg" for i in ids) and not same(cached, decoded)  # the re-encoding changes the pixels
+    assert x["paths"]["cache_in_memory"] is True
+    external_on = cnn_inputs(x)
+    assert same(external_on, cached) and external_on[0].shape[-1] == cfg["train"]["image_size"]
+    assert sorted(f.name for f in (tmp_path / "resized").rglob("*")) == [str(cfg["train"]["image_size"]), *files]
+    assert not (tmp_path / "work").exists()  # nothing was written for the external images, here or there
+    assert data.CACHE_JPEG == {"format": "JPEG", "quality": 95}  # the one setting behind the cache and from_cache
+    # holdout WITHOUT the image cache: the crop as decoded, on both sides
+    x_off = external.data_cfg(plain, tmp_path / "mbrset", ".jpg", tmp_path / "work")
+    assert x_off["paths"]["cache_in_memory"] is False and x_off["paths"]["cache_dir"] is None
+    assert same(cnn_inputs(x_off), decoded) and same(cnn_inputs(plain), decoded)
+    assert external.CNN_INPUT[True] != external.CNN_INPUT[False] and "JPEG quality 95" in external.CNN_INPUT[True]
 
 
 @pytest.fixture
@@ -571,7 +601,10 @@ def test_dry_run_then_one_run_with_the_locked_models_unfitted_and_an_id_free_rep
     # every interval holds its estimate; hypotheses are read as the protocol says
     for m in res["models"].values():
         assert m["auroc_ci95"][0] <= m["auroc"] <= m["auroc_ci95"][1] and m["bootstrap_skipped"] == 0
+        assert set(m["bootstrap_nan"]) <= {"cal_slope", "cal_intercept"}  # counted per value, usually none
         assert all(lo <= m[k] <= hi for k, (lo, hi) in m["ci95"].items())
+    assert md.count("Resamples left out of an interval because the value could not be computed") == 2  # both labels
+    assert res["header"]["cnn_input"] == external.CNN_INPUT[False] and "CNN input: the 512 px crop as decoded" in md
     h2 = res["h_ext2"]
     assert h2["margin"] == 0.02 and h2["reading"] == external.non_inferiority(res["contrasts"]["F1-CNN - F1"]["ci95"])
     assert set(res["contrasts"]) == {"F1-CNN - F1", "CNN - Q0", f"{RFG} - Q0"}
@@ -599,7 +632,7 @@ def test_dry_run_then_one_run_with_the_locked_models_unfitted_and_an_id_free_rep
         assert set(dme["models"][name]) == set(res["models"][name])  # the same metrics
     sub = res["subgroups"]
     assert sub["model"] == "F1" and set(sub) == {"model", "sex", "age_band"}
-    sex = external.per_patient(d["sex"][g], d["patient_id"][g])
+    sex = external.per_patient(d["sex"], d["patient_id"]).reindex(yp.index)  # from all rows of the patient
     assert set(sub["sex"]["rows"]) == {"female", "male"} and (sex.index == yp.index).all()
     for group, r in sub["sex"]["rows"].items():
         m = (sex == group).to_numpy()
@@ -725,6 +758,16 @@ def test_secondary_analyses_change_nothing_primary_and_are_left_out_when_they_ca
     c = external.evaluate(lone, p, thr, thr, cfg, internal)
     assert c["referable_dme"] == {"not_printed": "a class has fewer than 10 images or patients"}
     assert c["models"] == a["models"] and c["subgroups"] == a["subgroups"]
+
+    # sex and age band are the patient's: taken from all rows, graded or not, as in the descriptive tables
+    assert not any("inconsistent" in g for g in a["subgroups"]["sex"]["rows"])
+    row = full.index[full["y"].isna() & full["patient_id"].isin(full.loc[full["y"].notna(), "patient_id"])][0]
+    odd = full.copy()
+    odd.loc[row, "sex"] = "male" if odd.loc[row, "sex"] == "female" else "female"  # an ungraded row that disagrees
+    e = external.evaluate(odd, p, thr, thr, cfg, internal)
+    assert sum("inconsistent" in g for g in e["subgroups"]["sex"]["rows"]) == 1 and e["models"] == a["models"]
+    one = external.per_patient(odd["sex"], odd["patient_id"])
+    assert (one == "inconsistent").sum() == 1 and "inconsistent" in " ".join(external.describe(odd, 10)["sex"]["rows"])
     none = external.other_label(np.full(len(full), np.nan), full["patient_id"].to_numpy(), p, thr, thr, cfg)
     assert none == {"not_printed": "no image has this reference label"}
 
@@ -798,7 +841,8 @@ def test_end_to_end_after_a_real_holdout_on_synthetic_images(tmp_path, steady, m
 
     class Spy(train.FundusDataset):
         def __init__(self, image_ids, meta, y, cfg, aug):
-            datasets.append((tuple(image_ids), bool(aug), cfg["paths"]["cache_dir"], cfg["train"]["image_size"]))
+            datasets.append((tuple(image_ids), bool(aug), cfg["paths"]["cache_dir"], cfg["train"]["image_size"],
+                             cfg["paths"].get("cache_in_memory")))
             super().__init__(image_ids, meta, y, cfg, aug)
 
     monkeypatch.setattr(train, "FundusDataset", Spy)
@@ -821,7 +865,9 @@ def test_end_to_end_after_a_real_holdout_on_synthetic_images(tmp_path, steady, m
         assert {f.stem for f in embed.embed_dir(mine, name).glob("*.npy")} == set(ext_ids)
         assert {f.stem for f in embed.embed_dir(cfg, name).glob("*.npy")} <= brset_ids  # the BRSET cache: untouched
     # the CNN: the frozen checkpoint, no augmentation, the holdout's input size; val_b first (check), then mBRSET
-    assert [d[1:] for d in datasets] == [(False, cfg["paths"].get("cache_dir"), 64), (False, None, 64)]
+    # this synthetic holdout ran without the image cache, so the external crops are not re-encoded either
+    assert [d[1:] for d in datasets] == [(False, None, 64, None), (False, None, 64, False)]
+    assert json.loads((rep / external.OWN[0]).read_text())["header"]["cnn_input"] == external.CNN_INPUT[False]
     assert set(datasets[0][0]) <= brset_ids and datasets[1][0] == tuple(ext_ids)
     res = json.loads((rep / external.OWN[0]).read_text())
     assert set(res["models"]) == set(MODELS) and all(0.5 < res["models"][k]["auroc"] <= 1 for k in ("Q0", "F1"))
@@ -863,4 +909,11 @@ def test_the_protocol_names_what_the_code_does():
                   "and only if the file has them: `final_edema`, `sex`, `age`"):
         assert words in text, words
     assert external.OPTIONAL == ("final_edema", "sex", "age") and external.BANDS == ("<50", "50-64", ">=65")
+    # after review: the CNN input, the reasons for the margin, and what H-ext1 can show
+    for words in ("stores every 512 px crop as a JPEG of quality 95", "`data.from_cache`", "No cache file is written",
+                  "0.012 to 0.013 per image and 0.016 to 0.017 per patient", "not the variation of retraining alone",
+                  "the camera and also in the case mix", "The words `female` and `male` are read as well",
+                  "from all rows of the patient", "the report gives the number of such resamples per model"):
+        assert words in text, words
+    assert "retraining alone produces" not in text and external.SEX["female"] == "female"
     assert external.EDEMA == {"yes": 1.0, "1": 1.0, "no": 0.0, "0": 0.0} and external.SEX["0"] == "female"

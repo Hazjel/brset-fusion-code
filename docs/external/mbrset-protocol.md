@@ -6,6 +6,8 @@ Background on the data set, its licence and its label columns: [`mbrset.md`](mbr
 
 Amended once, on 2026-12-04, still before any mBRSET file was downloaded or opened: two secondary analyses were added (section 10a: a reference label that includes macular oedema, and descriptive subgroups by sex and age band). The primary analysis, the hypotheses, the margin and the lock are as first written.
 
+Amended a second time on the same day after review, still before any mBRSET file was downloaded or opened: the CNN input reproduces the image cache of the holdout (section 5), the reasons for the margin were corrected (section 10; the margin itself is unchanged), and what H-ext1 can show was stated (sections 10 and 14).
+
 ## 1. Aim
 
 To apply the models of the final holdout of the diabetes cohort, unchanged, to a data set that played no part in their development: another camera type (handheld, smartphone-based), another site and campaign, labels by two graders with adjudication. This answers reviewer points M2 (no external validation), M4 (frozen model versus fine-tuned CNN on data never used before) and M7-1 and M7-4 (operating point, ungradable images).
@@ -75,7 +77,15 @@ The code path and the settings of the holdout, with only the image folder change
 - CNN: short side resized to 512 px, centre crop 512 × 512, ImageNet mean and standard deviation, no augmentation.
 - No retina crop, CLAHE or other fundus-specific step.
 
-Embeddings are cached in `runs/<run>/external_mbrset/embeddings/`, apart from the BRSET cache. The pre-resize image cache of the CNN is off.
+The image cache of the CNN. The holdout config sets `paths.cache_dir`. With it, `data.FundusDataset` stores every 512 px crop as a JPEG of quality 95 on its first read and reads that file from then on, so the CNN was trained, early-stopped and given its `val_b` threshold on crops that went through one more JPEG encoding. The external run reproduces this instead of only noting it:
+
+- When the config of the holdout has `paths.cache_dir` (the config of this run, which `holdout.thaw` checks against the snapshot), every mBRSET crop is encoded as that cache encodes it and decoded again, in memory, before it reaches the CNN. The code is the cache's own function (`data.from_cache`, the same JPEG settings as the cache writer), not a copy.
+- No cache file is written for an mBRSET image. The cache names its files by image id alone, so files of another data set could collide with BRSET files.
+- When the config has no `paths.cache_dir`, the crop goes to the CNN as decoded, as in a holdout without the cache.
+- The report states which of the two applied.
+- One property of the cache is not reproduced, because it depends on history: an image read for the first time is returned before the encoding and only later reads return the stored file. Every development image had been read before the holdout (the `val_b` probabilities were reproduced exactly from the cache). For the BRSET test images this cannot be told from the reports.
+
+The frozen backbones read the original photo and use no image cache; their embeddings are cached in `runs/<run>/external_mbrset/embeddings/`, apart from the BRSET cache.
 
 mBRSET photos are close to square, BRSET photos are wider than tall. The centre crop that cuts the side edges of a BRSET photo cuts little or nothing of an mBRSET photo, so the retina fills less of the input. This is part of the domain shift under test and is not corrected.
 
@@ -108,7 +118,7 @@ For every model, on its primary set:
 - AUROC and AUPRC;
 - sensitivity, specificity, PPV and NPV at the locked Youden threshold; sensitivity and specificity at the sensitivity-anchored threshold;
 - Brier score and ECE (15 bins);
-- calibration slope (the slope b of `logit P(y) = a + b · logit(p)`) and calibration-in-the-large (the intercept a with the slope fixed at 1). Probabilities are clipped to [1e-6, 1 − 1e-6] first. The models were not calibrated for this purpose: `Q0` may use balanced class weights, the CNN uses class-weighted BCE, and the patient scores are aggregates. Calibration is reported and not corrected.
+- calibration slope (the slope b of `logit P(y) = a + b · logit(p)`) and calibration-in-the-large (the intercept a with the slope fixed at 1). Probabilities are clipped to [1e-6, 1 − 1e-6] first. A fit that does not converge (classes separated by the score) gives no value; in a bootstrap resample it is left out of that interval, and the report gives the number of such resamples per model. The models were not calibrated for this purpose: `Q0` may use balanced class weights, the CNN uses class-weighted BCE, and the patient scores are aggregates. Calibration is reported and not corrected.
 
 Uncertainty, for AUROC, AUPRC, sensitivity, specificity, Brier score, calibration slope and intercept: 95% percentile intervals from a patient bootstrap with 2,000 resamples and seed 0 (`eval.n_bootstrap`, `eval.bootstrap_seed`), whole patients resampled with replacement. Resamples with one class only are skipped and counted.
 
@@ -121,6 +131,7 @@ Stated before the data are opened. One confirmatory test (H-ext2); everything el
 - Estimand: AUROC(`F1`, mBRSET patients) − AUROC(`F1`, BRSET test patients). The same difference for `Q0` per image and for `CNN` and `F1-CNN` is reported as secondary.
 - Interval: the two samples are independent, so the 95% interval is the difference ± 1.96 · √(SE_ext² + SE_int²), with each SE taken as the width of the model's 95% bootstrap interval divided by 2 · 1.96. The internal values are read from `final_holdout.json`; the BRSET test predictions are not read again. This normal approximation is rough near AUROC = 1 and is named as such in the report.
 - Reading: supported when the upper limit is below 0; contradicted when the lower limit is above 0; otherwise not shown.
+- What it can show: that the AUROC differs between the two data sets. It cannot show why. mBRSET differs from BRSET in the camera and also in the case mix: the prevalence of referable retinopathy, the distribution of severity among the referable and the non-referable (the AUROC depends on how far apart the grades are, so a set with more grade 1 and grade 2 images is harder at any camera), image quality, fields of view and graders. A drop is therefore reported as a drop on mBRSET, not as the effect of the handheld camera. The report gives the grade distribution of mBRSET; that of the BRSET cohort is in its EDA report (`reports/<run>/eda.md`), so the reader can compare the case mix.
 
 **H-ext2 (frozen model versus fine-tuned CNN).** Per patient, the frozen model is non-inferior to the fine-tuned CNN on mBRSET.
 
@@ -136,7 +147,7 @@ Stated before the data are opened. One confirmatory test (H-ext2); everything el
 Why 0.02:
 
 1. It was fixed before the data were opened and follows the reviewer's suggestion (M4, "for example ΔAUROC = −0.02").
-2. It is of the size of the variation that retraining alone produces. The per-fold standard deviation of the AUROC in the BRSET cross-validation is about 0.013, and the CNN rests on one training seed. A difference under 0.02 cannot be told apart from "the same model trained again".
+2. It is of the size of the variation between cross-validation folds on BRSET. The standard deviation of the AUROC over the five folds is 0.012 to 0.013 per image and 0.016 to 0.017 per patient (`cnn_cv.json`: `F1-Q0` 0.016, `F1-CNN` 0.017), the unit of this test. That figure mixes two things, other test patients and another training set, so it is not the variation of retraining alone, which was not measured: the CNN rests on one training seed. It still says that a per-patient difference under about 0.02 is of the size by which the same method differs from one fold to the next.
 3. It lies between the two differences seen on the BRSET test split (0.016 per image, 0.026 per patient). A margin of 0.03 or more would call a difference as large as the one already observed "non-inferior". A margin of 0.01 could not be resolved with this sample: the expected half-width of the interval is about 0.010 to 0.012 if the standard error scales from the BRSET test split (0.0135 with 202 patients) to about 1,290 patients, and larger if the external AUROCs are lower.
 4. With that expected standard error (about 0.005 to 0.006), the test has roughly 90% power or more when the true difference is 0, and about 40% to 50% when it is 0.01. If the true difference equals the internal 0.026, the expected outcome is "not shown" or "inferior". An inconclusive result is therefore a likely and legitimate outcome, and it is reported as such.
 
@@ -168,7 +179,8 @@ The analysis sets are built as in section 6 (images with this label; patients wi
 
 **(b) Subgroups by sex and age band (M7-5), descriptive.** For the primary patient model `F1`, on the primary patient set and label: the AUROC per group with its 95% bootstrap interval (2,000 resamples of the patients of the group, seed 0).
 
-- Sex: `sex` = 0 is female and 1 is male, as documented; any other value or an empty one is `missing`.
+- Sex: `sex` = 0 is female and 1 is male, as documented. The words `female` and `male` are read as well, in case the file holds text; any other value or an empty one is `missing`.
+- The patient's sex and age band are taken from all rows of the patient, graded or not, as in the descriptive tables.
 - Age band: `age` in years, in the bands of the EDA report: < 50, 50–64, ≥ 65; an empty or non-numeric value is `missing`.
 - A patient whose rows carry different values is `inconsistent`.
 - Small cells: categories are merged until every group has at least 10 referable and 10 other patients (`eda.merge_groups`: an age band joins a neighbouring band, `missing` and `inconsistent` join the smallest group). If that cannot be reached, or one group is left, the variable is not printed. The numbers of patients and of referable patients are rounded to multiples of 5.
@@ -205,5 +217,7 @@ The label counts of step 3 are seen before the lock. They cannot change a model,
 - mBRSET comes from the group that released BRSET and follows the same labelling protocol. It is external in camera, site, time and graders, not in institution.
 - Images without a grade are probably not missing at random. Accuracy on graded images is an upper bound on performance in use; section 8 reports the policy that a screening programme would apply.
 - Grade 4 includes post-laser status.
+- A difference from the BRSET test split (H-ext1) mixes the camera with the case mix (prevalence, severity, image quality, fields of view, graders). This design cannot separate them; that would need the same patients photographed with both cameras.
+- The CNN input reproduces the JPEG re-encoding of the holdout's image cache (section 5). For the BRSET test images of the holdout it is not known whether they were read before or after that encoding.
 - One training seed for the CNN, one checkpoint, one snapshot.
 - Any deviation from this protocol is listed in the report with its reason.
