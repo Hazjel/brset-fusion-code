@@ -2,6 +2,8 @@
 
 Frozen retinal foundation models for referable diabetic retinopathy screening on BRSET v1.0.2: do image-quality labels and two-eye fusion help under patient-level evaluation?
 
+User manual in English (installation, configuration, pipeline order, data rules, paper tables): [`docs/USER_MANUAL.md`](docs/USER_MANUAL.md).
+
 Results: [`notebooks/fm_results.ipynb`](notebooks/fm_results.ipynb) (CV) and `reports/<run>/final_holdout.md` (test split, evaluated once); project status: [`docs/STATUS.md`](docs/STATUS.md). Codes such as K1, Q0, F1: see "Legenda kode dan istilah" below.
 
 Status: restarted on 2026-11-17. Earlier work (phase-2 SAP, literature review, S1 simulation outputs, first full-run reports) is archived in branch and tag `arsip-2026-11-17`.
