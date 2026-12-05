@@ -40,3 +40,5 @@ paper/latex/*.fls
 paper/latex/*.fdb_latexmk
 paper/latex/*.synctex.gz
 *.zip
+# Word version, figure files and Online Resource 1 (paper/latex/build_docx.py): made locally, never committed
+paper/submission/out/
