@@ -308,7 +308,7 @@ def methodology():
             ax.text(xx, 4.25 - 0.42 * i, cell, ha="center", va="center", fontsize=6.3,
                     fontweight="bold" if i == 0 else "normal")
     box(ax, x + 0.25, 1.05, w - 0.5, 1.6, "Paired patient bootstrap: RETFound-\nGreen ties DINOv2-B (CI includes 0);\n"
-        "the rule picks the lighter. DINOv2-B\nused by supervisor decision.", "#fef9e7", ec="#b7950b", fs=6)
+        "the rule picks the lighter. DINOv2-B\nused by study-team decision.", "#fef9e7", ec="#b7950b", fs=6)
     arrow(ax, (5.8, 4.1), (6.2, 4.1), lw=1.0)
 
     x, w = 6.2, 8.6  # 6
