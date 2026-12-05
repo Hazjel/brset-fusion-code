@@ -78,7 +78,10 @@ def unlisted(tex):
 
 
 def overclaims(tex):
-    return [phrase for phrase in OVERCLAIMS if phrase in build.prose(tex).lower()]
+    text = build.prose(tex).lower()
+    for term in ("superiority", "ensino superior"):  # a statistical term and the name of an institution (IPTAN), not claims
+        text = text.replace(term, "")
+    return [phrase for phrase in OVERCLAIMS if phrase in text]
 
 
 def test_tables_are_built_from_the_reports_and_read_by_main_tex():
@@ -173,4 +176,5 @@ def test_no_claim_the_results_cannot_carry():
     tex = read("latex/main.tex")
     assert overclaims(tex) == []
     assert overclaims(tex.replace("is higher than the AUC they report", "is significantly better than the AUC they report", 1)) == ["significantly"]
-    assert overclaims(tex.replace("a strong and inexpensive baseline", "a state of the art baseline", 1)) == ["state of the art"]
+    assert overclaims(tex.replace("a cheap, reproducible baseline", "a state of the art baseline", 1)) == ["state of the art"]
+    assert overclaims(tex.replace("superiority hypotheses", "superior models", 1)) == ["superior"]  # the bare word is still seen
