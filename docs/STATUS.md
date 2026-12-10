@@ -80,7 +80,7 @@ Example fundus photos (one per ICDR grade, from the training data only):
 ```sh
 python -m brset_fusion.samples --config config.local.yaml --preset configs/fm_all_full.yaml
 ```
-Open every photo in `figures\samples\`. Commit only if there is no printed text (name, date, id) or other feature that could identify a person. If one does not pass, run again with `--overwrite --seed <another number>`. The map sample → image_id is in `runs/<run>/samples_map.txt` (local only, do not commit it).
+These photos are for the owner's local use only and are **never committed**: BRSET is PhysioNet credentialed data, and `.gitignore` ignores `figures/samples/` as a whole (see the row "Example fundus photos" above). The map sample → image_id is in `runs/<run>/samples_map.txt` (local only).
 
 Details are in the README, section "Frozen foundation-model probes". Only the folder `reports/<run>/` (aggregates) is sent back for discussion.
 
