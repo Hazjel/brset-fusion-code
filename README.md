@@ -4,117 +4,117 @@ Frozen retinal foundation models for referable diabetic retinopathy screening on
 
 User manual in English (installation, configuration, pipeline order, data rules, paper tables): [`docs/USER_MANUAL.md`](docs/USER_MANUAL.md).
 
-Results: [`notebooks/fm_results.ipynb`](notebooks/fm_results.ipynb) (CV) and `reports/<run>/final_holdout.md` (test split, evaluated once); project status: [`docs/STATUS.md`](docs/STATUS.md). Codes such as K1, Q0, F1: see "Legenda kode dan istilah" below.
+Results: [`notebooks/fm_results.ipynb`](notebooks/fm_results.ipynb) (CV) and `reports/<run>/final_holdout.md` (test split, evaluated once); project status: [`docs/STATUS.md`](docs/STATUS.md). Codes such as K1, Q0, F1: see "Legend of codes and terms" below.
 
 Status: restarted on 2026-11-17. Earlier work (phase-2 SAP, literature review, S1 simulation outputs, first full-run reports) is archived in branch and tag `arsip-2026-11-17`.
 
-## Metodologi
+## Method
 
-![Alur penelitian dalam tujuh langkah](figures/diagrams/fig_methodology.png)
+![The study in seven steps](figures/diagrams/fig_methodology.png)
 
-Alur penelitian:
-1. Data BRSET v1.0.2.
-2. Kelompok pasien dan target referable DR (ICDR ≥ 2).
-3. Split per pasien 70/15/15; data uji dikunci.
-4. Embedding dari foundation model beku.
-5. Perbandingan backbone (tahap 3).
-6. Label kualitas dan fusi kedua mata pada DINOv2-B (tahap 4).
-7. Evaluasi sekali di data uji (selesai 2026-11-22; `reports/<run>/final_holdout.md`).
+Flow of the study:
+1. BRSET v1.0.2 data.
+2. Patient group and the referable-DR target (ICDR ≥ 2).
+3. Split per patient 70/15/15; the test split is locked.
+4. Embeddings from a frozen foundation model.
+5. Comparison of backbones (stage 3).
+6. Quality labels and two-eye fusion on DINOv2-B (stage 4).
+7. One evaluation on the test split (finished 2026-11-22; `reports/<run>/final_holdout.md`).
 
-Langkah 5–6 hanya memakai data pengembangan.
+Steps 5–6 use the development data only.
 
-![Arsitektur model final](figures/diagrams/fig_architecture.png)
+![Architecture of the final model](figures/diagrams/fig_architecture.png)
 
-Arsitektur model final (Q0 + F1):
-- foto fundus dipecah menjadi patch 14 px dan masuk ke DINOv2-B (ViT-B/14) yang beku;
-- embedding [CLS] 768 dimensi menjadi input regresi logistik, yang menghasilkan probabilitas referable DR per gambar;
-- skor pasien adalah rata-rata probabilitas semua gambarnya (F1), dan pasien dirujuk bila skornya ≥ threshold dari val_b.
+Architecture of the final model (Q0 + F1):
+- a fundus photo is cut into 14 px patches and goes into the frozen DINOv2-B (ViT-B/14);
+- the 768-dimensional [CLS] embedding is the input of a logistic regression, which gives the probability of referable DR per image;
+- the patient score is the mean probability of all images of the patient (F1), and the patient is referred when the score is ≥ the threshold from val_b.
 
-Rincian blok Transformer ada di [`fig_encoder_block`](figures/diagrams/fig_encoder_block.png). Caption lengkap ketiga gambar ada di [`figures/diagrams/CAPTIONS.md`](figures/diagrams/CAPTIONS.md). Gambar fundus di diagram adalah skematis, bukan foto pasien.
+The Transformer block is detailed in [`fig_encoder_block`](figures/diagrams/fig_encoder_block.png). The full captions of the three figures are in [`figures/diagrams/CAPTIONS.md`](figures/diagrams/CAPTIONS.md). The fundus pictures in the diagrams are schematic, not patient photos.
 
-## Legenda kode dan istilah
+## Legend of codes and terms
 
-Kode singkat yang dipakai di README, `docs/STATUS.md`, notebook dan laporan di `reports/`.
+Short codes used in the README, `docs/STATUS.md`, the notebooks and the reports in `reports/`.
 
-**K = Kontribusi penelitian**
+**K = contribution of the study** (the K comes from the Indonesian word for contribution)
 
-| Kode | Arti | Status singkat |
+| Code | Meaning | Status in short |
 |---|---|---|
-| **K1** | Label kualitas foto (focus, illumination, image field, artifacts) dipakai di dalam model | Diuji: tidak menaikkan AUROC; model sudah tahan terhadap foto berkualitas buruk |
-| **K2** | Fusi kedua mata: skor beberapa foto satu pasien digabung menjadi skor pasien | CV: rata-rata (F1) lebih baik secara nyata; data uji: arah sama, tetapi tidak nyata |
-| **K3** | Evaluasi ulang pilihan evaluasi paper lain: K3a split per gambar (tipe Ribeiro), K3b status diabetes sebagai input (tipe Rispoli), K3c InSight (ditunda) | K3a: kenaikan kecil; K3b: AUROC naik +0,009 karena status diabetes |
-| **K4** | Foundation model beku sudah cukup untuk skrining | Data uji: AUROC 0,953 (pasien diabetes), 0,960 (semua pasien) |
+| **K1** | Photo quality labels (focus, illumination, image field, artifacts) used inside the model | Tested: no gain in AUROC; the model is already robust to photos of poor quality |
+| **K2** | Two-eye fusion: the scores of several photos of one patient are combined into a patient score | CV: the mean (F1) is better with a real difference; test split: same direction, but no real difference |
+| **K3** | Re-evaluation of evaluation choices of other papers: K3a split per image (Ribeiro type), K3b diabetes status as an input (Rispoli type), K3c InSight (postponed) | K3a: small gain; K3b: AUROC up by +0.009 because of diabetes status |
+| **K4** | A frozen foundation model is enough for screening | Test split: AUROC 0.953 (patients with diabetes), 0.960 (all patients) |
 
-**Q = varian label kualitas (bagian K1), dinilai per foto**
+**Q = quality-label variants (part of K1), scored per photo**
 
-| Kode | Arti |
+| Code | Meaning |
 |---|---|
-| **Q0** | Tanpa info kualitas: embedding DINOv2-B + regresi logistik (pembanding; **model final per foto**) |
-| Q1 | Ditambah 5 penanda kualitas sebagai input |
-| Q2 | Foto berkualitas buruk diberi bobot lebih kecil saat model belajar |
-| Q3 | Model hanya belajar dari foto berkualitas baik (cara beberapa paper lain) |
-| S3 | Probe tahap 3 apa adanya; cek bahwa hasilnya sama dengan tahap 3 |
+| **Q0** | No quality information: DINOv2-B embedding + logistic regression (reference; **final model per photo**) |
+| Q1 | With 5 quality markers added as inputs |
+| Q2 | Photos of poor quality get a smaller weight while the model learns |
+| Q3 | The model learns from photos of good quality only (what several other papers do) |
+| S3 | The stage-3 probe as it is; a check that its result equals stage 3 |
 
-**F = varian fusi foto per pasien (bagian K2), dinilai per pasien**
+**F = variants of fusing the photos of a patient (part of K2), scored per patient**
 
-| Kode | Arti |
+| Code | Meaning |
 |---|---|
-| F0 | Skor pasien = skor foto tertinggi (pembanding) |
-| **F1** | Skor pasien = rata-rata skor semua fotonya (**model final per pasien**) |
-| F2 | Embedding mata kanan dan kiri digabung lalu dinilai sekali |
-| F3 | Attention pooling: model kecil yang belajar foto mana yang penting (sekunder) |
-| QF | Gabungan Q dan F terbaik; hanya eksplorasi, tidak ikut aturan |
+| F0 | Patient score = the highest photo score (reference) |
+| **F1** | Patient score = the mean score of all photos of the patient (**final model per patient**) |
+| F2 | The embeddings of the right and the left eye are joined and scored once |
+| F3 | Attention pooling: a small model that learns which photo matters (secondary) |
+| QF | The best Q and the best F together; exploration only, outside the rule |
 
-**M, D, A = varian K3b (status diabetes sebagai input)**
+**M, D, A = variants of K3b (diabetes status as an input)**
 
-| Kode | Arti |
+| Code | Meaning |
 |---|---|
-| M0 | Embedding saja |
-| M1 / M2 | M1 = embedding + usia + jenis kelamin; M2 = M1 + status diabetes (dengan penanda nilai kosong) |
-| M1' / M2' | Sama dengan M1 / M2, tanpa penanda nilai kosong (analisis sensitivitas) |
-| D | Status diabetes saja, tanpa foto |
-| A | Penanda "usia kosong" saja |
+| M0 | Embedding only |
+| M1 / M2 | M1 = embedding + age + sex; M2 = M1 + diabetes status (with missing-value markers) |
+| M1' / M2' | The same as M1 / M2, without missing-value markers (sensitivity analysis) |
+| D | Diabetes status only, without the photo |
+| A | The marker "age missing" only |
 
-**Skema split K3a:** **P** = per pasien (benar; semua foto satu pasien di satu sisi); **I** = per gambar (bocor; mata kanan dan kiri satu pasien bisa terpisah antara latih dan uji).
+**Split schemes of K3a:** **P** = per patient (correct; all photos of one patient on one side); **I** = per image (leaks; the right and the left eye of one patient can be split between training and test).
 
-**Pra-pemrosesan:** **crop** = potong persegi di tengah (dipakai); **squash** = seluruh foto dipaksa jadi persegi; **pad** = seluruh foto diberi pinggiran hitam jadi persegi.
+**Preprocessing:** **crop** = the square in the centre is cut out (used); **squash** = the whole photo is forced into a square; **pad** = the whole photo gets a black border to make it square.
 
-**Istilah lain**
+**Other terms**
 
-| Istilah | Arti |
+| Term | Meaning |
 |---|---|
-| Referable DR | ICDR ≥ 2: pasien perlu dirujuk ke dokter mata |
-| Kelompok pasien | *Pasien diabetes* (analisis utama) dan *semua pasien* (pembanding dengan paper lain) |
-| train / val_a / val_b / test | Pembagian pasien 70/15/15. val_a untuk early stopping CNN, val_b untuk menentukan threshold, test hanya dibuka sekali di akhir (holdout) |
-| CV | 5-fold cross-validation per pasien, hanya pada data pengembangan (train + val) |
-| Holdout | Evaluasi sekali di data uji, setelah model final dikunci (`holdout_lock.json`) |
-| AUROC / AUPRC | Ukuran kemampuan memisahkan pasien yang perlu dirujuk dari yang tidak (1,0 = sempurna, 0,5 = acak) |
-| Δ (ΔAUROC) | Selisih AUROC dua model pada pasien yang sama |
-| CI 95% | Rentang keyakinan dari bootstrap per pasien (2.000 resample). **Beda nyata** bila CI tidak menyentuh 0. Bila CI mencakup 0: **belum ada bukti beda**; itu bukan bukti bahwa keduanya sama baik (tidak ada uji kesetaraan di penelitian ini) |
-| Frozen / beku | Bobot foundation model tidak diubah; hanya regresi logistik di atasnya yang dilatih |
-| Backbone | Foundation model yang mengubah foto menjadi embedding: DINOv2-S, DINOv2-B, RETFound-Green |
-| CNN | EfficientNet-B0 yang di-fine-tune penuh; pembanding sekunder |
+| Referable DR | ICDR ≥ 2: the patient needs to be referred to an ophthalmologist |
+| Patient group | *Patients with diabetes* (the diabetes cohort, main analysis) and *all patients* (for comparison with other papers) |
+| train / val_a / val_b / test | Split of the patients 70/15/15. val_a for early stopping of the CNN, val_b to set the threshold, test opened only once at the end (holdout) |
+| CV | 5-fold cross-validation per patient, on the development data only (train + val) |
+| Holdout | One evaluation on the test split, after the final model is locked (`holdout_lock.json`) |
+| AUROC / AUPRC | Measures of how well patients who need referral are separated from those who do not (1.0 = perfect, 0.5 = random) |
+| Δ (ΔAUROC) | The AUROC difference of two models on the same patients |
+| 95% CI | Confidence interval from a bootstrap per patient (2,000 resamples). A **real difference** when the CI does not touch 0. When the CI includes 0: **no evidence of a difference**; that is not evidence that the two are equally good (there is no equivalence test in this study) |
+| Frozen | The weights of the foundation model are not changed; only the logistic regression on top of it is trained |
+| Backbone | The foundation model that turns a photo into an embedding: DINOv2-S, DINOv2-B, RETFound-Green |
+| CNN | EfficientNet-B0, fully fine-tuned; a secondary comparison |
 
-## Isi repositori
+## What is in the repository
 
-Mulai baca dari [`docs/STATUS.md`](docs/STATUS.md) (progres dan langkah berikutnya), lalu [`notebooks/fm_results.ipynb`](notebooks/fm_results.ipynb) (hasil).
+Start with [`docs/STATUS.md`](docs/STATUS.md) (progress and next steps), then [`notebooks/fm_results.ipynb`](notebooks/fm_results.ipynb) (results).
 
-| Folder / file | Isi |
+| Folder / file | Content |
 |---|---|
-| [`docs/STATUS.md`](docs/STATUS.md) | Ringkasan progres, lokasi semua bagian, urutan run berikutnya |
-| [`docs/literature/`](docs/literature/) | Literature review BRSET 2023–2026: laporan, tabel bahasa Indonesia, 90 studi (CSV), studi yang dikeluarkan, search log |
-| [`docs/external/`](docs/external/) | Validasi eksternal: catatan akses, lisensi dan label mBRSET (dengan cadangan Messidor-2 dan IDRiD), dan protokol analisis yang ditulis sebelum data dibuka |
-| [`notebooks/`](notebooks/) | Penyajian hasil (tabel dan grafik): `fm_results.ipynb` (hasil utama CV), `preprocessing.ipynb` (pra-pemrosesan) dan `eda.ipynb` (statistik data dan paper pembanding); hanya membaca laporan agregat di `reports/` dan ringkasan literatur |
-| [`reports/`](reports/) | Hasil agregat per run (AUROC/AUPRC per fold, perbandingan berpasangan, backbone terpilih, ringkasan kolom data) |
-| [`figures/external/`](figures/external/) | Gambar dari publikasi lain yang dimuat ulang di naskah dengan atribusi: Fig 1 paper dataset BRSET (Nakayama dkk. 2024, CC BY 4.0), diunduh dari penerbit, bukan dari data berkredensial |
-| [`figures/diagrams/`](figures/diagrams/) | Diagram metodologi, arsitektur dan blok encoder, serta contoh kelima input ablation pra-pemrosesan (PNG 600 dpi, PDF, SVG) beserta caption; dibuat ulang dengan `python -m brset_fusion.diagrams`, fundus skematis |
-| [`src/brset_fusion/`](src/brset_fusion/) | Kode pipeline: data dan split per pasien, ekstraksi embedding foundation model, probe regresi logistik, evaluasi |
-| [`configs/`](configs/) | Pengaturan run: `default.yaml` dan preset smoke, pilot, data penuh pasien diabetes, data penuh semua pasien |
-| [`tests/`](tests/) | Test dengan data sintetis (`python -m pytest`); data BRSET asli tidak pernah dipakai di test |
-| `requirements.txt`, `pyproject.toml`, `config.local.example.yaml` | Setup environment dan contoh config lokal |
-| [`LICENSE`](LICENSE) | Lisensi kode (MIT). Data BRSET tidak termasuk dan tetap di bawah lisensi PhysioNet |
+| [`docs/STATUS.md`](docs/STATUS.md) | Summary of progress, where everything is, the order of the next runs |
+| [`docs/literature/`](docs/literature/) | BRSET literature review 2023–2026: the report, the 90 studies (CSV), the excluded studies, the search log |
+| [`docs/external/`](docs/external/) | External validation: notes on access, licence and labels of mBRSET (with Messidor-2 and IDRiD as fallbacks), and the analysis protocol written before the data were opened |
+| [`notebooks/`](notebooks/) | Presentation of the results (tables and charts): `fm_results.ipynb` (main CV results), `preprocessing.ipynb` (preprocessing) and `eda.ipynb` (statistics of the data and of the comparison papers); they read only the aggregate reports in `reports/` and the literature summary |
+| [`reports/`](reports/) | Aggregate results per run (AUROC/AUPRC per fold, paired comparisons, chosen backbone, summary of the data columns) |
+| [`figures/external/`](figures/external/) | Figures from other publications that the manuscript reproduces with attribution: Fig 1 of the BRSET data set paper (Nakayama et al. 2024, CC BY 4.0), downloaded from the publisher, not from the credentialed data |
+| [`figures/diagrams/`](figures/diagrams/) | Diagrams of the method, the architecture and the encoder block, and the example of the five inputs of the preprocessing ablation (PNG at 600 dpi, PDF, SVG) with their captions; drawn again with `python -m brset_fusion.diagrams`, schematic fundus |
+| [`src/brset_fusion/`](src/brset_fusion/) | Pipeline code: data and split per patient, extraction of foundation-model embeddings, logistic-regression probe, evaluation |
+| [`configs/`](configs/) | Run settings: `default.yaml` and the presets smoke, pilot, full data of the patients with diabetes, full data of all patients |
+| [`tests/`](tests/) | Tests on synthetic data (`python -m pytest`); the real BRSET data are never used in a test |
+| `requirements.txt`, `pyproject.toml`, `config.local.example.yaml` | Environment setup and an example of the local config |
+| [`LICENSE`](LICENSE) | Licence of the code (MIT). The BRSET data are not included and stay under the PhysioNet licence |
 
-Tidak ada di repo (dijaga `.gitignore` dan test): data BRSET, `config.local.yaml`, `runs/` (data per gambar), cache embedding, contoh foto fundus (`figures/samples/`, folder lokal pemilik data; lihat "Data rules"), dan PDF paper. Naskah penelitian juga tidak ada di sini: naskah dikelola terpisah di repo privat, dan folder `paper/` diabaikan git ([`docs/HISTORY_REWRITE.md`](docs/HISTORY_REWRITE.md)).
+Not in the repository (kept out by `.gitignore` and by tests): the BRSET data, `config.local.yaml`, `runs/` (per-image data), the embedding cache, example fundus photos (`figures/samples/`, a local folder of the data owner; see "Data rules"), and the PDFs of the papers. The manuscript is not here either: it is kept separately in a private repository, and git ignores the folder `paper/` ([`docs/HISTORY_REWRITE.md`](docs/HISTORY_REWRITE.md)).
 
 Data notes for v1.0.2: three headers differ from the documented names and are mapped in `configs/default.yaml`; the extra `quality` column is listed by name only; decimal-comma values in `diabetes_time` are parsed, and 3 non-numeric values are treated as missing.
 
@@ -212,9 +212,9 @@ The smoke and pilot results only check the pipeline (the pilot can also show a b
 
 Send back only `reports/diabetes_icdr2_fm_pilot/`, `reports/diabetes_icdr2_fm_full/` and `reports/all_icdr2_fm_full/` (each holds `fm_cv.*`, `fm_selection.json`, `fm_holdout.*`, `schema_report.json`). Do not send `runs/` or the embedding cache.
 
-## Tahap 4 (stage 4): image-quality labels (K1) and two-eye fusion (K2)
+## Stage 4: image-quality labels (K1) and two-eye fusion (K2)
 
-Two contributions are tested on the cached frozen embeddings of one backbone, `stage4.backbone: dinov2_b`. The backbone is a supervisor decision (Pak Rifki, 2026-11-21) made before the test split was used; the stage-3 rule had selected RETFound-Green (CV AUROC not different, lighter). Every stage-4 report says so.
+Two contributions are tested on the cached frozen embeddings of one backbone, `stage4.backbone: dinov2_b`. The backbone is a supervisor decision (2026-11-21) made before the test split was used; the stage-3 rule had selected RETFound-Green (CV AUROC not different, lighter). Every stage-4 report says so.
 
 Run it after stage 3 of the same preset, so `runs/<run>/split.csv` and the embedding cache exist. Stage 4 extracts nothing: if a development image has no cached embedding for the current settings (backbone, image size, fp16/fp32, preprocessing version, image folder and extension), it stops before a backbone or image is loaded and asks for `python -m brset_fusion.probe ... --stage embed` first. No test-split row is read:
 
@@ -444,51 +444,50 @@ python -m brset_fusion.preproc_ablation --config config.local.yaml --preset conf
 
   So each of the three retina-based variants is expected to take 1.2 to 1.8 times as long as pad, and crop518 1.0 to 1.5 times as long as squash: about 6 to 10 minutes of extraction for the diabetes run and about 40 to 60 minutes for the all-patients run, plus the CV (five probes and ten pairs instead of three; minutes). With a cold disk or another program on the GPU it can take several times longer (stage 3 ran at 3 images per second on its first pass). Each report gives the measured time per variant.
 - Memory: peak GPU memory in the smoke was 1.2 GB at 392 px and 1.6 GB at 518 px (batch 32, fp16). On a CUDA out-of-memory error set `fm.batch_size: 16` in `config.local.yaml` and run again; the batch size is not part of the cache folder name.
-- Presentation: `notebooks/preprocessing.ipynb` (Indonesian, plain language) shows the example figure, the crop / squash / pad check and this ablation as tables and forest plots, from the aggregate reports only. Until `preproc_ablation.json` exists, its section 4 prints "belum ada hasil ablation"; run the notebook again after the two commands above.
+- Presentation: `notebooks/preprocessing.ipynb` (plain language) shows the example figure, the crop / squash / pad check and this ablation as tables and forest plots, from the aggregate reports only. Until `preproc_ablation.json` exists, its section 4 prints "no ablation result yet"; run the notebook again after the two commands above.
 
 Send back `reports/diabetes_icdr2_fm_full/` and `reports/all_icdr2_fm_full/` only (`preproc_ablation.json`, `preproc_ablation.md`). Do not send `runs/`.
 
 ## EDA (descriptive statistics, aggregates only)
 
-Table 1 of the data, and how the 90 other BRSET studies were run and reported. No model is fitted, no evaluation is run and no existing result changes. Presentation: [`notebooks/eda.ipynb`](notebooks/eda.ipynb) (Indonesian, plain language, with "Cara membaca" and "Artinya" for every chart).
+Table 1 of the data, and how the 90 other BRSET studies were run and reported. No model is fitted, no evaluation is run and no existing result changes. Presentation: [`notebooks/eda.ipynb`](notebooks/eda.ipynb) (plain language, with "How to read" and "What it means" for every chart).
 
 Run after `--stage split` and after the holdout of the same preset (CPU, no GPU):
 
 ```sh
 python -m brset_fusion.eda --config config.local.yaml --preset configs/fm_diabetes_full.yaml   # reports/diabetes_icdr2_fm_full/eda.json, eda.md
 python -m brset_fusion.eda --config config.local.yaml --preset configs/fm_all_full.yaml        # reports/all_icdr2_fm_full/eda.json, eda.md
-python -m brset_fusion.eda_figures                # figures/eda/*.png (300 dpi) and *.pdf, from the aggregate files
-python -m brset_fusion.eda_figures --lang en      # the same figures with English text, as figures/eda/en_*.png and .pdf (for the paper)
+python -m brset_fusion.eda_figures                # figures/eda/en_*.png (300 dpi) and .pdf, from the aggregate files
 python -X utf8 -c "from nbclient.cli import main; main()" notebooks/eda.ipynb --inplace   # fills part A of the notebook
 ```
 
 The last line is `jupyter execute notebooks/eda.ipynb --inplace` in Python's UTF-8 mode. Without that mode the command reads the notebook in the Windows locale encoding and saves `–`, `≥` and `×` as `â€“`, `â‰¥` and `Ã—`; a test refuses such a notebook.
 
 - Data statistics (`brset_fusion.eda`), per patient group. Every table names its unit.
-  - Per patient (a patient is referable when any image is, as in `split.py`): age band (< 50, 50–64, ≥ 65, missing) and sex; patients with 1, 2 and 3 or more images and with both eyes; highest ICDR grade; referable share. A patient's age band and sex are the value recorded on their images: an image without it is ignored, `kosong` means no image has it, and `tidak konsisten` means the images disagree (such a patient is in no band).
+  - Per patient (a patient is referable when any image is, as in `split.py`): age band (< 50, 50–64, ≥ 65, missing) and sex; patients with 1, 2 and 3 or more images and with both eyes; highest ICDR grade; referable share. A patient's age band and sex are the value recorded on their images: an image without it is ignored, `missing` means no image has it, and `inconsistent` means the images disagree (such a patient is in no band).
   - Per image: ICDR grades 0–4 and the referable share; age band and sex; camera and eye; the four quality labels and the share of images with at least one inadequate label ("adequate" is `schema.quality_adequate`, through `stage4.quality_flags`); missing `diabetes_time` and `insulin_use`.
   - Each is given in total and per referable class. The label reader, the patient-group filter, the target and `runs/<run>/split.csv` are the ones of the pipeline; the split is not made again.
-- Test split (owner decision 2026-11-23): every table has a development part (train + val_a + val_b) and a part "semua" that also counts the test split; the per-split table gives images, patients and referable share per split, the test split included. The development part is made from the development rows alone: its categories and counts do not change with any value of a test row. The command reads `holdout_lock.json` first and stops, before any label row is read, unless its last attempt is `completed`; the report states that the test rows were read after the holdout. These numbers are descriptive and choose nothing.
+- Test split (owner decision 2026-11-23): every table has a development part (train + val_a + val_b) and a part "all" that also counts the test split; the per-split table gives images, patients and referable share per split, the test split included. The development part is made from the development rows alone: its categories and counts do not change with any value of a test row. The command reads `holdout_lock.json` first and stops, before any label row is read, unless its last attempt is `completed`; the report states that the test rows were read after the holdout. These numbers are descriptive and choose nothing.
 - Small cells (Manager decision 2026-11-23 after review round 2, owner decision after round 3; this replaces the `<10` rule of the spec). **Nothing is hidden and there is no `<10` marker.** Two steps, in this order:
   1. **Categories are merged** until every cell stands for at least `eval.min_cell` (10) patients. One function does it (`eda.merge_groups`), for every table and for the splits.
-     - What must be at least 10 patients: the development cell, each of its two classes (referable and not), the test cell ("semua" minus development) and the "semua" cell. In a table per image a cell is counted in patients: the patients its images belong to.
+     - What must be at least 10 patients: the development cell, each of its two classes (referable and not), the test cell ("all" minus development) and the "all" cell. In a table per image a cell is counted in patients: the patients its images belong to.
      - How categories are merged: an age band, an ICDR grade or a number of images with its neighbour on the scale (`< 50` and `50–64` become `< 65`; ICDR grades stay inside 0–1 and 2–4 as long as possible, because those totals are the class counts); every other small category with the other small ones, or with the smallest category.
-     - A merged row is named by what it holds, not `lainnya` (owner decision 2026-11-24): `laki-laki atau tidak konsisten`, `kosong atau tidak konsisten`, and for quality values of one kind `kurang (0 atau 2)`. A row of more than three categories is shortened (`A atau 3 kategori lain`). So two rows with different contents never share a label or a printed row. The report lists what each merged row holds ("Isi kategori gabungan", and `merged` in the JSON).
+     - A merged row is named by what it holds, not `other` (owner decision 2026-11-24): `male or inconsistent`, `missing or inconsistent`, and for quality values of one kind `inadequate (0 or 2)`. A row of more than three categories is shortened (`A or 3 other categories`). So two rows with different contents never share a label or a printed row. The report lists what each merged row holds ("Contents of the merged categories", and `merged` in the JSON).
      - The table per image of a variable uses the merged categories of its table per patient (age, sex, ICDR, referable).
-     - "Semua" starts from the development categories and merges further where a test count is small, so it can have fewer rows. The development categories are decided by development rows only: which neighbour a small category joins is chosen by development counts.
-     - Splits: val_a and val_b are one row `validasi` when either has a small cell (patients or a class), and the development splits one row when that is still small. The test split shows its referable counts only when "semua" keeps the two classes apart.
-     - Total only ("versi total saja", owner decision 2026-11-24). Sometimes a table cannot be split by class. Example: only 4 referable images were taken with the Nikon. To keep that 4 out of the report the Nikon has to be merged with the Canon, and the camera table is left with one row. Such a table is tried once more without the class columns: only the total cell, the test cell and the "semua" cell are checked (each still at least 10 patients). It is then printed with both cameras, with `–` in the two class columns and the note "tidak dibagi per kelas karena satu kelas terlalu kecil" (`note.classes` in the JSON; its cells hold `n` and `pct` only). Nothing else changes: merging, rounding and the open-ended top category apply to it as to every table.
-     - Not printed, with one sentence in its place: a table (or its "semua" part) that fails in total only as well, that is, it still has a cell under 10 patients with all its categories merged, or it is left with one category after merging. A test split of fewer than 10 patients is the first case for every "semua" part.
-     - The top category of a count is always open-ended: images per patient are printed as `1`, `2`, `≥ 3`, or `1`, `≥ 2` when nobody has three, merged or not. The report never says what the largest number of images is. (Owner decision after QA round 4: 170 patients and 345 images next to a row `1 atau 2` fitted only 172 patients, 343 images and one patient with one image.)
+     - "All" starts from the development categories and merges further where a test count is small, so it can have fewer rows. The development categories are decided by development rows only: which neighbour a small category joins is chosen by development counts.
+     - Splits: val_a and val_b are one row `validation` when either has a small cell (patients or a class), and the development splits one row when that is still small. The test split shows its referable counts only when "all" keeps the two classes apart.
+     - Total only (owner decision 2026-11-24). Sometimes a table cannot be split by class. Example: only 4 referable images were taken with the Nikon. To keep that 4 out of the report the Nikon has to be merged with the Canon, and the camera table is left with one row. Such a table is tried once more without the class columns: only the total cell, the test cell and the "all" cell are checked (each still at least 10 patients). It is then printed with both cameras, with `–` in the two class columns and the note "not split by class because one class is too small" (`note.classes` in the JSON; its cells hold `n` and `pct` only). Nothing else changes: merging, rounding and the open-ended top category apply to it as to every table.
+     - Not printed, with one sentence in its place: a table (or its "all" part) that fails in total only as well, that is, it still has a cell under 10 patients with all its categories merged, or it is left with one category after merging. A test split of fewer than 10 patients is the first case for every "all" part.
+     - The top category of a count is always open-ended: images per patient are printed as `1`, `2`, `≥ 3`, or `1`, `≥ 2` when nobody has three, merged or not. The report never says what the largest number of images is. (Owner decision after QA round 4: 170 patients and 345 images next to a row `1 or 2` fitted only 172 patients, 343 images and one patient with one image.)
   2. **Every count is rounded to the nearest multiple of 5** (`eda.rounded`, the one place where numbers leave the command): cells, column totals, the numbers of patients and images, the per-split rows. Each count is rounded on its own, so rows can differ slightly from their total. Percentages are computed from the rounded counts.
      - Why: merging alone left exact small numbers in differences between tables (103 images minus 102 patients of ICDR 2; 40 + 40 − 79 images for two quality labels and their union; 766 images minus 765 patients). After rounding, such a difference or sum fits several true values: 105 and 100 fit a difference of 1 to 9.
-  - Detector (`eda.pinned_small`, owner decision 2026-11-24 after review + QA; the rounding rule is unchanged): before `eda.json` and `eda.md` are written, the command works out with interval arithmetic what the printed counts say together (a printed count stands for five true counts, but rows must add up to their total, classes to their cell, development plus test to "semua"), for the report alone and together with the report of the other patient group when that is already in `reports/`. If a count of 1 to 9 is left with one value (the case found: four age rows of 80 next to a total of 330 are 82 each, the diabetes report's four rows of 75 next to 310 are 77 each, so 5 patients without diabetes per row), the command stops, writes nothing, deletes nothing, names the tables and categories without a number, and asks you to contact the Manager. Between the two groups only the "semua" parts are compared: each group has its own split, so its development part is no subset of the other's.
+  - Detector (`eda.pinned_small`, owner decision 2026-11-24 after review + QA; the rounding rule is unchanged): before `eda.json` and `eda.md` are written, the command works out with interval arithmetic what the printed counts say together (a printed count stands for five true counts, but rows must add up to their total, classes to their cell, development plus test to "all"), for the report alone and together with the report of the other patient group when that is already in `reports/`. If a count of 1 to 9 is left with one value (the case found: four age rows of 80 next to a total of 330 are 82 each, the diabetes report's four rows of 75 next to 310 are 77 each, so 5 patients without diabetes per row), the command stops, writes nothing, deletes nothing, names the tables and categories without a number, and asks you to contact the Manager. Between the two groups only the "all" parts are compared: each group has its own split, so its development part is no subset of the other's.
   - Limit: merging and rounding lower the risk that a small number can be worked out from the report; they are no absolute guarantee against every combination of printed numbers. An exact count of 10 or more that follows from printed numbers is not treated as a disclosure (Manager decision: the rule protects cells of 1 to 9).
   - No id, file name, date or single age is written. Age: bands, and per patient the median in whole years; the smallest and largest age are not written, because each is the age of one person. `comorbidities` and `nationality` are never used or written.
 - Output: `reports/<run>/eda.json` and `eda.md` (the two steps of the rule, Table 1 in markdown, what each merged category holds). No other file in `reports/<run>/` is written or changed; `holdout_lock.json` is only read.
-- Literature (`brset_fusion.eda_literature`, already run; run it again only when `docs/literature/brset-papers.csv` or `auroc_referable.csv` changes): studies per year, venue type, topic and stated BRSET version; `split_strategy` and the six reporting columns grouped by explicit tables in the code, text for text (a text in no table stops the run; unclear text is in the group "tidak jelas"). Result: `docs/literature/eda_literature.json`. Of the 90 studies, 17 state a patient-level split, 13 describe a split by image or without patient grouping, 45 do not report it, 10 do not split BRSET and 5 are unclear.
+- Literature (`brset_fusion.eda_literature`, already run; run it again only when `docs/literature/brset-papers.csv` or `auroc_referable.csv` changes): studies per year, venue type, topic and stated BRSET version; `split_strategy` and the six reporting columns grouped by explicit tables in the code, text for text (a text in no table stops the run; unclear text is in the group "unclear"). Result: `docs/literature/eda_literature.json`. Of the 90 studies, 17 state a patient-level split, 13 describe a split by image or without patient grouping, 45 do not report it, 10 do not split BRSET and 5 are unclear.
 - AUROC of other papers for referable DR on BRSET: a study is comparable only if a quote from its own `label_definition` or `metrics_exact` states the ICDR ≥ 2 threshold, and `metrics_exact` holds an AUROC on BRSET. "Referable DR" without a threshold is not taken as ICDR ≥ 2. `docs/literature/auroc_referable.csv` has one row for each of the 8 studies with a referable-DR label: the endpoint quote, the AUROC with its quote where there is one, a split note and the reason it is not comparable; a test checks every quote and number against the CSV of studies. **No study meets both conditions**: S015 and S019 state ICDR ≥ 2 but have no AUROC on BRSET in the CSV, S014, S020, S043 and S072 have one (0.93 to 0.994) but no stated threshold, S040 and S070 have neither. So `lit_auroc` is a table, not a chart (fewer than 3 comparable studies), listing our results and the candidates with their status. "Not confirmed" means not shown by the CSV, not that the endpoint differs; reading the papers again could confirm some of them and is outside this task. **Numbers of other papers come from other splits and patient groups and cannot be compared directly with ours.** Our own AUROC is read from `reports/<run>/final_holdout.json`, never recomputed.
-- Figures (`brset_fusion.eda_figures`): `eda_icdr`, `eda_referable_split`, `eda_quality` (per image), `eda_age_sex` (per patient) from `eda.json`, written once it exists; and `lit_overview`, `lit_split`, `lit_reporting`, `lit_auroc` (committed). They draw the rows and percentages of the report as they are: merged categories under the labels of the report, rounded counts. A table that the report prints in total only is drawn as one grey bar per row (the share among all images or patients), with a legend entry that says why.
+- Figures (`brset_fusion.eda_figures`): `eda_icdr`, `eda_referable_split`, `eda_quality` (per image), `eda_age_sex` (per patient) from `eda.json`, written once it exists; and `lit_overview`, `lit_split`, `lit_reporting`, `lit_auroc` (committed). The files are named `en_<name>.png` and `.pdf`, the names the manuscript uses. They draw the rows and percentages of the report as they are: merged categories under the labels of the report, rounded counts. A table that the report prints in total only is drawn as one grey bar per row (the share among all images or patients), with a legend entry that says why.
 - Run time: the command reads the label file once and counts; it took about 1 s on 1,838 synthetic rows. Not measured on BRSET.
 
 Send back `reports/<run>/eda.json`, `eda.md`, `figures/eda/` and the executed `notebooks/eda.ipynb`. Do not send `runs/`.

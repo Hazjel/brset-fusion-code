@@ -119,7 +119,7 @@ def test_stage4_note_quotes_the_preprocessing_selection_and_claims_nothing_itsel
         capsys.readouterr()
         text = stage4.variant_note(name, tmp_path, s3)
         assert text.startswith(f"Backbone: `{name}` (stage4.backbone): DINOv2-B with the `{how}` input")  # neutral
-        assert "DINOv2-B is a supervisor decision (Pak Rifki, 2026-11-21)" in text and text.count(s3) == 1
+        assert "DINOv2-B is a supervisor decision (2026-11-21)" in text and text.count(s3) == 1
         assert "chosen" not in text and text.count("selected `") == bool(selection)  # no claim besides the file's
         return text, capsys.readouterr().out
 

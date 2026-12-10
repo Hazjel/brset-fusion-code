@@ -184,7 +184,7 @@ python -m brset_fusion.cv_intervals       # needs no data: reads reports/*_fm_fu
 **Step 10. Figures.**
 
 ```sh
-python -m brset_fusion.eda_figures --lang en   # descriptive charts with English text, from the aggregate reports
+python -m brset_fusion.eda_figures             # descriptive charts, from the aggregate reports
 python -m brset_fusion.diagrams                # method diagrams (drawn; no patient photograph)
 ```
 
@@ -209,7 +209,7 @@ python -m brset_fusion.diagrams                # method diagrams (drawn; no pati
 | `external --dataset mbrset` | `external_mbrset_lock.json`, `external_mbrset.json`, `external_mbrset.md` | `runs/<run>/external_mbrset/` (embeddings, `predictions.csv`) |
 | `split_audit` | `split_audit.json`, `split_audit.md` | – |
 | `cv_intervals` | `cv_intervals.json`, `cv_intervals.md` | – |
-| `eda_figures` | `figures/eda/*.png` and `*.pdf` (not in `reports/`) | – |
+| `eda_figures` | `figures/eda/en_*.png` and `.pdf` (not in `reports/`) | – |
 | `diagrams` | `figures/diagrams/*.png`, `*.pdf`, `*.svg` | – |
 
 Every report states the cohort, the counts it used and the settings. The lock files record the attempt, the time, the git commit and the hashes; commit them together with the reports.
@@ -221,7 +221,7 @@ The manuscript, its tables and the script that builds the tables from the aggreg
 Figures:
 
 - ROC and calibration plots: `reports/<run>/roc.png` and `calibration.png`, written by `holdout`.
-- Descriptive charts: `figures/eda/en_*.png` and `.pdf`, drawn by `python -m brset_fusion.eda_figures --lang en` from `eda.json` and `docs/literature/eda_literature.json`.
+- Descriptive charts: `figures/eda/en_*.png` and `.pdf`, drawn by `python -m brset_fusion.eda_figures` from `eda.json` and `docs/literature/eda_literature.json`.
 - Method diagrams: `figures/diagrams/`, drawn by `python -m brset_fusion.diagrams`.
 - Example photographs: none in the repository. `figures/samples/` is a local, git-ignored folder (section 4); the manuscript reproduces Fig 1 of the BRSET data set paper from `figures/external/`.
 
@@ -246,8 +246,6 @@ To reproduce the numbers themselves from the data, run section 6 in a copy of th
 | P, I | folds by patient; folds by image |
 | crop, squash, pad | centre crop (used); whole photograph resized to a square; whole photograph padded to a square |
 | CNN, F1-CNN | the fine-tuned EfficientNet-B0 per image, and the mean of its probabilities per patient |
-
-Indonesian words that appear in some reports: `kosong` = missing, `tidak konsisten` = inconsistent, `semua` = all, `validasi` = validation, `laki-laki` = male, `perempuan` = female, `kurang` = inadequate.
 
 ## 10. Troubleshooting
 

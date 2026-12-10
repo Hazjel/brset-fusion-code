@@ -81,7 +81,7 @@ import matplotlib as _mpl
 print(_json.dumps({"io": _IO, "sys_path": _SYS_PATH,
                    "library": [_sys.prefix, _sys.base_prefix, _sys.exec_prefix, *_site.getsitepackages(),
                                _site.getusersitepackages(), _mpl.get_cachedir(), _mpl.get_configdir()]}))'''
-WORDING = re.compile(r"setara|merugikan|melewati 0", re.I)  # words that read a CI including 0 as equivalence
+WORDING = re.compile(r"equivalen|non-?inferior|harmful|does no harm|crosses 0", re.I)  # words that read a CI including 0 as equivalence
 
 
 def check_source(code, name):
@@ -203,11 +203,11 @@ def test_notebook_source_names_aggregate_reports_only(path):
     nb = nbformat.read(path, as_version=4)
     check_source("\n".join(c.source for c in nb.cells if c.cell_type == "code"), path.name)
     check_outputs(nb, path.name)  # the outputs committed with the notebook
-    # a CI that includes 0 is not evidence that two models are equally good: no "setara", no "tidak merugikan"
+    # a CI that includes 0 is not evidence that two models are equally good: no "equivalent", no "not harmful"
     text = "\n".join(c.source + "".join(str(o.get("text", "")) + str(o.get("data", {}).get("text/html", ""))
                                         for o in c.get("outputs", [])) for c in nb.cells)
     assert not WORDING.search(text), WORDING.search(text).group(0)
-    assert path.name == "eda.ipynb" or "belum ada bukti beda (CI mencakup 0)" in text  # eda.ipynb compares no models
+    assert path.name == "eda.ipynb" or "no evidence of a difference (CI includes 0)" in text  # eda.ipynb compares no models
 
 
 @pytest.mark.parametrize("bad,caught", [
@@ -266,7 +266,7 @@ def test_execution_guard_catches_reads_outside_the_allowlist(tmp_path):
         f.write_text("image_id,patient_id,DR_ICDR\nsynthetic,synthetic,0\n")
     shutil.copy(root / "figures" / "diagrams" / "preproc_examples.png", root / "figures" / "private")
     extra = [
-        f"baca({str(private)!r})",                                                  # absolute path, through the notebook's own reader
+        f"load({str(private)!r})",                                                  # absolute path, through the notebook's own reader
         '(ROOT / "reports" / ".." / "labels.csv").read_text()',                     # traversal out of reports/
         'DIAGRAMS = ROOT / "figures" / "diagrams" / ".." / "private"\n' + DIAGRAM_READ,  # traversal out of figures/diagrams
         'from IPython.display import Image as _Image\n_Image(filename=str(ROOT / "figures" / "private" / "photo.jpeg"))',
@@ -372,7 +372,7 @@ def test_preprocessing_notebook_shows_the_ablation_once_its_report_exists(tmp_pa
     path = ROOT / "notebooks" / "preprocessing.ipynb"
     committed = nbformat.read(path, as_version=4)
     said = "".join(str(o.get("text", "")) for c in committed.cells for o in c.get("outputs", []))
-    assert ("belum ada hasil ablation" in said) == (not list((ROOT / "reports").glob("*/preproc_ablation.json")))
+    assert ("no ablation result yet" in said) == (not list((ROOT / "reports").glob("*/preproc_ablation.json")))
 
     root = synthetic_root(tmp_path)
     order = [*reversed(list(preproc_ablation.VARIANTS.values()))]  # as preproc_ablation.main runs them
@@ -393,13 +393,13 @@ def test_preprocessing_notebook_shows_the_ablation_once_its_report_exists(tmp_pa
     assert refused == set() and sum(f.endswith("preproc_ablation.json") for f in allowed) == 2
     text = "".join(str(o.get("text", "")) + str(o.get("data", {}).get("text/html", "")) for c in nb.cells
                    for o in c.get("outputs", []))
-    assert "belum ada hasil ablation" not in text and all(v in text for v in preproc_ablation.VARIANTS)
-    assert "crop518: ΔAUROC +0.0050 [+0.0010; +0.0090], lebih tinggi dari crop392 (beda nyata)" in text
-    assert "clahe392: ΔAUROC -0.0070 [-0.0120; -0.0020], lebih rendah dari crop392 (beda nyata)" in text
+    assert "no ablation result yet" not in text and all(v in text for v in preproc_ablation.VARIANTS)
+    assert "crop518: ΔAUROC +0.0050 [+0.0010; +0.0090], higher than crop392 (real difference)" in text
+    assert "clahe392: ΔAUROC -0.0070 [-0.0120; -0.0020], lower than crop392 (real difference)" in text
     # a CI that includes 0 is reported as no evidence of a difference, never as equivalence
-    assert text.count(", belum ada bukti beda dari crop392 (CI mencakup 0)") == 4 and not WORDING.search(text)
-    assert text.count("(sama dengan tahap 3)") == 2
-    assert "tidak dinilai (hanya pasien diabetes)" in text  # the all-patients rows
+    assert text.count(", no evidence of a difference from crop392 (CI includes 0)") == 4 and not WORDING.search(text)
+    assert text.count("(same as stage 3)") == 2
+    assert "not assessed (diabetes cohort only)" in text  # the all-patients rows
 
 
 def test_eda_notebook_runs_without_its_report_and_shows_it_once_it_exists(tmp_path):
@@ -408,7 +408,7 @@ def test_eda_notebook_runs_without_its_report_and_shows_it_once_it_exists(tmp_pa
     part. Both runs open aggregate files only."""
     path = ROOT / "notebooks" / "eda.ipynb"
     said = "".join(str(o.get("text", "")) for c in nbformat.read(path, as_version=4).cells for o in c.get("outputs", []))
-    assert ("belum ada eda.json" in said) == (not list((ROOT / "reports").glob("*/eda.json")))  # the committed outputs
+    assert ("no eda.json yet" in said) == (not list((ROOT / "reports").glob("*/eda.json")))  # the committed outputs
 
     def run(root):
         nb, allowed, refused = run_recorded(root / "notebooks" / "eda.ipynb", root)
@@ -423,20 +423,20 @@ def test_eda_notebook_runs_without_its_report_and_shows_it_once_it_exists(tmp_pa
     holdout = {f.relative_to(root).as_posix() for f in (root / "reports").glob("*/final_holdout.json")}
     allowed, text = run(root)
     assert allowed == {LITERATURE} | holdout and len(holdout) == 2
-    assert text.count("belum ada eda.json: jalankan dulu `python -m brset_fusion.eda`") == 7  # every cell of part A
-    assert "tidak dilaporkan: 45 studi (50%)" in text and "Araújo &amp; Navaux (2026) [S043]" in text
-    assert "tidak bisa dibandingkan langsung" in text and "Penelitian ini: pasien diabetes, per pasien (F1)" in text
+    assert text.count("no eda.json yet: first run `python -m brset_fusion.eda`") == 7  # every cell of part A
+    assert "not reported: 45 studies (50%)" in text and "Araújo &amp; Navaux (2026) [S043]" in text
+    assert "cannot be compared directly" in text and "This study: diabetes cohort, per patient (F1)" in text
 
     write_synthetic_eda(root, tmp_path / "gen")
     allowed, text = run(root)
     assert allowed == {LITERATURE} | holdout | {f"reports/{r}/eda.json" for r in ("diabetes_icdr2_fm_full", "all_icdr2_fm_full")}
-    assert "belum ada eda.json" not in text and "eda.json ditemukan untuk: Pasien diabetes, Semua pasien" in text
-    assert "dibaca setelah holdout selesai" in text and "persen pasien referable antar-split" in text
+    assert "no eda.json yet" not in text and "eda.json found for: Diabetes cohort, All patients" in text
+    assert "read after the holdout was completed" in text and "percent of referable patients across the splits" in text
     # small categories are merged and listed; nothing is hidden or marked
-    assert "Gabungan, Semua pasien, ICDR (per gambar, semua): 3–4 = 3, 4" in text
-    assert "tersembunyi" not in text and "&lt;10" not in text and "<10" not in text
-    assert "usia (per pasien)" in text and "gambar per pasien (per pasien)" in text and "kamera (per gambar)" in text
-    assert "Hanya 0 studi yang sebanding (kurang dari 3)" in text and text.count("<td>belum terkonfirmasi</td>") == 6
+    assert "Merged, All patients, ICDR (per image, all): 3–4 = 3, 4" in text
+    assert "suppressed" not in text and "&lt;10" not in text and "<10" not in text
+    assert "age (per patient)" in text and "images per patient (per patient)" in text and "camera (per image)" in text
+    assert "Only 0 comparable studies (fewer than 3)" in text and text.count("<td>not confirmed</td>") == 6
 
 
 def test_only_the_literature_summary_may_be_read_from_docs_literature(tmp_path):

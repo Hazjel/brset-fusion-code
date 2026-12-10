@@ -4,7 +4,7 @@ Descriptive statistics of the patient group of one preset (Table 1), written as 
 reports/<run>/eda.json and eda.md. Run it after `--stage split` and after the holdout of that preset. No model is
 fitted and no existing report is read for its numbers or changed.
 
-- Every table has a development part (train + val_a + val_b) and a part "semua" that also counts the test split.
+- Every table has a development part (train + val_a + val_b) and a part "all" that also counts the test split.
   The development part is made from the development rows alone: its categories and counts do not depend on any row
   of the test split. One more table gives images, patients and referable share per split, the test split included
   (owner decision 2026-11-23). The rows of the test split are read only once holdout_lock.json says the holdout is
@@ -12,11 +12,11 @@ fitted and no existing report is read for its numbers or changed.
 - Small cells (Manager decision after review round 2, owner decision after round 3). Nothing is hidden and there is
   no `<10` marker. Two steps, in this order:
   1. Categories are merged until every cell stands for at least eval.min_cell (10) patients: the development cell,
-     each of its two classes, the test cell ("semua" minus development) and the "semua" cell. `merge_groups` is the
+     each of its two classes, the test cell ("all" minus development) and the "all" cell. `merge_groups` is the
      one function that does it, for every table and for the splits. A merged row is named by what it holds
-     (`laki-laki atau tidak konsisten`, `kurang (0 atau 2)`), so rows with other contents are other rows. A table
+     (`male or inconsistent`, `inadequate (0 or 2)`), so rows with other contents are other rows. A table
      that cannot be printed with its class columns (a small cell with all categories merged, or one category
-     left) is tried once more without them ("versi total saja": the two classes of a cell are not counted and
+     left) is tried once more without them ("total only": the two classes of a cell are not counted and
      not printed). A table that fails that way too is not printed, and one sentence says so. The top category of
      a count (images per patient) is always written open-ended (`≥ 2`): the report never says what the largest
      number is.
@@ -47,30 +47,33 @@ from .samples import QUALITY
 from .stage4 import eyes, quality_flags
 
 LOCK = "holdout_lock.json"  # read, never written
-MIXED = "tidak konsisten"  # a patient whose images disagree on a demographic value
+MIXED = "inconsistent"  # a patient whose images disagree on a demographic value
 LISTED = 3  # a merged row names up to this many categories; a longer one is shortened, and `merged` lists it
-AGE = {"<50": "< 50", "50-64": "50–64", ">=65": "≥ 65", "missing": "kosong"}  # evaluate.age_band -> label
+AGE = {"<50": "< 50", "50-64": "50–64", ">=65": "≥ 65", "missing": "missing"}  # evaluate.age_band -> label
 BANDS = list(AGE.values())[:3]
-IMAGES = ["1", "2", "3 atau lebih"]  # patients by number of images; the top one in use is printed as `≥ k`
+IMAGES = ["1", "2", "3 or more"]  # patients by number of images; the top one in use is printed as `≥ k`
+ANY_BAD = "at least one inadequate label"  # the last quality table
 ROUND = 5  # every count that is printed is a multiple of this
-NOTE_TEST = ("Angka split test dibaca setelah holdout selesai ({lock}: attempt terakhir `completed`, {when}). Angka itu "
-             "deskriptif saja dan tidak dipakai untuk memilih model, threshold atau pengaturan apa pun.")
-NOT_PRINTED = "tidak diterbitkan: dengan semua kategori digabung pun masih ada sel di bawah {n} pasien"
-ONE_ROW = "tidak diterbitkan: setelah penggabungan tinggal satu kategori"
-NO_CLASSES = "tidak dibagi per kelas karena satu kelas terlalu kecil"  # the table is printed without class columns
-PART = {"dev": "data pengembangan", "all": "semua (dengan test)", "classes": "kolom kelas"}  # what a note is about
+NOTE_TEST = ("The numbers of the test split were read after the holdout was completed ({lock}: last attempt "
+             "`completed`, {when}). They are descriptive only and were not used to choose a model, a threshold or any "
+             "setting.")
+NOT_PRINTED = "not published: even with all categories merged a cell is below {n} patients"
+ONE_ROW = "not published: one category is left after merging"
+NO_CLASSES = "not split by class because one class is too small"  # the table is printed without class columns
+PART = {"dev": "development data", "all": "all (with test)", "classes": "class columns"}  # what a note is about
 BIG = 10 ** 9  # no known upper limit
 TEST = next(c for c in SPLITS if c not in DEV)
-UNITS = {"pasien": "patients", "gambar": "images"}  # unit -> its key in the sections, the totals and the split rows
-TITLE = {"patients": "", "images": "", "quality": "kualitas: ", "missing": "data kosong: "}  # section -> before a table name
-WORD = {"dev": "pengembangan", "all": "semua", "test": "test"}
-CLASS = {"n": "", "n_ref": ", referable", "n_nonref": ", tidak referable"}
+UNITS = {"patient": "patients", "image": "images"}  # unit -> its key in the sections, the totals and the split rows
+TITLE = {"patients": "", "images": "", "quality": "quality: ", "missing": "missing data: "}  # section -> before a table name
+WORD = {"dev": "development", "all": "all", "test": "test"}
+CLASS = {"n": "", "n_ref": ", referable", "n_nonref": ", not referable"}
 OTHER_GROUP = {"diabetes": "all", "all": "diabetes"}  # the patients of `diabetes` are among those of `all`
-CHECKED = ("Sebelum laporan ini ditulis, perintahnya memeriksa dengan aritmetika interval apakah angka-angka yang terbit, "
-           "sendiri atau bersama laporan kelompok pasien satunya, hanya cocok dengan satu hitungan dari 1 sampai 9 (dari "
-           "baris dan totalnya, selisih test, atau selisih antar-kelompok); kalau ada, laporan tidak ditulis.")
-LIMIT = ("Keterbatasan: penggabungan kategori dan pembulatan mengurangi kemungkinan angka kecil dihitung balik, tetapi "
-         "tidak menjamin mutlak terhadap semua kombinasi angka yang terbit.")
+CHECKED = ("Before this report was written, the command checked with interval arithmetic whether the published "
+           "numbers, alone or together with the report of the other patient group, fit only one count from 1 to 9 (from "
+           "the rows and their total, the test difference, or the difference between the groups); if they do, the "
+           "report is not written.")
+LIMIT = ("Limitation: merging categories and rounding lower the chance that a small number can be worked out, but they "
+         "are no absolute guarantee against every combination of the published numbers.")
 
 
 def holdout_completed(rep: Path) -> str:
@@ -124,22 +127,22 @@ def merge_groups(names, cells, weight, min_cell, ordered=(), blocks=(), start=No
 
 def _label(group, name) -> str:
     """What a group of categories is called: its own name, a range for a scale, and otherwise what it holds
-    (`laki-laki atau tidak konsisten`; quality values of one kind as `kurang (0 atau 2)`). A group of more than
+    (`male or inconsistent`; quality values of one kind as `inadequate (0 or 2)`). A group of more than
     LISTED categories is shortened to its first one and how many more; `merged` lists them all. Groups of one part
     share no category, so no two of them get the same label."""
     if len(group) == 1:
         return group[0]
     if set(group) <= set(BANDS):
         lo, hi = BANDS.index(group[0]), BANDS.index(group[-1])
-        return "semua rentang usia" if (lo, hi) == (0, 2) else "< 65" if lo == 0 else "≥ 50"
-    if name.startswith("ICDR") and all(c.isdigit() for c in group):
+        return "all age bands" if (lo, hi) == (0, 2) else "< 65" if lo == 0 else "≥ 50"
+    if name.endswith("ICDR") and all(c.isdigit() for c in group):
         return f"{group[0]}–{group[-1]}"
     if len(group) > LISTED:
-        return f"{group[0]} atau {len(group) - 1} kategori lain"
-    value, _, kind = zip(*(c.rpartition(" (") for c in group))  # `0 (kurang)` -> `0`, `kurang)`
+        return f"{group[0]} or {len(group) - 1} other categories"
+    value, _, kind = zip(*(c.rpartition(" (") for c in group))  # `0 (inadequate)` -> `0`, `inadequate)`
     if all(value) and len(set(kind)) == 1:
-        return f"{kind[0][:-1]} ({' atau '.join(value)})"
-    return " atau ".join(group)
+        return f"{kind[0][:-1]} ({' or '.join(value)})"
+    return " or ".join(group)
 
 
 def _patients(view, mask) -> int:
@@ -148,7 +151,7 @@ def _patients(view, mask) -> int:
 
 
 def tables(name, views, min_cell, ordered=(), blocks=(), order=None, open_top=False, one_row=False) -> dict:
-    """One variable as {unit: table} for its views (unit "pasien" and / or "gambar": the same variable counted per
+    """One variable as {unit: table} for its views (unit "patient" and / or "image": the same variable counted per
     patient and per image shares one set of merged categories). A view is {"pid", "cat", "dev", "y"}: patient,
     category, development mask and 0/1 class (or None: no class columns) of every unit.
 
@@ -166,7 +169,7 @@ def tables(name, views, min_cell, ordered=(), blocks=(), order=None, open_top=Fa
 
     Total only: when the development part cannot be printed with its class columns (no group left, or one), the
     categories are merged once more without the two classes of a cell. That part then has cells of n alone, and
-    note["classes"] says why. The cell itself, the test cell and the "semua" cell still stand for min_cell
+    note["classes"] says why. The cell itself, the test cell and the "all" cell still stand for min_cell
     patients each."""
     cats = {c for v in views.values() for c in v["cat"]}
     names = [c for c in (order or sorted(cats)) if c in cats] + sorted(cats - set(order or cats))
@@ -179,7 +182,7 @@ def tables(name, views, min_cell, ordered=(), blocks=(), order=None, open_top=Fa
                 if part == "dev" and (m & v["dev"]).any():  # the cell and its two classes
                     out += [_patients(v, m & v["dev"])] + ([] if v["y"] is None or not classes else
                                                            [_patients(v, m & v["dev"] & (v["y"] == k)) for k in (1, 0)])
-                elif part == "all" and m.any():  # what "semua" adds: the test cell, next to the development one
+                elif part == "all" and m.any():  # what "all" adds: the test cell, next to the development one
                     out += [_patients(v, m & v["dev"]), _patients(v, m & ~v["dev"])]
             return out
         return of
@@ -241,17 +244,17 @@ def _few(values, cfg, what) -> np.ndarray:
 
 
 def _one(values) -> str:
-    """A patient's value from their images: the one recorded value, `kosong` when none is recorded, `tidak
-    konsisten` when the images disagree. An image without the value does not make the patient inconsistent."""
-    v = set(values) - {"kosong"}
-    return "kosong" if not v else v.pop() if len(v) == 1 else MIXED
+    """A patient's value from their images: the one recorded value, `missing` when none is recorded,
+    `inconsistent` when the images disagree. An image without the value does not make the patient inconsistent."""
+    v = set(values) - {"missing"}
+    return "missing" if not v else v.pop() if len(v) == 1 else MIXED
 
 
 def split_rows(pat: pd.DataFrame, df: pd.DataFrame, classes: bool, test_classes: bool, min_cell) -> dict:
-    """{row: cells} of the per-split table, by the same rule: val_a and val_b are one row `validasi` when either has
+    """{row: cells} of the per-split table, by the same rule: val_a and val_b are one row `validation` when either has
     a small cell (its patients, or one of its two classes of patients), and the development splits one row when that
     is still small. The test split is a row when it has at least min_cell patients; its referable counts are printed
-    when "semua" keeps the two classes apart (test_classes), since they are "semua" minus development."""
+    when "all" keeps the two classes apart (test_classes), since they are "all" minus development."""
     ps, py, s, y = pat["split"].to_numpy(), pat["y"].to_numpy(), df["split"].to_numpy(), df["y"].to_numpy()
 
     def cells(group):
@@ -259,7 +262,7 @@ def split_rows(pat: pd.DataFrame, df: pd.DataFrame, classes: bool, test_classes:
         return [int(pm.sum())] + ([int((pm & (py == c)).sum()) for c in (1, 0)] if classes else [])
 
     groups = merge_groups(list(DEV), cells, lambda g: cells(g)[0], min_cell, ordered=DEV) or []
-    names = {("val_a", "val_b"): "validasi (val_a + val_b)", DEV: "pengembangan (train + val_a + val_b)"}
+    names = {("val_a", "val_b"): "validation (val_a + val_b)", DEV: "development (train + val_a + val_b)"}
     rows = [(names.get(tuple(g), " + ".join(g)), g, classes) for g in groups]
     test = [c for c in SPLITS if c not in DEV]
     if cells(test)[0] >= min_cell:
@@ -322,7 +325,7 @@ def _report_counts(res: dict, box: dict, sums: list, names: dict):
     images beyond one per patient) starts without an upper limit.
     sums: (left, right), two lists of keys whose true counts add up to the same number: the rows of a part and its
     total, per class too; the two classes of a cell; the rows of the referable table and the class totals; the
-    development rows inside a "semua" row plus its test cell, and that row; the split rows and the totals; patients
+    development rows inside an "all" row plus its test cell, and that row; the split rows and the totals; patients
     plus images beyond one per patient, and images.
     names: {key: what it is called in a message}: patient group, table, part and category, never a number."""
     who, mc, half = res["header"]["cohort"], res["header"]["min_cell"], ROUND // 2
@@ -330,13 +333,13 @@ def _report_counts(res: dict, box: dict, sums: list, names: dict):
     def var(key, what, n=None, lo=0):
         key = (who, *key)
         b = box.setdefault(key, [0, BIG])
-        b[0], names[key] = max(b[0], lo), f"kelompok `{who}`: {what}"
+        b[0], names[key] = max(b[0], lo), f"group `{who}`: {what}"
         if n is not None:
             b[0], b[1] = max(b[0], n - half, mc), min(b[1], n + half)
         return key
 
     def total(unit, part, k="n", n=None):  # one true number for every table of a unit
-        return var(("total", unit, part, k), f"jumlah {unit} ({WORD[part]}){CLASS[k]}", n, mc if part == "test" else 0)
+        return var(("total", unit, part, k), f"number of {unit}s ({WORD[part]}){CLASS[k]}", n, mc if part == "test" else 0)
 
     for section in TITLE:
         for name, t in res[section].items():
@@ -356,15 +359,15 @@ def _report_counts(res: dict, box: dict, sums: list, names: dict):
                     sums += [([cell(part, label)], [cell(part, label, "n_ref"), cell(part, label, "n_nonref")]) for label in t[part]]
                 if name == "referable":  # its two rows are the class totals of the other tables
                     sums += [([total(unit, part, k)], [cell(part, label)])
-                             for label, k in (("referable", "n_ref"), ("tidak referable", "n_nonref")) if label in t[part]]
-            if t["dev"] and t["all"]:  # "semua" minus development: the test cell of every "semua" row
+                             for label, k in (("referable", "n_ref"), ("not referable", "n_nonref")) if label in t[part]]
+            if t["dev"] and t["all"]:  # "all" minus development: the test cell of every "all" row
                 for label in t["all"]:
                     inside = [d for d in t["dev"] if set(_held(t, "dev", d)) <= set(_held(t, "all", label))]
                     sums.append(([cell("all", label)], [cell("dev", d) for d in inside] + [cell("test", label, lo=mc)]))
     rows = res["splits"]
 
     def row(label, k):
-        return var(("split", label, k), f"baris split `{label}`: {k}", rows[label][k])
+        return var(("split", label, k), f"split row `{label}`: {k}", rows[label][k])
 
     for unit, key in UNITS.items():
         n, dev_rows = res["counts"][key], [label for label in rows if label != TEST]
@@ -385,15 +388,15 @@ def _report_counts(res: dict, box: dict, sums: list, names: dict):
     # every patient has at least one image: images = patients + the images beyond one per patient
     for part in WORD:
         if all((who, "total", unit, part, "n") in box for unit in UNITS):
-            sums.append(([total("gambar", part)], [total("pasien", part), var(("more", part), f"gambar di luar satu gambar per pasien ({WORD[part]})")]))
+            sums.append(([total("image", part)], [total("patient", part), var(("more", part), f"images beyond one per patient ({WORD[part]})")]))
     for label in rows:
-        sums.append(([row(label, "images")], [row(label, "patients"), var(("more", "split", label), f"gambar di luar satu gambar per pasien, baris split `{label}`")]))
+        sums.append(([row(label, "images")], [row(label, "patients"), var(("more", "split", label), f"images beyond one per patient, split row `{label}`")]))
 
 
 def _between(a: dict, d: dict, box: dict, sums: list, names: dict):
     """The reports of two patient groups, the patients of d being among those of a (`all` and `diabetes`).
 
-    Part "semua" of a table counts every unit of its group, so there a minus d is a number of people: the units of a
+    Part "all" of a table counts every unit of its group, so there a minus d is a number of people: the units of a
     that are not in d. Rows are matched by the categories they hold. Where the two reports merged differently, the
     smallest sets of rows that hold the same categories in both are compared. Each such difference is added to box
     and sums, at 0 or more.
@@ -404,7 +407,7 @@ def _between(a: dict, d: dict, box: dict, sums: list, names: dict):
 
     def minus(what, left, right, key):
         key = ("between", *key)
-        box[key], names[key] = [0, BIG], f"selisih antar-kelompok (`{A}` dikurangi `{D}`): {what}"
+        box[key], names[key] = [0, BIG], f"difference between the groups (`{A}` minus `{D}`): {what}"
         sums.append((left, right + [key]))
 
     for section in TITLE:
@@ -422,12 +425,12 @@ def _between(a: dict, d: dict, box: dict, sums: list, names: dict):
                         [r for g in hit for r in g[0]], [r for g in hit for r in g[1]] + [k], held.union(*(g[2] for g in hit)))]
                 for rows_a, rows_d, _ in groups:
                     if rows_a and rows_d:
-                        minus(title + "semua): " + ", ".join(f"`{k}`" for k in rows_a),
+                        minus(title + "all): " + ", ".join(f"`{k}`" for k in rows_a),
                               [(A, section, name, "all", k, "n") for k in rows_a], [(D, section, name, "all", k, "n") for k in rows_d],
                               (section, name, *rows_a))
     for unit, key in UNITS.items():
         if a["counts"][key]["all"] and d["counts"][key]["all"]:
-            minus(f"jumlah {unit} (semua)", [(A, "total", unit, "all", "n")], [(D, "total", unit, "all", "n")], ("total", unit))
+            minus(f"number of {unit}s (all)", [(A, "total", unit, "all", "n")], [(D, "total", unit, "all", "n")], ("total", unit))
 
 
 def _tighten(box: dict, sums: list):
@@ -459,8 +462,8 @@ def pinned_small(res: dict, other: dict | None = None) -> list[str]:
     Rounding lets a printed count stand for five true counts. The counts of a report are tied to each other,
     though (_report_counts), and tightening (_tighten) can leave one true value. That alone is allowed for a count
     of 10 or more. Returned are the names of the counts that are left with one value from 1 to 9: a cell, a test
-    cell ("semua" minus development), the images beyond one per patient, and, with the report of the other patient
-    group (`other`), all patients minus the patients with diabetes in part "semua" (_between). Names only: table,
+    cell ("all" minus development), the images beyond one per patient, and, with the report of the other patient
+    group (`other`), all patients minus the patients with diabetes in part "all" (_between). Names only: table,
     part, category.
     An empty list means that none was found by this arithmetic; it is no proof that no combination exists.
     ValueError: the counts contradict each other (two reports that are not of the same label file)."""
@@ -480,8 +483,8 @@ def summarise(df: pd.DataFrame, raw: pd.DataFrame, cfg, when: str) -> dict:
     mc, thr = cfg["eval"]["min_cell"], cfg["target_threshold"]
     Q = quality_flags(raw, cfg)  # the definition of "not adequate" of stage 4, per label
     df = df.reset_index(drop=True).assign(
-        eye=np.where(eyes(raw, cfg) == 1, "kiri", "kanan"), band=age_band(df["age"]).map(AGE).to_numpy(),
-        sex=df["female"].map({1.0: "perempuan", 0.0: "laki-laki"}).fillna("kosong").to_numpy())
+        eye=np.where(eyes(raw, cfg) == 1, "left", "right"), band=age_band(df["age"]).map(AGE).to_numpy(),
+        sex=df["female"].map({1.0: "female", 0.0: "male"}).fillna("missing").to_numpy())
     y, dev = df["y"].to_numpy(), df["split"].isin(DEV).to_numpy()
     g = df.groupby("patient_id", sort=False)
     pat = pd.DataFrame({  # a patient is referable when any image is (split.py)
@@ -499,97 +502,96 @@ def summarise(df: pd.DataFrame, raw: pd.DataFrame, cfg, when: str) -> dict:
                 "y": py if with_class and classes else None}
 
     def both(name, pcat, icat, with_class=True, **kw):
-        return tables(name, {"pasien": patient(pcat, with_class), "gambar": image(icat, with_class)}, mc, **kw)
+        return tables(name, {"patient": patient(pcat, with_class), "image": image(icat, with_class)}, mc, **kw)
 
     def per_image(name, cat, **kw):
-        return tables(name, {"gambar": image(cat)}, mc, **kw)
+        return tables(name, {"image": image(cat)}, mc, **kw)
 
     grades = [str(c) for c in range(5)]
     scale = dict(ordered=grades, order=grades, blocks=[[c for c in grades if int(c) < thr], [c for c in grades if int(c) >= thr]])
-    ref = {1: "referable", 0: "tidak referable"}
-    sexes = ["perempuan", "laki-laki", "kosong", MIXED]
+    ref = {1: "referable", 0: "not referable"}
+    sexes = ["female", "male", "missing", MIXED]
     icdr = both("ICDR", pat["grade"].astype(int).astype(str), df["dr_icdr"].astype(int).astype(str), False, **scale)
     referable = both("referable", pat["y"].map(ref), df["y"].map(ref), False, order=list(ref.values()))
     # class columns, in every table: only when neither class of patients is a small cell in the development data.
-    # The same under "semua" decides whether the test split shows its classes.
+    # The same under "all" decides whether the test split shows its classes.
     classes, test_classes = (len(referable["groups"][part] or []) == 2 for part in ("dev", "all"))
-    usia = both("usia", pat["band"], df["band"], ordered=BANDS, order=[*AGE.values(), MIXED])
-    sex = both("jenis kelamin", pat["sex"], df["sex"], order=sexes)
-    total = both("jumlah", np.full(len(pat), "jumlah"), np.full(len(df), "jumlah"), False, one_row=True)
+    age = both("age", pat["band"], df["band"], ordered=BANDS, order=[*AGE.values(), MIXED])
+    sex = both("sex", pat["sex"], df["sex"], order=sexes)
+    total = both("total", np.full(len(pat), "total"), np.full(len(df), "total"), False, one_row=True)
 
     count = np.select([k == 1, k == 2], IMAGES[:2], IMAGES[2])
-    n_images = tables("gambar per pasien", {"pasien": patient(count)}, mc, ordered=IMAGES, order=IMAGES, open_top=True)
-    both_eyes = tables("kedua mata difoto", {"pasien": patient(np.where(pat["eyes"] == 2, "ya", "tidak"))}, mc, order=["ya", "tidak"])
-    quality = {c: per_image(c, _few([f"{v or 'kosong'} ({'kurang' if bad else 'memadai'})"
+    n_images = tables("images per patient", {"patient": patient(count)}, mc, ordered=IMAGES, order=IMAGES, open_top=True)
+    both_eyes = tables("both eyes photographed", {"patient": patient(np.where(pat["eyes"] == 2, "yes", "no"))}, mc, order=["yes", "no"])
+    quality = {c: per_image(c, _few([f"{v or 'missing'} ({'inadequate' if bad else 'adequate'})"
                                      for v, bad in zip(_norm(raw[c]), Q[:, j])], cfg, c)) for j, c in enumerate(QUALITY)}
-    quality["minimal satu label kurang"] = per_image(
-        "minimal satu label kurang", np.where(Q[:, :len(QUALITY)].any(axis=1), "ya", "tidak"), order=["ya", "tidak"])
+    quality[ANY_BAD] = per_image(ANY_BAD, np.where(Q[:, :len(QUALITY)].any(axis=1), "yes", "no"), order=["yes", "no"])
     res = {
-        "patients": {"usia": usia["pasien"], "jenis kelamin": sex["pasien"], "gambar per pasien": n_images["pasien"],
-                     "kedua mata difoto": both_eyes["pasien"], "ICDR tertinggi": icdr["pasien"], "referable": referable["pasien"]},
-        "images": {"ICDR": icdr["gambar"], "referable": referable["gambar"], "usia": usia["gambar"],
-                   "jenis kelamin": sex["gambar"], "kamera": per_image("kamera", _few(df["camera"], cfg, "camera"))["gambar"],
-                   "mata": per_image("mata", df["eye"], order=["kanan", "kiri"])["gambar"]},
-        "quality": {c: t["gambar"] for c, t in quality.items()},
-        "missing": {"diabetes_time": per_image("diabetes_time", np.where(df["diabetes_time"].isna(), "kosong", "terisi"))["gambar"],
-                    "insulin_use": per_image("insulin_use", np.where(df["insulin"].isna(), "kosong", "terisi"))["gambar"]},
+        "patients": {"age": age["patient"], "sex": sex["patient"], "images per patient": n_images["patient"],
+                     "both eyes photographed": both_eyes["patient"], "highest ICDR": icdr["patient"], "referable": referable["patient"]},
+        "images": {"ICDR": icdr["image"], "referable": referable["image"], "age": age["image"],
+                   "sex": sex["image"], "camera": per_image("camera", _few(df["camera"], cfg, "camera"))["image"],
+                   "eye": per_image("eye", df["eye"], order=["right", "left"])["image"]},
+        "quality": {c: t["image"] for c, t in quality.items()},
+        "missing": {"diabetes_time": per_image("diabetes_time", np.where(df["diabetes_time"].isna(), "missing", "recorded"))["image"],
+                    "insulin_use": per_image("insulin_use", np.where(df["insulin"].isna(), "missing", "recorded"))["image"]},
     }
     ages = pat.loc[pdev, "age"].dropna()
     return rounded({
         "header": {"cohort": cfg["cohort"], "target": f"DR_ICDR >= {thr}", "min_cell": mc,
                    "development_splits": list(DEV), "holdout_completed_utc": when, "class_columns": bool(classes),
-                   "notes": [
-                       NOTE_TEST.format(lock=LOCK, when=when),
-                       "Tiap tabel menulis unitnya (`unit`: pasien atau gambar) dan punya dua bagian: `dev` = data "
-                       "pengembangan (train + val_a + val_b) dan `all` (\"semua\") = data pengembangan + split test. "
-                       "Bagian `dev` dihitung dari baris pengembangan saja: kategori dan jumlahnya tidak bergantung "
-                       "pada baris split test. Hanya baris `test` di tabel per split dan bagian `all` yang memakai "
-                       "baris split test.",
-                       f"Aturan sel kecil, langkah 1: tidak ada angka yang disembunyikan. Kategori digabung sampai "
-                       f"setiap sel mewakili minimal {mc} pasien: sel pengembangan, tiap kelasnya (referable dan tidak "
-                       "referable), sel test (\"semua\" dikurangi pengembangan) dan sel \"semua\". Rentang usia, "
-                       "derajat ICDR dan jumlah gambar digabung dengan tetangganya; kategori lain digabung dengan "
-                       "kategori kecil lain atau dengan kategori terkecil. Label gabungan menyebut isinya "
-                       "(`laki-laki atau tidak konsisten`, `kurang (0 atau 2)`); gabungan lebih dari "
-                       f"{LISTED} kategori dipendekkan. `merged` menulis isi tiap gabungan.",
-                       f"Aturan sel kecil, langkah 2: semua angka hitungan dibulatkan ke kelipatan {ROUND} terdekat, "
-                       "masing-masing sendiri (sel, total kolom, jumlah pasien, jumlah gambar, baris per split), "
-                       "supaya tidak ada angka kecil yang bisa dihitung balik dari selisih atau jumlah angka lain. "
-                       "Karena itu jumlah baris bisa berbeda sedikit dari totalnya. Persentase dihitung dari angka "
-                       "yang sudah dibulatkan.",
-                       "Usia, jenis kelamin, ICDR dan referable dihitung per pasien dan per gambar dengan kategori "
-                       f"gabungan yang sama. Pada tabel per gambar, sel dihitung dalam pasien: minimal {mc} pasien "
-                       f"pemilik gambar di sel itu. `{MIXED}` adalah nilai per pasien: di tabel per gambar, gabungan "
-                       "yang menyebutnya tidak berisi gambar dari kategori itu.",
-                       "Versi total saja: kalau sebuah tabel tidak bisa diterbitkan dengan kolom per kelas (satu "
-                       "kelas terlalu kecil, sehingga semua kategorinya harus digabung), tabel itu dicoba sekali "
-                       "lagi tanpa kolom per kelas. Penggabungan lalu hanya memakai sel total, sel test dan sel "
-                       f"\"semua\" (masing-masing minimal {mc} pasien). Selnya hanya berisi `n`, dan "
-                       f"`note.classes` menulis \"{NO_CLASSES}\".",
-                       "Bagian `all` memakai kategori bagian `dev`, digabung lebih jauh kalau sel test-nya kecil, jadi "
-                       "kategorinya bisa lebih sedikit.",
-                       f"Kalau versi total saja pun gagal (dengan semua kategori digabung masih ada sel di bawah {mc} "
-                       "pasien, atau setelah penggabungan tinggal satu kategori), tabel (atau bagian) itu tidak diterbitkan dan "
-                       "`note` menulis alasannya. Kategori teratas jumlah gambar per pasien selalu ditulis terbuka "
-                       "(`≥ 2`), jadi laporan tidak menyebut jumlah gambar terbanyak. "
-                       "`class_columns` = false berarti salah satu kelas pasien di data pengembangan di bawah "
-                       f"{mc}, sehingga tidak ada kolom per kelas.",
-                       "Pasien referable = pasien dengan minimal satu gambar referable. ICDR per pasien = derajat "
-                       "tertinggi di antara gambar pasien itu. Nilai usia dan jenis kelamin pasien = nilai yang "
-                       f"tercatat pada gambarnya; gambar tanpa nilai diabaikan, `kosong` = tidak ada gambar yang "
-                       f"mencatatnya, `{MIXED}` = gambar pasien itu mencatat nilai berbeda (untuk usia: rentang "
-                       "berbeda). Kategori tanpa anggota tidak ditampilkan.",
-                       "Label kualitas \"memadai\" = nilai di schema.quality_adequate (definisi tahap 4, "
-                       "stage4.quality_flags); nilai lain, termasuk kosong, dihitung \"kurang\".",
-                   ]},
-        "counts": {key: {part: t[part] and t[part]["jumlah"]["n"] for part in ("dev", "all")}
-                   for key, t in (("images", total["gambar"]), ("patients", total["pasien"]))},
+                   "notes": notes(mc, when)},
+        "counts": {key: {part: t[part] and t[part]["total"]["n"] for part in ("dev", "all")}
+                   for key, t in (("images", total["image"]), ("patients", total["patient"]))},
         **res,
         # whole years, per patient (the median of the ages recorded on the patient's images), development data. No
         # smallest or largest age: each is the age of one person.
-        "age_years": {"unit": "pasien", "median": int(round(ages.median()))} if len(ages) >= mc else None,
+        "age_years": {"unit": "patient", "median": int(round(ages.median()))} if len(ages) >= mc else None,
         "splits": split_rows(pat, df, classes, test_classes, mc),
     })
+
+
+def notes(mc: int, when: str) -> list[str]:
+    """header["notes"]: how to read the report. Nothing in them comes from the data but min_cell and the time of the
+    holdout."""
+    return [
+        NOTE_TEST.format(lock=LOCK, when=when),
+        "Every table names its unit (`unit`: patient or image) and has two parts: `dev` = development data (train + "
+        "val_a + val_b) and `all` = development data + test split. Part `dev` is counted from the development rows "
+        "alone: its categories and counts do not depend on the rows of the test split. Only the row `test` of the "
+        "per-split table and part `all` use rows of the test split.",
+        f"Small-cell rule, step 1: no number is hidden. Categories are merged until every cell stands for at least "
+        f"{mc} patients: the development cell, each of its classes (referable and not referable), the test cell "
+        "(\"all\" minus development) and the \"all\" cell. Age bands, ICDR grades and numbers of images are merged "
+        "with their neighbour; other categories are merged with other small categories or with the smallest category. "
+        "A merged label names what it holds (`male or inconsistent`, `inadequate (0 or 2)`); a merged row of more than "
+        f"{LISTED} categories is shortened. `merged` lists what every merged row holds.",
+        f"Small-cell rule, step 2: every count is rounded to the nearest multiple of {ROUND}, each on its own (cells, "
+        "column totals, number of patients, number of images, per-split rows), so that no small number can be worked "
+        "out from a difference or a sum of other numbers. Rows can therefore differ slightly from their total. "
+        "Percentages are computed from the rounded counts.",
+        "Age, sex, ICDR and referable are counted per patient and per image with the same merged categories. In a "
+        f"table per image a cell is counted in patients: at least {mc} patients own the images of that cell. "
+        f"`{MIXED}` is a value per patient: in a table per image, a merged row that names it holds no image of that "
+        "category.",
+        "Total only: when a table cannot be published with class columns (one class is too small, so that all of its "
+        "categories would have to be merged), the table is tried once more without class columns. Merging then uses "
+        f"the total cell, the test cell and the \"all\" cell only (at least {mc} patients each). Its cells hold `n` "
+        f"only, and `note.classes` says \"{NO_CLASSES}\".",
+        "Part `all` uses the categories of part `dev`, merged further where the test cell is small, so it can have "
+        "fewer categories.",
+        f"When the total-only version fails as well (with all categories merged a cell is still below {mc} patients, "
+        "or one category is left after merging), the table (or part) is not published and `note` gives the reason. "
+        "The top category of images per patient is always written open-ended (`≥ 2`), so the report does not say what "
+        "the largest number of images is. `class_columns` = false means that one of the patient classes in the "
+        f"development data is below {mc}, so there are no class columns.",
+        "Referable patient = a patient with at least one referable image. ICDR per patient = the highest grade among "
+        "the images of that patient. A patient's age and sex = the value recorded on their images; images without a "
+        f"value are ignored, `missing` = no image records it, `{MIXED}` = the images of that patient record different "
+        "values (for age: different bands). Categories without members are not shown.",
+        "Quality label \"adequate\" = a value in schema.quality_adequate (the definition of stage 4, "
+        "stage4.quality_flags); any other value, a missing one included, counts as \"inadequate\".",
+    ]
 
 
 def _cell(c, key="n", pct="pct") -> str:
@@ -597,7 +599,7 @@ def _cell(c, key="n", pct="pct") -> str:
 
 
 def _rows(title, t: dict) -> list[str]:
-    """One table: a title row with its unit, one row per development category, then the "semua" categories that
+    """One table: a title row with its unit, one row per development category, then the "all" categories that
     are not development categories (merged further)."""
     out = [f"| **{title}** (per {t['unit']}) | | | | |"]
     dev, every = t["dev"] or {}, t["all"] or {}
@@ -614,87 +616,88 @@ def _merged(named: list) -> list[str]:
     out = []
     for title, t in named:
         for part, groups in t["merged"].items():
-            out += [f"- {title} (per {t['unit']}, {'pengembangan' if part == 'dev' else 'semua'}): `{label}` = "
+            out += [f"- {title} (per {t['unit']}, {WORD[part]}): `{label}` = "
                     + ", ".join(members) for label, members in groups.items()]
     return out
 
 
 def results_md(res: dict) -> str:
     h, mc = res["header"], res["header"]["min_cell"]
-    head = ["| Karakteristik | Total | Tidak referable | Referable | Semua (dengan test) |", "|---|---|---|---|---|"]
-    named = [*res["patients"].items(), *res["images"].items(), *((f"kualitas: {k}", t) for k, t in res["quality"].items()),
-             *((f"data kosong: {k}", t) for k, t in res["missing"].items())]
+    head = ["| Characteristic | Total | Not referable | Referable | All (with test) |", "|---|---|---|---|---|"]
+    named = [*res["patients"].items(), *res["images"].items(), *((f"quality: {k}", t) for k, t in res["quality"].items()),
+             *((f"missing data: {k}", t) for k, t in res["missing"].items())]
 
     def block(unit, key):
         r, n = res[key]["referable"]["dev"] or {}, res["counts"][key]
-        cls = [r[c]["n"] if c in r and h["class_columns"] else "–" for c in ("tidak referable", "referable")]
-        return f"| **Jumlah {unit}** | {n['dev'] or '–'} | {cls[0]} | {cls[1]} | {n['all'] or '–'} |"
+        cls = [r[c]["n"] if c in r and h["class_columns"] else "–" for c in ("not referable", "referable")]
+        return f"| **Number of {unit}** | {n['dev'] or '–'} | {cls[0]} | {cls[1]} | {n['all'] or '–'} |"
 
-    lines = [f"# EDA: karakteristik data, kelompok pasien `{h['cohort']}`, target `{h['target']}`", "",
-             "Dibuat oleh `python -m brset_fusion.eda`; jangan diedit manual. Agregat saja: tidak ada id, nama file, "
-             "tanggal atau usia per orang.", "",
-             "## Aturan sel kecil", "",
-             "Tidak ada angka yang disembunyikan di laporan ini. Sebagai gantinya ada dua langkah:", "",
-             f"1. **Kategori digabung** sampai setiap sel mewakili minimal {mc} pasien: jumlah di data pengembangan, "
-             "tiap kelasnya (referable dan tidak referable), jumlah di split test (kolom \"Semua\" dikurangi kolom "
-             "\"Total\") dan kolom \"Semua\" sendiri.",
-             f"2. **Semua angka hitungan dibulatkan ke kelipatan {ROUND} terdekat**, supaya tidak ada angka kecil yang "
-             "bisa dihitung balik dari selisih atau jumlah angka lain. Tiap angka dibulatkan sendiri, jadi jumlah "
-             "baris bisa berbeda sedikit dari totalnya. Persentase dihitung dari angka yang sudah dibulatkan.", "",
-             "Rincian langkah 1:", "",
-             "- Rentang usia, derajat ICDR dan jumlah gambar per pasien digabung dengan tetangganya (misalnya `< 50` "
-             "dan `50–64` menjadi `< 65`). Kategori lain digabung dengan kategori kecil lain atau dengan kategori "
-             "terkecil.",
-             "- Label gabungan menyebut isinya, misalnya `laki-laki atau tidak konsisten` atau `kurang (0 atau 2)`. "
-             f"Gabungan lebih dari {LISTED} kategori dipendekkan (`A atau 3 kategori lain`). Isi lengkap tiap gabungan "
-             "ada di \"Isi kategori gabungan\".",
-             "- Tabel per gambar memakai kategori gabungan yang sama dengan tabel per pasien, dan tiap selnya berasal "
-             f"dari minimal {mc} pasien.",
-             "- Kolom \"Semua\" memakai kategori kolom \"Total\", digabung lebih jauh kalau jumlah test-nya kecil.",
-             "- Split `val_a` dan `val_b` ditulis sebagai satu baris `validasi` kalau salah satunya punya sel kecil.",
-             "- **Versi total saja.** Kalau sebuah tabel tidak bisa diterbitkan dengan kolom per kelas (satu kelas "
-             "terlalu kecil, sehingga semua kategorinya harus digabung), tabel itu dicoba sekali lagi tanpa kolom per "
-             "kelas: penggabungan hanya memakai kolom \"Total\", jumlah test dan kolom \"Semua\". Kolom kelasnya "
-             f"ditulis \"–\", dengan catatan \"{NO_CLASSES}\".",
-             f"- Kalau versi itu pun gagal (dengan semua kategori digabung masih ada sel di bawah {mc} pasien, atau "
-             "setelah penggabungan tinggal satu kategori), tabel itu tidak diterbitkan dan diganti satu kalimat.",
-             "- Kategori teratas jumlah gambar per pasien selalu ditulis terbuka (misalnya `≥ 2`), jadi laporan "
-             "tidak menyebut jumlah gambar terbanyak per pasien.", "", CHECKED, "", LIMIT, "",
-             "## Catatan", "", *[f"- {n}" for n in h["notes"]], "",
-             "## Tabel 1. Karakteristik data pengembangan (train + val_a + val_b)", "",
-             f"Isi sel: jumlah, dibulatkan ke kelipatan {ROUND} (persen dari jumlah di kolom itu). Kolom \"Tidak referable\" dan \"Referable\" membagi "
-             "kolom \"Total\". Kolom \"Semua\" = data pengembangan + split test. \"–\" = tabel itu tidak dibagi per "
-             "kelas, atau kategori itu digabung dengan kategori lain di kolom tersebut.", "",
-             "### Per pasien (kelas pasien: referable kalau ada satu gambar referable)", "", *head, block("pasien", "patients"),
-             *_rows("Usia (tahun)", res["patients"]["usia"]),
-             *_rows("Jenis kelamin", res["patients"]["jenis kelamin"]),
-             *_rows("Gambar per pasien", res["patients"]["gambar per pasien"]),
-             *_rows("Kedua mata difoto", res["patients"]["kedua mata difoto"]),
-             *_rows("Derajat ICDR tertinggi", res["patients"]["ICDR tertinggi"]), "",
-             "### Per gambar (kelas gambar: derajat ICDR gambar itu)", "", *head, block("gambar", "images"),
-             *_rows("Derajat ICDR", res["images"]["ICDR"]),
-             *_rows("Usia (tahun)", res["images"]["usia"]),
-             *_rows("Jenis kelamin", res["images"]["jenis kelamin"]),
-             *_rows("Kamera", res["images"]["kamera"]),
-             *_rows("Mata", res["images"]["mata"]),
-             *[x for k, t in res["quality"].items() for x in _rows(f"Kualitas: {k}", t)],
-             *[x for k, t in res["missing"].items() for x in _rows(f"Data kosong: {k}", t)], "",
-             "### Isi kategori gabungan", "", *(_merged(named) or ["Tidak ada kategori yang digabung."]), ""]
+    lines = [f"# EDA: characteristics of the data, patient group `{h['cohort']}`, target `{h['target']}`", "",
+             "Written by `python -m brset_fusion.eda`; do not edit by hand. Aggregates only: no ids, file names, dates "
+             "or ages of single persons.", "",
+             "## Small-cell rule", "",
+             "No number is hidden in this report. There are two steps instead:", "",
+             f"1. **Categories are merged** until every cell stands for at least {mc} patients: the count in the "
+             "development data, each of its classes (referable and not referable), the count in the test split (column "
+             "\"All\" minus column \"Total\") and column \"All\" itself.",
+             f"2. **Every count is rounded to the nearest multiple of {ROUND}**, so that no small number can be worked "
+             "out from a difference or a sum of other numbers. Each count is rounded on its own, so the rows can "
+             "differ slightly from their total. Percentages are computed from the rounded counts.", "",
+             "Details of step 1:", "",
+             "- Age bands, ICDR grades and numbers of images per patient are merged with their neighbour (for example "
+             "`< 50` and `50–64` become `< 65`). Other categories are merged with other small categories or with the "
+             "smallest category.",
+             "- A merged label names what it holds, for example `male or inconsistent` or `inadequate (0 or 2)`. "
+             f"A merged row of more than {LISTED} categories is shortened (`A or 3 other categories`). What every "
+             "merged row holds is listed under \"Contents of the merged categories\".",
+             "- A table per image uses the same merged categories as the table per patient, and each of its cells "
+             f"comes from at least {mc} patients.",
+             "- Column \"All\" uses the categories of column \"Total\", merged further where the test count is small.",
+             "- The splits `val_a` and `val_b` are written as one row `validation` when either has a small cell.",
+             "- **Total only.** When a table cannot be published with class columns (one class is too small, so that "
+             "all of its categories would have to be merged), the table is tried once more without class columns: "
+             "merging uses column \"Total\", the test count and column \"All\" only. Its class columns are written "
+             f"\"–\", with the note \"{NO_CLASSES}\".",
+             f"- When that version fails as well (with all categories merged a cell is still below {mc} patients, or "
+             "one category is left after merging), the table is not published and one sentence replaces it.",
+             "- The top category of images per patient is always written open-ended (for example `≥ 2`), so the "
+             "report does not say what the largest number of images per patient is.", "", CHECKED, "", LIMIT, "",
+             "## Notes", "", *[f"- {n}" for n in h["notes"]], "",
+             "## Table 1. Characteristics of the development data (train + val_a + val_b)", "",
+             f"Cell content: count, rounded to a multiple of {ROUND} (percent of the count of that column). Columns "
+             "\"Not referable\" and \"Referable\" split column \"Total\". Column \"All\" = development data + test "
+             "split. \"–\" = the table is not split by class, or the category is merged with another category in that "
+             "column.", "",
+             "### Per patient (class of a patient: referable when any image is referable)", "", *head, block("patients", "patients"),
+             *_rows("Age (years)", res["patients"]["age"]),
+             *_rows("Sex", res["patients"]["sex"]),
+             *_rows("Images per patient", res["patients"]["images per patient"]),
+             *_rows("Both eyes photographed", res["patients"]["both eyes photographed"]),
+             *_rows("Highest ICDR grade", res["patients"]["highest ICDR"]), "",
+             "### Per image (class of an image: the ICDR grade of that image)", "", *head, block("images", "images"),
+             *_rows("ICDR grade", res["images"]["ICDR"]),
+             *_rows("Age (years)", res["images"]["age"]),
+             *_rows("Sex", res["images"]["sex"]),
+             *_rows("Camera", res["images"]["camera"]),
+             *_rows("Eye", res["images"]["eye"]),
+             *[x for k, t in res["quality"].items() for x in _rows(f"Quality: {k}", t)],
+             *[x for k, t in res["missing"].items() for x in _rows(f"Missing data: {k}", t)], "",
+             "### Contents of the merged categories", "", *(_merged(named) or ["No category was merged."]), ""]
     a = res["age_years"]
-    lines += ["Data kosong untuk usia: baris \"kosong\" pada Usia (atau gabungannya). "
-              + (f"Median usia pasien di data pengembangan (dari usia yang tercatat pada gambar pasien itu): "
-                 f"{a['median']} tahun (dibulatkan ke tahun). Usia terkecil dan terbesar tidak ditulis, karena "
-                 "masing-masing adalah usia satu orang."
-                 if a else "Median usia tidak diterbitkan (terlalu sedikit pasien)."), "",
+    lines += ["Missing data for age: the row \"missing\" under Age (or the merged row that holds it). "
+              + (f"Median age of the patients in the development data (from the ages recorded on the images of each "
+                 f"patient): {a['median']} years (rounded to whole years). The smallest and the largest age are not "
+                 "written, because each is the age of one person."
+                 if a else "The median age is not published (too few patients)."), "",
               "## Per split", "",
-              "Split dibuat per pasien dan distratifikasi menurut status referable pasien, jadi proporsi referable "
-              "seharusnya hampir sama di semua split. " + h["notes"][0], "",
-              "| Split | Gambar | Pasien | Gambar referable | Pasien referable |", "|---|---|---|---|---|"]
+              "The split is made per patient and stratified by the referable status of the patient, so the referable "
+              "share should be nearly the same in every split. " + h["notes"][0], "",
+              "| Split | Images | Patients | Referable images | Referable patients |", "|---|---|---|---|---|"]
     for s, v in res["splits"].items():
         cls = [_cell(v, f"referable_{u}", f"pct_referable_{u}") if f"referable_{u}" in v else "–" for u in ("images", "patients")]
         lines.append(f"| {s} | {v['images']} | {v['patients']} | {cls[0]} | {cls[1]} |")
     if not any(s in res["splits"] for s in SPLITS if s not in DEV):
-        lines += ["", f"Baris test tidak diterbitkan: split test punya kurang dari {mc} pasien."]
+        lines += ["", f"The test row is not published: the test split has fewer than {mc} patients."]
     return "\n".join(lines) + "\n"
 
 
@@ -709,18 +712,18 @@ def refuse_pinned(res: dict, out: Path):
         try:
             found, with_other = pinned_small(res, json.loads(sibling.read_text(encoding="utf-8"))), True
         except ValueError as err:
-            raise SystemExit(f"eda.json dan eda.md TIDAK ditulis ke {out}: laporan kelompok pasien satunya ({sibling}) tidak cocok "
-                             f"dengan laporan ini (pada: {err}), jadi bukan dari file label yang sama. Tidak ada file yang "
-                             "ditulis, diubah atau dihapus. Pindahkan laporan lama itu atau hubungi Manager.") from None
+            raise SystemExit(f"eda.json and eda.md were NOT written to {out}: the report of the other patient group ({sibling}) "
+                             f"does not match this report (at: {err}), so it is not from the same label file. No file "
+                             "was written, changed or deleted. Move that old report away or contact the Manager.") from None
     if found:
         raise SystemExit(
-            f"eda.json dan eda.md TIDAK ditulis ke {out}: angka-angka yang akan terbit"
-            + (f", bersama laporan kelompok pasien satunya ({sibling})," if with_other else "")
-            + " hanya cocok dengan satu hitungan kecil (di bawah sepuluh) untuk:\n"
+            f"eda.json and eda.md were NOT written to {out}: the numbers that would be published"
+            + (f", together with the report of the other patient group ({sibling})," if with_other else "")
+            + " fit only one small count (below ten) for:\n"
             + "\n".join(f"- {name}" for name in found)
-            + "\nTidak ada file yang ditulis, diubah atau dihapus"
-            + (f"; laporan kelompok pasien satunya tetap ada di {sibling.parent}" if with_other else "")
-            + ". Jangan mengirim laporan EDA dulu, dan hubungi Manager dengan pesan ini.")
+            + "\nNo file was written, changed or deleted"
+            + (f"; the report of the other patient group is still in {sibling.parent}" if with_other else "")
+            + ". Do not send the EDA report yet, and contact the Manager with this message.")
 
 
 def main(argv=None):
