@@ -107,6 +107,7 @@ Mulai baca dari [`docs/STATUS.md`](docs/STATUS.md) (progres dan langkah berikutn
 | [`notebooks/`](notebooks/) | Penyajian hasil (tabel dan grafik): `fm_results.ipynb` (hasil utama CV), `preprocessing.ipynb` (pra-pemrosesan) dan `eda.ipynb` (statistik data dan paper pembanding); hanya membaca laporan agregat di `reports/` dan ringkasan literatur |
 | [`reports/`](reports/) | Hasil agregat per run (AUROC/AUPRC per fold, perbandingan berpasangan, backbone terpilih, ringkasan kolom data) |
 | [`figures/samples/`](figures/samples/) | Contoh foto fundus BRSET, satu per derajat ICDR 0–4, tanpa identitas (diperkecil, tanpa metadata, diperiksa pemilik data); satu-satunya pengecualian dari aturan data, lihat "Data rules" |
+| [`figures/external/`](figures/external/) | Gambar dari publikasi lain yang dimuat ulang di naskah dengan atribusi: Fig 1 paper dataset BRSET (Nakayama dkk. 2024, CC BY 4.0), diunduh dari penerbit, bukan dari data berkredensial |
 | [`figures/diagrams/`](figures/diagrams/) | Diagram metodologi, arsitektur dan blok encoder, serta contoh kelima input ablation pra-pemrosesan (PNG 600 dpi, PDF, SVG) beserta caption; dibuat ulang dengan `python -m brset_fusion.diagrams`, fundus skematis |
 | [`src/brset_fusion/`](src/brset_fusion/) | Kode pipeline: data dan split per pasien, ekstraksi embedding foundation model, probe regresi logistik, evaluasi |
 | [`configs/`](configs/) | Pengaturan run: `default.yaml` dan preset smoke, pilot, data penuh pasien diabetes, data penuh semua pasien |

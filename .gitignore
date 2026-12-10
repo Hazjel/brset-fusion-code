@@ -11,6 +11,9 @@ data/
 # De-identified example photos, exported and checked by the owner (README, Data rules)
 !figures/samples/*.png
 !figures/diagrams/*.png
+# Fig 1 of the BRSET data paper (Nakayama et al. 2024, PLOS Digital Health, CC BY 4.0), downloaded from the
+# publisher; not taken from the credentialed data. This one file only (figures/external/README.md)
+!figures/external/brset_nakayama2024_fig1.png
 # EDA figures drawn from aggregate JSON only (python -m brset_fusion.eda_figures), and the AUROC table of the
 # public literature CSV
 !figures/eda/*.png
