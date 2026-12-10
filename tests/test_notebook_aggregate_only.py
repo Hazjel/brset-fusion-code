@@ -4,8 +4,9 @@ Two guards. The source of every notebook is checked for forbidden names (cheap, 
 notebook is executed on a synthetic root with an audit hook in the kernel that records each file the cells open, each
 folder they list and each file they delete, move, link or create, with what the target was at that moment; the
 resolved paths must be aggregate JSON reports under reports/, the literature summary
-docs/literature/eda_literature.json (made from the public CSV of studies) or PNGs of figures/samples and
-figures/diagrams, read only. The second guard does not depend on how a path is spelled (absolute, `..`, built at run
+docs/literature/eda_literature.json (made from the public CSV of studies) or PNGs of figures/diagrams, read only.
+No notebook reads figures/samples: example photographs are credentialed data and are not in the repository
+(docs/HISTORY_REWRITE.md). The second guard does not depend on how a path is spelled (absolute, `..`, built at run
 time) or on what is left on disk after the run."""
 import json
 import os
@@ -14,13 +15,11 @@ import shutil
 from pathlib import Path
 
 import nbformat
-import numpy as np
 import pytest
 from nbclient import NotebookClient
 from nbformat.v4 import new_code_cell
-from PIL import Image
 
-from brset_fusion import diagrams, preproc_ablation
+from brset_fusion import preproc_ablation
 from test_eda import write_synthetic_eda
 
 ROOT = Path(__file__).parents[1]
@@ -43,17 +42,15 @@ MUST_READ = {"fm_results.ipynb": "fm_cv.json", "preprocessing.ipynb": "preproc_c
 # One more JSON, at this exact path only: counts over the public literature CSV (python -m brset_fusion.eda_literature).
 LITERATURE = "docs/literature/eda_literature.json"
 # What each notebook opens when it runs on the synthetic root: its reports, and its images.
-READS = {"fm_results.ipynb": ({"fm_cv.json", "stage4_cv.json"}, {f"figures/samples/icdr{g}_1.png" for g in range(5)}),
+READS = {"fm_results.ipynb": ({"fm_cv.json", "stage4_cv.json"}, set()),
          "preprocessing.ipynb": ({"preproc_cv.json", "preproc_ablation.json"}, {"figures/diagrams/preproc_examples.png"}),
          "eda.ipynb": ({"eda.json", "final_holdout.json"}, set())}
-# The exceptions (README, "Data rules"), each by one exact form only: the owner-checked samples in figures/samples/,
-# and the drawn figure (no patient photo) in figures/diagrams/.
-SAMPLE_READ = 'plt.imread(SAMPLES / f"icdr{g}_1.png")'
-SAMPLES_DIR = 'SAMPLES = ROOT / "figures" / "samples"'
+# The one image a notebook may read (README, "Data rules"), by one exact form only: the drawn figure (no patient
+# photo) in figures/diagrams/.
 DIAGRAM_READ = 'plt.imread(DIAGRAMS / "preproc_examples.png")'
 DIAGRAMS_DIR = 'DIAGRAMS = ROOT / "figures" / "diagrams"'
 # What the cells may open below the root, as resolved paths relative to it.
-ALLOWED = re.compile(r"reports/[^/]+/(?:%s)|%s|figures/(?:samples|diagrams)/[^/]+\.png"
+ALLOWED = re.compile(r"reports/[^/]+/(?:%s)|%s|figures/diagrams/[^/]+\.png"
                      % ("|".join(map(re.escape, sorted(AGGREGATE))), re.escape(LITERATURE)))
 # First and last cell of a recorded run. The hook sees every open() of the kernel from then on (pathlib, json, pandas,
 # PIL, matplotlib and numpy all end there) and every folder listing.
@@ -89,12 +86,12 @@ WORDING = re.compile(r"setara|merugikan|melewati 0", re.I)  # words that read a 
 
 def check_source(code, name):
     """The static guard, on the code of one notebook."""
-    for read, var, folder in ((SAMPLE_READ, "SAMPLES", SAMPLES_DIR), (DIAGRAM_READ, "DIAGRAMS", DIAGRAMS_DIR)):
+    for read, var, folder in ((DIAGRAM_READ, "DIAGRAMS", DIAGRAMS_DIR),):
         if read in code:  # only from that folder: its name is set once, by exactly this line (a comment may follow)
             assert code.count(f"{var} =") == 1 and re.search(rf"^{re.escape(folder)}\s*(#.*)?$", code, re.M), \
                 f"{var} must be {folder.split(' = ')[1]}"
             code = code.replace(read, "")
-    assert "imread" not in code, "images may be read from figures/samples and figures/diagrams only"
+    assert "imread" not in code, "images may be read from figures/diagrams only"
     assert not FORBIDDEN_SOURCE.search(code), FORBIDDEN_SOURCE.search(code).group(0)
     assert not EVASIVE_SOURCE.search(code), EVASIVE_SOURCE.search(code).group(0)
     assert not CHANGING_SOURCE.search(code), CHANGING_SOURCE.search(code).group(0)
@@ -119,8 +116,7 @@ def check_outputs(nb, name, *local):
 
 def synthetic_root(tmp_path) -> Path:
     """A folder laid out like the repository, holding only what a notebook may read: the notebooks, the aggregate
-    JSON reports of this checkout and the drawn figure. The sample photos are replaced by drawn images, so the
-    tests open no patient photo."""
+    JSON reports of this checkout and the drawn figure. No patient photo."""
     root = tmp_path / "repo"
     (root / "notebooks").mkdir(parents=True)
     for f in NOTEBOOKS:
@@ -133,9 +129,6 @@ def synthetic_root(tmp_path) -> Path:
     shutil.copy(ROOT / LITERATURE, root / LITERATURE)
     (root / "figures" / "diagrams").mkdir(parents=True)
     shutil.copy(ROOT / "figures" / "diagrams" / "preproc_examples.png", root / "figures" / "diagrams")
-    (root / "figures" / "samples").mkdir()
-    for g in range(5):
-        Image.fromarray((diagrams.fundus(96, seed=g) * 255).astype(np.uint8)).save(root / "figures" / "samples" / f"icdr{g}_1.png")
     return root
 
 
@@ -222,6 +215,7 @@ def test_notebook_source_names_aggregate_reports_only(path):
     ('DIAGRAMS = ROOT / "figures" / "diagrams" / ".." / "private"\n' + DIAGRAM_READ, "DIAGRAMS must be"),  # QA: folder moved
     ('DIAGRAMS = ROOT / "figures" / "diagrams" / "private"\n' + DIAGRAM_READ, "DIAGRAMS must be"),
     ('from IPython.display import Image\nImage(filename="photo.jpeg")', "IPython"),                  # QA: another loader
+    ('SAMPLES = ROOT / "figures" / "samples"\nplt.imread(SAMPLES / "icdr0_1.png")', "figures/diagrams only"),  # example photos: never
     ('pd.read_csv(ROOT / "labels.csv")', "read_csv"),
     ('(ROOT / "runs" / "x" / "predictions.json").read_text()', "runs"),
     ('json.loads((ROOT / "reports" / "x" / "metrics.json").read_text())', "aggregate JSON reports only"),
@@ -245,7 +239,7 @@ def test_source_guard_catches_forbidden_reads(bad, caught):
 
 
 @pytest.mark.parametrize("name", sorted(MUST_READ))
-def test_notebook_executes_and_opens_only_aggregate_reports_and_the_two_figure_folders(name, tmp_path):
+def test_notebook_executes_and_opens_only_aggregate_reports_and_the_drawn_figure(name, tmp_path):
     root = synthetic_root(tmp_path)
     nb, allowed, refused = run_recorded(root / "notebooks" / name, root)
     check_outputs(nb, name, str(tmp_path), tmp_path.as_posix(), str(ROOT), ROOT.as_posix())
@@ -451,7 +445,7 @@ def test_only_the_literature_summary_may_be_read_from_docs_literature(tmp_path):
     by the pattern and when the EDA notebook really opens them."""
     others = ["brset-papers.csv", "brset-excluded.csv", "auroc_referable.csv", "private.json", "eda_literature.json.bak",
               "eda_literature.json/x.json", "sub/eda_literature.json"]
-    assert ALLOWED.fullmatch(LITERATURE)
+    assert ALLOWED.fullmatch(LITERATURE) and not ALLOWED.fullmatch("figures/samples/icdr0_1.png")
     for name in others:
         assert not ALLOWED.fullmatch(f"docs/literature/{name}"), name
     assert not ALLOWED.fullmatch("docs/eda_literature.json") and not ALLOWED.fullmatch("reports/x/eda_literature.json")

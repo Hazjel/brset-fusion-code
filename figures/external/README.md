@@ -6,7 +6,7 @@ This folder holds figures that were published by others under an open licence an
 
 | | |
 |---|---|
-| Used as | Figure 2 of `paper/latex/main.tex` (example fundus photographs of BRSET) |
+| Used as | Figure 2 of the manuscript (example fundus photographs of BRSET). The manuscript is kept in a separate repository |
 | Source | Fig 1 of Nakayama LF, Restrepo D, Matos J, Ribeiro LZ, Malerbi FK, Celi LA, et al. (2024) BRSET: A Brazilian Multilabel Ophthalmological Dataset of Retina Fundus Photos. PLOS Digit Health 3(7): e0000454 |
 | Caption in the source | "Fig 1. Sample Retina Images with and without Diabetic Retinopathy (DR), male and female, and with systemic diabetes and without systemic diabetes, from the BRSET Dataset." |
 | DOI of the article | <https://doi.org/10.1371/journal.pdig.0000454> |

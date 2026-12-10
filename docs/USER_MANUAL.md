@@ -11,7 +11,7 @@ Contents:
 5. [Configuration](#5-configuration)
 6. [Running the pipeline](#6-running-the-pipeline)
 7. [What each command writes](#7-what-each-command-writes)
-8. [Reproducing the tables and figures of the paper](#8-reproducing-the-tables-and-figures-of-the-paper)
+8. [Reproducing the figures of the paper](#8-reproducing-the-figures-of-the-paper)
 9. [Names used in the reports](#9-names-used-in-the-reports)
 10. [Troubleshooting](#10-troubleshooting)
 
@@ -22,7 +22,6 @@ BRSET and mBRSET are under credentialed access and are not part of this reposito
 - install the package and run the test suite, which uses synthetic data only (section 3);
 - read the aggregate reports of the study in `reports/<run>/` (`*.md` and `*.json`);
 - recompute the corrected cross-validation intervals from those reports: `python -m brset_fusion.cv_intervals`;
-- rebuild every table of the paper from those reports: `python paper/build.py` (section 8);
 - redraw the descriptive figures and the method diagrams (section 8).
 
 To fit or evaluate a model you need the data (section 4). Two commands can be run only once per report folder: the final evaluation on the test split and the external validation. In this repository both have already been run and their lock files are committed, so the software refuses to run them again here. To repeat the whole study you need a copy of the code without the committed `reports/` folders of the full runs, and your own data access.
@@ -34,7 +33,6 @@ The fitted models of the study are not part of the repository. They are fitted a
 - Python 3.12 or newer.
 - An NVIDIA GPU with CUDA for embedding extraction and for the fine-tuned network. The study used one laptop with an RTX 3060 (6 GB). The frozen backbones run in 16-bit floating point on the GPU (peak memory about 1.2 GB at 392 pixels); fine-tuning the EfficientNet-B0 at 512 pixels with batch size 16 needs about 3.7 GB. On a CPU the backbones run in 32-bit floating point; this was not timed.
 - The study was developed and run on Windows. The example paths below are Windows paths; use the paths of your own system. Run all commands from the repository root.
-- For the manuscript PDF only: a LaTeX distribution with `pdflatex` and `bibtex`.
 
 ## 3. Installation
 
@@ -64,7 +62,7 @@ Both are distributed by PhysioNet under the PhysioNet Credentialed Health Data L
 - Only aggregates are written to `reports/`. Anything per image or per patient (the patient split, predictions, embeddings, checkpoints) is written to `runs/<run>/` or to the caches, which stay on your machine. The pipeline refuses to start if a local-only folder lies inside, contains or equals the reports folder.
 - Small cells are protected. Model reports write `suppressed` for subgroup or split cells with fewer than 10 images or patients, and for a second cell when the first could be recovered by subtraction. The descriptive reports (`eda`) merge categories until every cell stands for at least 10 patients and then round every count to the nearest multiple of 5. The external validation report uses the same merge-and-round rule for its counts.
 - The free-text `comorbidities` field and `nationality` are never used. Columns beyond the documented ones are listed by name only; their contents are not read.
-- The one exception to "no images" is `figures/samples/`: a few example photographs exported by `python -m brset_fusion.samples`, from the training split only, reduced in size and re-encoded without metadata, and checked by the data holder before they are committed.
+- No photograph of the data is committed. `python -m brset_fusion.samples` exports a few example photographs (training split only, reduced in size, re-encoded without metadata) to `figures/samples/` for your own use on your machine. That folder is ignored by git as a whole, and the command refuses an output folder that git would not ignore. The photographs are credentialed data: do not commit or share them.
 - Tests and development use synthetic data only (`tests/synth.py`).
 
 Do not share `runs/`, the caches or anything from the data folders.
@@ -213,38 +211,21 @@ python -m brset_fusion.diagrams                # method diagrams (drawn; no pati
 | `cv_intervals` | `cv_intervals.json`, `cv_intervals.md` | – |
 | `eda_figures` | `figures/eda/*.png` and `*.pdf` (not in `reports/`) | – |
 | `diagrams` | `figures/diagrams/*.png`, `*.pdf`, `*.svg` | – |
-| `python paper/build.py` | `paper/latex/tables/*.tex` | – |
 
 Every report states the cohort, the counts it used and the settings. The lock files record the attempt, the time, the git commit and the hashes; commit them together with the reports.
 
-## 8. Reproducing the tables and figures of the paper
+## 8. Reproducing the figures of the paper
 
-The tables of the paper are generated, not typed. `paper/build.py` reads the committed aggregate reports (`reports/*/*.json`) and the literature files in `docs/literature/`, and writes one LaTeX file per table. No data access is needed.
-
-```sh
-python paper/build.py               # rewrites paper/latex/tables/*.tex
-python paper/build.py --wordcount   # words per section of the manuscript
-python -m pytest tests/test_paper_numbers.py
-```
-
-The test checks that the committed tables equal what `build.py` builds from the reports, and that every number in the text of `paper/latex/main.tex` has a row in `paper/NUMBERS.md`, which names the report file and key each number comes from. Values taken from other papers are constants in `build.py`, each with its source.
-
-To compile the manuscript (Windows, MiKTeX):
-
-```sh
-powershell -ExecutionPolicy Bypass -File paper\latex\build.ps1
-```
-
-`python paper/latex/make_overleaf_zip.py` makes a zip of the manuscript sources for Overleaf, in a new temporary folder (or `--out <folder>` outside the repository).
+The manuscript, its tables and the script that builds the tables from the aggregate reports are kept in a separate repository; they are not part of this one. The reports that the tables are built from are here, in `reports/<run>/`.
 
 Figures:
 
 - ROC and calibration plots: `reports/<run>/roc.png` and `calibration.png`, written by `holdout`.
 - Descriptive charts: `figures/eda/en_*.png` and `.pdf`, drawn by `python -m brset_fusion.eda_figures --lang en` from `eda.json` and `docs/literature/eda_literature.json`.
 - Method diagrams: `figures/diagrams/`, drawn by `python -m brset_fusion.diagrams`.
-- Example photographs: `figures/samples/` (section 4).
+- Example photographs: none in the repository. `figures/samples/` is a local, git-ignored folder (section 4); the manuscript reproduces Fig 1 of the BRSET data set paper from `figures/external/`.
 
-To reproduce the numbers themselves from the data, run section 6 in a copy of the code without the committed full-run reports, then `python paper/build.py`. Results can differ slightly between machines and library versions; the cross-validation folds, the split and the bootstrap use fixed seeds.
+To reproduce the numbers themselves from the data, run section 6 in a copy of the code without the committed full-run reports. Results can differ slightly between machines and library versions; the cross-validation folds, the split and the bootstrap use fixed seeds.
 
 ## 9. Names used in the reports
 

@@ -8,8 +8,9 @@ data/
 !reports/*/roc.png
 !reports/*/calibration.png
 !reports/*/subgroups.png
-# De-identified example photos, exported and checked by the owner (README, Data rules)
-!figures/samples/*.png
+# Example photos exported for the owner's local use (python -m brset_fusion.samples): credentialed BRSET data,
+# never committed. The whole folder is ignored, so no file in it can be re-included (docs/HISTORY_REWRITE.md).
+figures/samples/
 !figures/diagrams/*.png
 # Fig 1 of the BRSET data paper (Nakayama et al. 2024, PLOS Digital Health, CC BY 4.0), downloaded from the
 # publisher; not taken from the credentialed data. This one file only (figures/external/README.md)
@@ -31,17 +32,8 @@ embed_cache/
 __pycache__/
 .venv/
 .pytest_cache/
-# Manuscript build (paper/latex/build.ps1) and the Overleaf zip: made locally, never committed
-paper/latex/main.pdf
-paper/latex/*.aux
-paper/latex/*.log
-paper/latex/*.bbl
-paper/latex/*.blg
-paper/latex/*.out
-paper/latex/*.toc
-paper/latex/*.fls
-paper/latex/*.fdb_latexmk
-paper/latex/*.synctex.gz
+# The manuscript is kept in a separate private repository (double-blind review); it never comes back here
+# (docs/HISTORY_REWRITE.md)
+paper/
+# Overleaf zip of the manuscript sources
 *.zip
-# Word version, figure files and Online Resource 1 (paper/latex/build_docx.py): made locally, never committed
-paper/submission/out/

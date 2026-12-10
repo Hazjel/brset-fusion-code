@@ -171,8 +171,13 @@ def test_gitignore_allows_only_aggregate_figures():
     for f in ("reports/diabetes_icdr2/gradcam_LOCAL_ONLY/01_x.png", "reports/diabetes_icdr2/fundus.png",
               "reports/diabetes_icdr2_smoke/metrics.json", "reports/all_icdr2_smoke/roc.png", "runs/x/split.csv"):
         assert ignored(f), f
-    assert not ignored("figures/samples/icdr0_1.png")  # owner-checked example photos (README, Data rules)
-    for f in ("figures/other.png", "figures/samples/sub/x.png", "figures/samples/x.jpg"):
+    # example photos are credentialed data: the whole folder is ignored (docs/HISTORY_REWRITE.md)
+    for f in ("figures/other.png", "figures/samples/icdr0_1.png", "figures/samples/README.md",
+              "figures/samples/sub/x.png", "figures/samples/x.jpg"):
+        assert ignored(f), f
+    assert "!figures/samples" not in (Path(__file__).parents[1] / ".gitignore").read_text()
+    # the manuscript is kept in a separate repository and never comes back here
+    for f in ("paper/latex/main.tex", "paper/NUMBERS.md", "paper/build.py"):
         assert ignored(f), f
 
 

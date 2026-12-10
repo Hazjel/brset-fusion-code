@@ -1750,9 +1750,7 @@ def test_english_figures_have_no_indonesian_text(root, tmp_path):
         sizes = [t.get_fontsize() for t in fig.findobj(matplotlib.text.Text) if t.get_text().strip() and t.get_visible()]
         assert min(sizes) >= 6, min(sizes)
     assert all(fig.get_size_inches()[0] == eda_figures.PRINT_WIDTH for fig in figs[:3] + figs[4:])  # lit_auroc is not used
-    main_tex = (ROOT / "paper" / "latex" / "main.tex").read_text(encoding="utf-8")
     assert eda_figures.PRINT_WIDTH * 72.27 <= 31 * 12  # the text of the class sn-jnl is 31 pc wide
-    assert len(re.findall(r"\\includegraphics\{eda/en_", main_tex)) == 7 and not re.search(r"\\includegraphics\[[^\]]*\]\{eda/", main_tex)
     said = " | ".join(texts(fig) for fig in figs).lower()
     assert "this study: diabetes cohort, per patient (f1)" in said and "not reported" in said and "female" in said
     for word in ("gambar", "pasien", "tidak", "atau", "kosong", "usia", "kelamin", "studi", "penelitian", "kurang", "ya",

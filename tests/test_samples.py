@@ -74,7 +74,7 @@ def test_one_train_image_per_grade_one_per_patient_deterministic(env, capsys):
     assert len({r["patient_id"] for r in rows.values()}) == 5
     out = capsys.readouterr().out
     assert "ICDR 3: FALLBACK" in out and out.count("FALLBACK") == 1
-    assert "BEFORE `git add`: open EVERY image" in out
+    assert "LOCAL USE ONLY" in out and "Never commit" in out and "git add" not in out
     assert set(env.split[env.labels["patient_id"]]) > {"train"}  # other splits exist, so train-only is a real filter
 
     again = env.export("again")
@@ -152,6 +152,28 @@ def test_refuses_existing_samples_without_overwrite(env):
     assert {f.name: f.read_bytes() for f in (env.tmp / "s").iterdir()} == before  # nothing touched
     names = [f.name for f in env.export("s", "--overwrite")]
     assert names == ["README.md", *(f"icdr{g}_1.png" for g in range(5))]  # the stale icdr*_2.png are gone
+
+
+def test_out_inside_a_git_repository_must_be_ignored_there(env):
+    """The photos are never committed: the default figures/samples is ignored by this repository's .gitignore, any
+    other folder of a repository is refused, and a folder outside every repository is fine."""
+    import shutil
+    import subprocess
+    from pathlib import Path
+    if not shutil.which("git"):
+        pytest.skip("git not available")
+    repo = Path(__file__).parents[1]
+    if (repo / ".git").exists():  # a checkout of this repository, not a source archive
+        assert not samples.committable(repo / "figures" / "samples")
+        for out in ("figures/other", "docs/samples", "figures/diagrams", "reports/x"):
+            assert samples.committable(repo / out), out
+    mine = env.tmp / "repo"
+    subprocess.run(["git", "init", "-q", str(mine)], check=True)
+    with pytest.raises(SystemExit, match="not ignored there: nothing written"):
+        env.export("repo/photos")
+    assert not (mine / "photos").exists() and not list(env.tmp.rglob("samples_map.txt*"))
+    (mine / ".gitignore").write_text("photos/\n")
+    assert [f.name for f in env.export("repo/photos")] == ["README.md", *(f"icdr{g}_1.png" for g in range(5))]
 
 
 def test_out_may_not_contain_the_run_folder(env):
