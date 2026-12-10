@@ -4,7 +4,7 @@
     "target": "DR_ICDR >= 2",
     "backbone": "dinov2_b",
     "stage3_selected": "retfound_green",
-    "backbone_note": "Backbone: `dinov2_b` (stage4.backbone), a supervisor decision (Pak Rifki, 2026-11-21) made before the test split was used. The stage-3 selection rule chose `retfound_green`.",
+    "backbone_note": "Backbone: `dinov2_b` (stage4.backbone), a supervisor decision (2026-11-21) made before the test split was used. The stage-3 selection rule chose `retfound_green`.",
     "subset_patients": null,
     "n_bootstrap": 2000,
     "min_cell": 10,
