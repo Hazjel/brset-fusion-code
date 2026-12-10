@@ -145,7 +145,8 @@ def test_figures_and_cross_references_exist():
     tex = read("latex/main.tex")
     roots = [PAPER / "latex" / d for d in re.findall(r"\{([^{}]+)\}", re.search(r"\\graphicspath\{(.*)\}", tex)[1])]
     figures = re.findall(r"\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}", tex)
-    assert len(figures) > 15
+    assert len(figures) > 10  # the figures were found (14 since the five example photographs were removed)
+    assert not any(name.startswith("samples/") for name in figures)  # no patient photograph in the manuscript
     for name in figures:
         assert any((r / f"{name}{ext}").is_file() for r in roots for ext in (".pdf", ".png")), name
     labels = re.findall(r"\\label\{([^}]+)\}", tex + "".join(build.build().values()))
