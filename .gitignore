@@ -8,8 +8,9 @@ data/
 !reports/*/roc.png
 !reports/*/calibration.png
 !reports/*/subgroups.png
-# De-identified example photos, exported and checked by the owner (README, Data rules)
-!figures/samples/*.png
+# Example photos exported for the owner's local use (python -m brset_fusion.samples): credentialed BRSET data,
+# never committed. The whole folder is ignored, so no file in it can be re-included (docs/HISTORY_REWRITE.md).
+figures/samples/
 !figures/diagrams/*.png
 # EDA figures drawn from aggregate JSON only (python -m brset_fusion.eda_figures), and the AUROC table of the
 # public literature CSV
@@ -28,3 +29,6 @@ embed_cache/
 __pycache__/
 .venv/
 .pytest_cache/
+# The manuscript is kept in a separate private repository (double-blind review); it never comes back here
+# (docs/HISTORY_REWRITE.md)
+paper/

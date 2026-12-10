@@ -1,11 +1,13 @@
 """python -m brset_fusion.samples --config config.local.yaml --preset configs/<preset>.yaml
 
-Owner-run export of a few de-identified example fundus photos (train split, one per ICDR grade) to figures/samples/.
-This folder is the one documented exception to "nothing row-level leaves the machine": the owner looks at every
-image before `git add`. The sample -> image_id mapping stays in the run directory."""
+Owner-run export of a few example fundus photos (train split, one per ICDR grade) to figures/samples/, for the
+owner's local use only. The photos are credentialed BRSET data: they are never committed or shared, .gitignore
+ignores the whole folder, and --out is refused when git would not ignore it (docs/HISTORY_REWRITE.md). The
+sample -> image_id mapping stays in the run directory."""
 import argparse
 import os
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -89,15 +91,25 @@ def export(src: Path, dst: Path, long_side: int):
         Image.fromarray(np.asarray(im)).save(dst, format="PNG")
 
 
+def committable(out: Path) -> bool:
+    """True when `out` is inside a git work tree whose ignore rules do not cover every file of it."""
+    out = out.resolve()
+    inside = next(d for d in (out, *out.parents) if d.is_dir())
+    try:  # git check-ignore: 0 = ignored, 1 = not ignored, 128 = not a git repository
+        return subprocess.run(["git", "check-ignore", "-q", str(out / "README.md")], cwd=inside,
+                              capture_output=True).returncode == 1
+    except OSError:  # no git on this machine: nothing can be committed from here
+        return False
+
+
 def readme(files) -> str:
     """files: (file name, grade) pairs. Nothing else may reach this text: no ids, camera, age or sex."""
     rows = "".join(f'| <img src="{f}" width="240"> | `{f}` | {g} | {MEANING[g]} |\n' for f, g in files)
     return ("# Contoh foto fundus BRSET per derajat ICDR\n\n"
             "Dibuat oleh `python -m brset_fusion.samples`; jangan diedit manual. Foto dipilih acak (seed tetap) dari "
-            "data latih, diperkecil, dan disimpan ulang dari piksel tanpa metadata. Pemilik data memeriksa setiap "
-            "foto sebelum commit. Referable DR = ICDR 2 ke atas.\n\n"
-            "Sumber: BRSET v1.0.2 (PhysioNet Credentialed Health Data License 1.5.0). Hanya contoh ilustrasi; "
-            "dataset tidak dibagikan lewat repo ini.\n\n"
+            "data latih, diperkecil, dan disimpan ulang dari piksel tanpa metadata. Referable DR = ICDR 2 ke atas.\n\n"
+            "Sumber: BRSET v1.0.2 (PhysioNet Credentialed Health Data License 1.5.0). Hanya untuk dilihat pemilik "
+            "data di komputer ini: foto ini data berkredensial, tidak boleh di-commit atau dibagikan.\n\n"
             "| Foto | File | Derajat ICDR | Arti |\n|---|---|---|---|\n" + rows)
 
 
@@ -120,6 +132,10 @@ def main(argv=None):
     mapping = Path(p["run_dir"]) / "samples_map.txt"  # image ids: run dir only
     if out.resolve() in mapping.resolve().parents:
         raise SystemExit(f"--out ({out}) must not contain the run directory: the id mapping would sit next to the samples")
+    if committable(out):
+        raise SystemExit(f"--out ({out}) is in a git repository and not ignored there: nothing written. The photos are "
+                         "credentialed data and are never committed; use the default figures/samples or a folder "
+                         "outside the repository.")
     if out.exists() and any(out.iterdir()) and not a.overwrite:
         raise SystemExit(f"{out} already contains files: nothing written. Pass --overwrite to replace the samples.")
     if not p.get("image_dir"):
@@ -157,9 +173,8 @@ def main(argv=None):
     if old.exists():
         print(f"note: could not remove the previous samples in {old}; delete that folder by hand")
     print(f"\n{len(picks)} sample(s) written to {out}; mapping (local only, never commit) in {mapping}\n"
-          "BEFORE `git add`: open EVERY image in that folder. Commit only if none shows burned-in text (name, date, "
-          "id) or anything else that could identify a person. If one fails, run again with --overwrite --seed <other "
-          "number> and check the new images.")
+          "LOCAL USE ONLY: these photos are credentialed BRSET data. Never commit, push or share them. To draw other "
+          "images, run again with --overwrite --seed <other number>.")
 
 
 if __name__ == "__main__":
