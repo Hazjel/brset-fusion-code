@@ -51,6 +51,8 @@ Some report files that were committed before the rewrite record a commit hash in
 
 `docs/STATUS.md` cites the **new** hashes.
 
+One later edit, made on 2026-12-10 when the repository was put into English: the note on the backbone in eight of these report files named a person, and the name was removed from that one line (it now reads `a supervisor decision (2026-11-21)`). No number and no other line changed. The eight files are `stage4_cv.json`, `stage4_cv.md`, `final_holdout.json` and `final_holdout.md` in `reports/diabetes_icdr2_fm_full/` and in `reports/all_icdr2_fm_full/`. The two `stage4_selection.json` files keep the original wording of that note, because `holdout_lock.json` records their sha256; the recorded hashes still match.
+
 ## Branches
 
 | Branch | Old tip | New tip (after the rewrite, before the follow-up commit) |

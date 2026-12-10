@@ -1,6 +1,6 @@
 # Stage 4 (CV): quality labels (K1) and two-eye fusion (K2), cohort `diabetes`, target `DR_ICDR >= 2`
 
-Backbone: `dinov2_b` (stage4.backbone), a supervisor decision (Pak Rifki, 2026-11-21) made before the test split was used. The stage-3 selection rule chose `retfound_green`.
+Backbone: `dinov2_b` (stage4.backbone), a supervisor decision (2026-11-21) made before the test split was used. The stage-3 selection rule chose `retfound_green`.
 
 | split | images | patients | positives |
 |---|---|---|---|

@@ -143,7 +143,7 @@
         ],
         "decision_rule": "Fixed before any result, for K1 (baseline Q0, candidates Q1-Q3) and K2 (baseline F0, candidates F1-F2) separately: the variant with the highest mean CV AUROC enters the final model list only if the 95% CI of its \u0394AUROC against the baseline (paired patient bootstrap) lies above 0; otherwise the baseline enters. F3 and QF are reported and take no part in the rule.",
         "backbone": "dinov2_b",
-        "backbone_note": "Backbone: `dinov2_b` (stage4.backbone), a supervisor decision (Pak Rifki, 2026-11-21) made before the test split was used. The stage-3 selection rule chose `retfound_green`.",
+        "backbone_note": "Backbone: `dinov2_b` (stage4.backbone), a supervisor decision (2026-11-21) made before the test split was used. The stage-3 selection rule chose `retfound_green`.",
         "git_commit": "2c5e037bb7e87a18e810b15d723be98597388ae7",
         "created_utc": "2026-11-21T06:25:30+00:00"
       },

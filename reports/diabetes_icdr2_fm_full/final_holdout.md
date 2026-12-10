@@ -28,7 +28,7 @@ Test patients: 202 (52 referable: any image with the target). `suppressed` = the
 
 How the list was fixed, before the test split was opened:
 
-- Backbone: `dinov2_b` (stage4.backbone), a supervisor decision (Pak Rifki, 2026-11-21) made before the test split was used. The stage-3 selection rule chose `retfound_green`.
+- Backbone: `dinov2_b` (stage4.backbone), a supervisor decision (2026-11-21) made before the test split was used. The stage-3 selection rule chose `retfound_green`.
 - K1 = **Q0** (per image), `stage4_selection.json` (2026-11-21T06:13:02+00:00, commit `2c5e037bb7e8`): Q1 has the highest mean CV AUROC; the 95% CI of its ΔAUROC against Q0 [-0.0004, +0.0005] does not lie above 0, so Q0 stays.
 - K2 = **F1** (per patient), `stage4_selection.json` (2026-11-21T06:13:02+00:00, commit `2c5e037bb7e8`): F1 has the highest mean CV AUROC; the 95% CI of its ΔAUROC against F0 [+0.0012, +0.0078] lies above 0.
 - Input: **crop**, `preproc_selection.json` (primary analysis of the preprocessing check): squash has the highest mean CV AUROC; the 95% CI of its ΔAUROC against crop [-0.0055, +0.0055] does not lie above 0, so crop stays.

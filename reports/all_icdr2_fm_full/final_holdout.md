@@ -28,7 +28,7 @@ The fine-tuned CNN (secondary) is evaluated in the diabetes cohort only (computi
 
 How the list was fixed, before the test split was opened:
 
-- Backbone: `dinov2_b` (stage4.backbone), a supervisor decision (Pak Rifki, 2026-11-21) made before the test split was used. The stage-3 selection rule chose `retfound_green`.
+- Backbone: `dinov2_b` (stage4.backbone), a supervisor decision (2026-11-21) made before the test split was used. The stage-3 selection rule chose `retfound_green`.
 - K1 = **Q0** (per image), `stage4_selection.json` (2026-11-21T06:25:30+00:00, commit `2c5e037bb7e8`): the baseline Q0 has the highest mean CV AUROC.
 - K2 = **F1** (per patient), `stage4_selection.json` (2026-11-21T06:25:30+00:00, commit `2c5e037bb7e8`): F1 has the highest mean CV AUROC; the 95% CI of its ΔAUROC against F0 [+0.0013, +0.0039] lies above 0.
 - Input: **crop**, `preproc_selection.json` (supporting analysis of the preprocessing check): the baseline crop has the highest mean CV AUROC.
