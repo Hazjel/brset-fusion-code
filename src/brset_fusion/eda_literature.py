@@ -14,19 +14,19 @@ import pandas as pd
 LIT = Path("docs/literature")
 PAPERS, AUROC, OUT = "brset-papers.csv", "auroc_referable.csv", "eda_literature.json"
 COUNTED = ("year", "venue_type", "topic_group", "brset_version")
-NR, NA, UNCLEAR, FLAG = "tidak dilaporkan", "tidak berlaku", "tidak jelas", "disebut saja (belum dikonfirmasi)"
+NR, NA, UNCLEAR, FLAG = "not reported", "not applicable", "unclear", "mentioned only (not confirmed)"
 
-# split_strategy text -> group. "Per gambar atau tidak dikelompokkan": a split is described, by image or without
-# saying that a patient's images stay together. A text that says neither is "tidak jelas".
+# split_strategy text -> group. "Split by image or not grouped": a split is described, by image or without
+# saying that a patient's images stay together. A text that says neither is "unclear".
 SPLIT = {
-    "per pasien": [
+    "split by patient": [
         "patient-level", "three patient-wise folds", "patient-level, mutually exclusive train / validation / test (30%)",
         "patient-disjoint 60/15/10/15 (train/val/calibration/test)", "patient-level 6:2:2 stratified by referable DR",
         "patient-level partitions throughout", "patient-disjoint", "patient-level multi-label stratification 70/15/15",
         "patient-level 70/15/15", "patient-level using patient identifier", "70/30 stratified at the patient level",
         "patient-grouped 5-fold on development data", "patient-wise train/val/test (80/10/10 per repo review)",
         "patient-wise 75/25", "90:10 stratified at patient level within training sources", "patient-level random 80/20"],
-    "per gambar atau tidak dikelompokkan": [
+    "split by image or not grouped": [
         "train/val/test, grouping not stated", "stratified 5-fold CV + independent test; grouping not stated",
         "0.5 / 0.25 / 0.25; grouping not stated",
         "stratified 70% train (20% of it validation) / 30% test; no patient grouping stated",
@@ -41,47 +41,47 @@ SPLIT = {
         'divide eyes from the same patient into different subsets, although it could introduce bias into our '
         'findings" (wording ambiguous)'],
 }
-# Reporting columns: text -> group. "ya": the cell says yes or names what was reported.
+# Reporting columns: text -> group. "yes": the cell says yes or names what was reported.
 REPORTING = {
     "ci_reported": {
-        "ya": ["yes", "yes (5 seeds; bootstrap 2,000; DeLong)", "95% bootstrap", "bootstrap",
+        "yes": ["yes", "yes (5 seeds; bootstrap 2,000; DeLong)", "95% bootstrap", "bootstrap",
                "conditional patient-cluster intervals"],
         FLAG: ["yes (flag)"],
-        "tidak": ["no", "no (mean ± SD)", "no (mean ± SD, 5 seeds)", "no (mean ± SD over 5-fold CV)"],
+        "no": ["no", "no (mean ± SD)", "no (mean ± SD, 5 seeds)", "no (mean ± SD over 5-fold CV)"],
         NR: ["nr"],
         UNCLEAR: ["p-values"]},
     "calibration": {
-        "ya": ["yes", "yes (central)", "calibrated posteriors", "ECE, calibration plots", "Brier", "external calibration"],
+        "yes": ["yes", "yes (central)", "calibrated posteriors", "ECE, calibration plots", "Brier", "external calibration"],
         FLAG: ["yes (flag)", "mentioned"],
-        "tidak": ["no"],
+        "no": ["no"],
         NR: ["nr"],
         UNCLEAR: ["confidence"]},
     "subgroup_fairness": {
-        "ya": ["yes", "central", "camera", "image-attribute bias indices", "sex", "pigmentation",
+        "yes": ["yes", "central", "camera", "image-attribute bias indices", "sex", "pigmentation",
                "group-specific thresholds", "demographics, quality", "age", "age 40-60 vs 60+, sex"],
-        "tidak": ["no", "proposed, not reported"],
+        "no": ["no", "proposed, not reported"],
         NR: ["nr"],
         UNCLEAR: ["diabetes subset", "T1D"]},
     "explainability": {
-        "ya": ["yes", "saliency maps", "heatmaps", "Grad-CAM, IG, LIME, SHAP", "central", "case-based", "grounding",
+        "yes": ["yes", "saliency maps", "heatmaps", "Grad-CAM, IG, LIME, SHAP", "central", "case-based", "grounding",
                "rule-based", "explainable-by-design", "attention + GAT coefficients", "Grad-CAM++", "Grad-CAM",
                "expert-compared maps (50 HR images)", "saliency", "modality contribution metric",
                "platform feature attribution", "region grounding"],
-        "tidak": ["no"],
+        "no": ["no"],
         NR: ["nr"],
         UNCLEAR: ["qualitative error review", "UMAP (exploratory)", "probes", "positioning", "representation plots",
                   "qualitative"]},
     "external_validation": {
-        "ya": ["yes", "yes (BRSET is external)", "yes (BRSET held out)", "BRSET", "BRSET external", "BRSET unseen",
+        "yes": ["yes", "yes (BRSET is external)", "yes (BRSET held out)", "BRSET", "BRSET external", "BRSET unseen",
                "mBRSET", "mBRSET, APTOS", "mBRSET (separate)", "mBRSET, DeepDRiD", "OOD sets", "six external datasets",
                "MoDRIA", "cross-dataset", "APTOS", "RFMiD", "RIADD, JSIEC", "transportability IDRiD/BRSET/Messidor2",
                "IDRiD"],
-        "tidak": ["no"],
+        "no": ["no"],
         NR: ["nr"],
         NA: ["n/a"],
         UNCLEAR: ["749 annotated images", "Nikon subset", "3 sources", "mBRSET (joint training)"]},
     "code_weights": {
-        "ya": ["github.com/Alxchirayath/OpthoAI", "github.com/Anisha234/InSight", "github.com/Anisha234/SureSight",
+        "yes": ["github.com/Alxchirayath/OpthoAI", "github.com/Anisha234/InSight", "github.com/Anisha234/SureSight",
                "github.com/ChristianGappGit/MC_MMD", "github.com/DopamineLcy/BenchReAD",
                "github.com/HORIZONHealthcare/RAG-RTM", "github.com/HUANGLIZI/MGLL", "github.com/HUANGLIZI/VisionUnite",
                "github.com/Lewislou/conceptVLM", "github.com/MeteorElf/FundusExpert", "github.com/Mr-Talon/MedKCO",
@@ -94,7 +94,7 @@ REPORTING = {
                "github.com/mbzuai-oryx/UniMed-CLIP", "github.com/penway/FunPiQ", "github.com/pramath-haritz/dr-xai",
                "github.com/proshanto-c/ca-mlc-refactor", "github.com/thanhst/Fuzzy-Knowledge-Graph",
                "github.com/tsilvaaraujo/sbac-pad2025", "github.com/victor-nasc/SimpleFewShot"],
-        "tidak": ["no", "no (platforms)"],
+        "no": ["no", "no (platforms)"],
         NR: ["nr", "nr (cites third-party RETFound repo)", "links to datasets / third-party code; own code nr",
              "third-party FM repos listed; own repo nr in text read"],
         UNCLEAR: ["reproducibility materials", "Zenodo record of patient ids", "ultralytics"]},
@@ -110,15 +110,15 @@ REFERABLE_LABELS = [
 ICDR2_QUOTES = ("ICDR >= 2", "DR_ICDR >= 2")
 MIN_COMPARABLE = 3  # fewer comparable studies: a table instead of a chart
 AUROC_NOTES = [
-    "Angka paper lain memakai split dan kelompok pasien yang berbeda dari penelitian ini, sehingga tidak bisa "
-    "dibandingkan langsung.",
-    "Sebuah studi masuk himpunan sebanding hanya kalau (1) kutipan dari label_definition atau metrics_exact "
-    "menyatakan batas ICDR >= 2 sendiri, dan (2) metrics_exact memuat AUROC pada BRSET. Istilah \"referable DR\" "
-    "tanpa batas ICDR tidak dianggap sama dengan ICDR >= 2.",
-    "Kandidat yang tidak memenuhi kedua syarat tetap dicatat dengan alasannya. Itu berarti kesamaannya belum "
-    "terkonfirmasi dari CSV literatur, bukan bahwa endpoint studi itu pasti berbeda.",
-    "Paper menulis \"AUC\" atau \"AUROC\"; keduanya dibaca sebagai luas di bawah kurva ROC. Angka disalin dari "
-    "kolom metrics_exact CSV literatur, tidak dibaca ulang dari PDF.",
+    "The values of other papers use splits and patient groups that differ from this study, so they cannot be "
+    "compared directly.",
+    "A study is in the comparable set only if (1) a quote from label_definition or metrics_exact states the "
+    "threshold ICDR >= 2 itself, and (2) metrics_exact holds an AUROC on BRSET. The term \"referable DR\" without an "
+    "ICDR threshold is not taken as ICDR >= 2.",
+    "A candidate that does not meet both conditions is still listed, with the reason. That means the match is not "
+    "confirmed from the literature CSV, not that the endpoint of that study is certainly different.",
+    "Papers write \"AUC\" or \"AUROC\"; both are read as the area under the ROC curve. The values are copied from "
+    "the column metrics_exact of the literature CSV, not read again from the PDF.",
 ]
 
 

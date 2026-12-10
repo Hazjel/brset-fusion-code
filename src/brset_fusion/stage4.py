@@ -495,7 +495,7 @@ def variant_note(name, out, s3) -> str:
     f = out / "preproc_selection.json"
     pre = json.loads(f.read_text()) if f.exists() else None
     note = (f"Backbone: `{name}` (stage4.backbone): DINOv2-B with the `{_variant(name)}` input (the whole photo instead "
-            "of the centre crop). DINOv2-B is a supervisor decision (Pak Rifki, 2026-11-21) made before the test split "
+            "of the centre crop). DINOv2-B is a supervisor decision (2026-11-21) made before the test split "
             "was used. The input is what the preprocessing check compares (crop vs squash vs pad; rule fixed in "
             "advance, decided on the whole diabetes cohort). "
             + (f"This folder's `preproc_selection.json` ({pre['role']} analysis) selected `{pre['backbone']}`. " if pre
@@ -514,7 +514,7 @@ def write(res, df, Q, eye, meta, cfg, checks, seconds):
     stage3, held_out = json.loads(f.read_text())["selected"] if f.exists() else None, (out / "fm_holdout.json").exists()
     s3 = (f"The stage-3 selection rule chose `{stage3}`." if stage3 else
           "No stage-3 selection (`fm_selection.json`) is in this folder.")
-    note = (f"Backbone: `{name}` (stage4.backbone), a supervisor decision (Pak Rifki, 2026-11-21) made before the test "
+    note = (f"Backbone: `{name}` (stage4.backbone), a supervisor decision (2026-11-21) made before the test "
             "split was used. " + s3)
     if _variant(name):
         note = variant_note(name, out, s3)

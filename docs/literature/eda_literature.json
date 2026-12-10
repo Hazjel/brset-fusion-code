@@ -84,7 +84,7 @@
     }
   },
   "split_strategy": {
-    "per pasien": {
+    "split by patient": {
       "n": 17,
       "studies": [
         "S007",
@@ -106,7 +106,7 @@
         "S066"
       ]
     },
-    "per gambar atau tidak dikelompokkan": {
+    "split by image or not grouped": {
       "n": 13,
       "studies": [
         "S003",
@@ -124,7 +124,7 @@
         "S087"
       ]
     },
-    "tidak dilaporkan": {
+    "not reported": {
       "n": 45,
       "studies": [
         "S001",
@@ -174,7 +174,7 @@
         "S089"
       ]
     },
-    "tidak berlaku": {
+    "not applicable": {
       "n": 10,
       "studies": [
         "S002",
@@ -189,7 +189,7 @@
         "S090"
       ]
     },
-    "tidak jelas": {
+    "unclear": {
       "n": 5,
       "studies": [
         "S021",
@@ -202,7 +202,7 @@
   },
   "reporting": {
     "ci_reported": {
-      "ya": {
+      "yes": {
         "n": 17,
         "studies": [
           "S002",
@@ -224,7 +224,7 @@
           "S084"
         ]
       },
-      "disebut saja (belum dikonfirmasi)": {
+      "mentioned only (not confirmed)": {
         "n": 13,
         "studies": [
           "S008",
@@ -242,7 +242,7 @@
           "S063"
         ]
       },
-      "tidak": {
+      "no": {
         "n": 20,
         "studies": [
           "S004",
@@ -267,7 +267,7 @@
           "S088"
         ]
       },
-      "tidak dilaporkan": {
+      "not reported": {
         "n": 39,
         "studies": [
           "S001",
@@ -311,7 +311,7 @@
           "S090"
         ]
       },
-      "tidak jelas": {
+      "unclear": {
         "n": 1,
         "studies": [
           "S027"
@@ -319,7 +319,7 @@
       }
     },
     "calibration": {
-      "ya": {
+      "yes": {
         "n": 10,
         "studies": [
           "S007",
@@ -334,7 +334,7 @@
           "S082"
         ]
       },
-      "disebut saja (belum dikonfirmasi)": {
+      "mentioned only (not confirmed)": {
         "n": 7,
         "studies": [
           "S004",
@@ -346,7 +346,7 @@
           "S077"
         ]
       },
-      "tidak": {
+      "no": {
         "n": 15,
         "studies": [
           "S009",
@@ -366,7 +366,7 @@
           "S088"
         ]
       },
-      "tidak dilaporkan": {
+      "not reported": {
         "n": 57,
         "studies": [
           "S001",
@@ -428,7 +428,7 @@
           "S090"
         ]
       },
-      "tidak jelas": {
+      "unclear": {
         "n": 1,
         "studies": [
           "S038"
@@ -436,7 +436,7 @@
       }
     },
     "subgroup_fairness": {
-      "ya": {
+      "yes": {
         "n": 13,
         "studies": [
           "S001",
@@ -454,7 +454,7 @@
           "S082"
         ]
       },
-      "tidak": {
+      "no": {
         "n": 17,
         "studies": [
           "S004",
@@ -476,7 +476,7 @@
           "S088"
         ]
       },
-      "tidak dilaporkan": {
+      "not reported": {
         "n": 58,
         "studies": [
           "S002",
@@ -539,7 +539,7 @@
           "S090"
         ]
       },
-      "tidak jelas": {
+      "unclear": {
         "n": 2,
         "studies": [
           "S066",
@@ -548,7 +548,7 @@
       }
     },
     "explainability": {
-      "ya": {
+      "yes": {
         "n": 32,
         "studies": [
           "S001",
@@ -585,7 +585,7 @@
           "S089"
         ]
       },
-      "tidak": {
+      "no": {
         "n": 12,
         "studies": [
           "S015",
@@ -602,7 +602,7 @@
           "S088"
         ]
       },
-      "tidak dilaporkan": {
+      "not reported": {
         "n": 40,
         "studies": [
           "S002",
@@ -647,7 +647,7 @@
           "S090"
         ]
       },
-      "tidak jelas": {
+      "unclear": {
         "n": 6,
         "studies": [
           "S009",
@@ -660,7 +660,7 @@
       }
     },
     "external_validation": {
-      "ya": {
+      "yes": {
         "n": 29,
         "studies": [
           "S001",
@@ -694,7 +694,7 @@
           "S090"
         ]
       },
-      "tidak": {
+      "no": {
         "n": 16,
         "studies": [
           "S004",
@@ -715,7 +715,7 @@
           "S088"
         ]
       },
-      "tidak dilaporkan": {
+      "not reported": {
         "n": 39,
         "studies": [
           "S003",
@@ -759,14 +759,14 @@
           "S089"
         ]
       },
-      "tidak berlaku": {
+      "not applicable": {
         "n": 2,
         "studies": [
           "S048",
           "S059"
         ]
       },
-      "tidak jelas": {
+      "unclear": {
         "n": 4,
         "studies": [
           "S013",
@@ -777,7 +777,7 @@
       }
     },
     "code_weights": {
-      "ya": {
+      "yes": {
         "n": 31,
         "studies": [
           "S005",
@@ -813,14 +813,14 @@
           "S090"
         ]
       },
-      "tidak": {
+      "no": {
         "n": 2,
         "studies": [
           "S014",
           "S072"
         ]
       },
-      "tidak dilaporkan": {
+      "not reported": {
         "n": 54,
         "studies": [
           "S001",
@@ -879,7 +879,7 @@
           "S089"
         ]
       },
-      "tidak jelas": {
+      "unclear": {
         "n": 3,
         "studies": [
           "S040",
@@ -891,7 +891,7 @@
   },
   "mapping": {
     "split_strategy": {
-      "per pasien": [
+      "split by patient": [
         "patient-level",
         "three patient-wise folds",
         "patient-level, mutually exclusive train / validation / test (30%)",
@@ -909,7 +909,7 @@
         "90:10 stratified at patient level within training sources",
         "patient-level random 80/20"
       ],
-      "per gambar atau tidak dikelompokkan": [
+      "split by image or not grouped": [
         "train/val/test, grouping not stated",
         "stratified 5-fold CV + independent test; grouping not stated",
         "0.5 / 0.25 / 0.25; grouping not stated",
@@ -924,15 +924,15 @@
         "70/30",
         "pooled 34,032 / 3,813 / 3,267 images"
       ],
-      "tidak dilaporkan": [
+      "not reported": [
         "nr"
       ],
-      "tidak berlaku": [
+      "not applicable": [
         "n/a",
         "n/a (evaluation only), image-by-image",
         "n/a for BRSET (external)"
       ],
-      "tidak jelas": [
+      "unclear": [
         "BRSET in train/val",
         "BRSET = pretraining client",
         "class-disjoint",
@@ -940,31 +940,31 @@
       ]
     },
     "ci_reported": {
-      "ya": [
+      "yes": [
         "yes",
         "yes (5 seeds; bootstrap 2,000; DeLong)",
         "95% bootstrap",
         "bootstrap",
         "conditional patient-cluster intervals"
       ],
-      "disebut saja (belum dikonfirmasi)": [
+      "mentioned only (not confirmed)": [
         "yes (flag)"
       ],
-      "tidak": [
+      "no": [
         "no",
         "no (mean ± SD)",
         "no (mean ± SD, 5 seeds)",
         "no (mean ± SD over 5-fold CV)"
       ],
-      "tidak dilaporkan": [
+      "not reported": [
         "nr"
       ],
-      "tidak jelas": [
+      "unclear": [
         "p-values"
       ]
     },
     "calibration": {
-      "ya": [
+      "yes": [
         "yes",
         "yes (central)",
         "calibrated posteriors",
@@ -972,22 +972,22 @@
         "Brier",
         "external calibration"
       ],
-      "disebut saja (belum dikonfirmasi)": [
+      "mentioned only (not confirmed)": [
         "yes (flag)",
         "mentioned"
       ],
-      "tidak": [
+      "no": [
         "no"
       ],
-      "tidak dilaporkan": [
+      "not reported": [
         "nr"
       ],
-      "tidak jelas": [
+      "unclear": [
         "confidence"
       ]
     },
     "subgroup_fairness": {
-      "ya": [
+      "yes": [
         "yes",
         "central",
         "camera",
@@ -999,20 +999,20 @@
         "age",
         "age 40-60 vs 60+, sex"
       ],
-      "tidak": [
+      "no": [
         "no",
         "proposed, not reported"
       ],
-      "tidak dilaporkan": [
+      "not reported": [
         "nr"
       ],
-      "tidak jelas": [
+      "unclear": [
         "diabetes subset",
         "T1D"
       ]
     },
     "explainability": {
-      "ya": [
+      "yes": [
         "yes",
         "saliency maps",
         "heatmaps",
@@ -1031,13 +1031,13 @@
         "platform feature attribution",
         "region grounding"
       ],
-      "tidak": [
+      "no": [
         "no"
       ],
-      "tidak dilaporkan": [
+      "not reported": [
         "nr"
       ],
-      "tidak jelas": [
+      "unclear": [
         "qualitative error review",
         "UMAP (exploratory)",
         "probes",
@@ -1047,7 +1047,7 @@
       ]
     },
     "external_validation": {
-      "ya": [
+      "yes": [
         "yes",
         "yes (BRSET is external)",
         "yes (BRSET held out)",
@@ -1068,16 +1068,16 @@
         "transportability IDRiD/BRSET/Messidor2",
         "IDRiD"
       ],
-      "tidak": [
+      "no": [
         "no"
       ],
-      "tidak dilaporkan": [
+      "not reported": [
         "nr"
       ],
-      "tidak berlaku": [
+      "not applicable": [
         "n/a"
       ],
-      "tidak jelas": [
+      "unclear": [
         "749 annotated images",
         "Nikon subset",
         "3 sources",
@@ -1085,7 +1085,7 @@
       ]
     },
     "code_weights": {
-      "ya": [
+      "yes": [
         "github.com/Alxchirayath/OpthoAI",
         "github.com/Anisha234/InSight",
         "github.com/Anisha234/SureSight",
@@ -1118,17 +1118,17 @@
         "github.com/tsilvaaraujo/sbac-pad2025",
         "github.com/victor-nasc/SimpleFewShot"
       ],
-      "tidak": [
+      "no": [
         "no",
         "no (platforms)"
       ],
-      "tidak dilaporkan": [
+      "not reported": [
         "nr",
         "nr (cites third-party RETFound repo)",
         "links to datasets / third-party code; own code nr",
         "third-party FM repos listed; own repo nr in text read"
       ],
-      "tidak jelas": [
+      "unclear": [
         "reproducibility materials",
         "Zenodo record of patient ids",
         "ultralytics"
@@ -1148,9 +1148,9 @@
         "quote": "AUROC 0.97 on BRSET and DeepDRiD",
         "label_definition": "binary referable DR",
         "cohort": "nr",
-        "split_group": "tidak berlaku",
-        "split_note": "Evaluasi eksternal alat komersial (tidak dilatih di BRSET), dinilai per gambar; kelompok pasien tidak dilaporkan",
-        "reason": "Batas ICDR tidak disebut di label_definition maupun metrics_exact (hanya \"binary referable DR\"), jadi kesamaan dengan ICDR >= 2 belum terkonfirmasi"
+        "split_group": "not applicable",
+        "split_note": "External evaluation of a commercial tool (not trained on BRSET), scored per image; patient group not reported",
+        "reason": "The ICDR threshold is not stated in label_definition or metrics_exact (only \"binary referable DR\"), so that it equals ICDR >= 2 is not confirmed"
       },
       {
         "study_id": "S015",
@@ -1162,9 +1162,9 @@
         "quote": "",
         "label_definition": "ICDR {0,1} vs {2,3,4} (DR_ICDR >= 2)",
         "cohort": "16,242 gradable images / 8,513 patients",
-        "split_group": "per pasien",
-        "split_note": "Split per pasien 60/15/10/15; 16.242 gambar gradable dari 8.513 pasien",
-        "reason": "Endpoint ICDR >= 2 terkonfirmasi, tetapi metrics_exact hanya memuat AUROC pada mBRSET (zero-shot), bukan pada BRSET"
+        "split_group": "split by patient",
+        "split_note": "Split per patient 60/15/10/15; 16,242 gradable images of 8,513 patients",
+        "reason": "Endpoint ICDR >= 2 confirmed, but metrics_exact holds an AUROC on mBRSET only (zero-shot), not on BRSET"
       },
       {
         "study_id": "S019",
@@ -1176,9 +1176,9 @@
         "quote": "",
         "label_definition": "ICDR >= 2",
         "cohort": "quality-filtered with final_quality label",
-        "split_group": "per pasien",
-        "split_note": "Split per pasien 6:2:2; gambar disaring menurut label kualitas",
-        "reason": "Endpoint ICDR >= 2 terkonfirmasi, tetapi AUROC di metrics_exact adalah median gabungan 3 model x 4 dataset, bukan angka khusus BRSET"
+        "split_group": "split by patient",
+        "split_note": "Split per patient 6:2:2; images filtered by quality label",
+        "reason": "Endpoint ICDR >= 2 confirmed, but the AUROC in metrics_exact is a pooled median of 3 models x 4 datasets, not a number for BRSET alone"
       },
       {
         "study_id": "S020",
@@ -1190,9 +1190,9 @@
         "quote": "EfficientNetB3 AUROC 0.9892 (0.9841-0.9934)",
         "label_definition": "rDR",
         "cohort": "nr",
-        "split_group": "tidak dilaporkan",
-        "split_note": "Split tidak dilaporkan; kelompok pasien tidak dilaporkan; angka internal (validasi eksternal di MoDRIA terpisah)",
-        "reason": "Batas ICDR tidak disebut di label_definition maupun metrics_exact (hanya \"rDR\"), jadi kesamaan dengan ICDR >= 2 belum terkonfirmasi"
+        "split_group": "not reported",
+        "split_note": "Split not reported; patient group not reported; internal number (the external validation on MoDRIA is separate)",
+        "reason": "The ICDR threshold is not stated in label_definition or metrics_exact (only \"rDR\"), so that it equals ICDR >= 2 is not confirmed"
       },
       {
         "study_id": "S040",
@@ -1204,9 +1204,9 @@
         "quote": "",
         "label_definition": "referable endpoint; patient positive if any graded image positive",
         "cohort": "BRSET source 16,266 images / 8,524 patients; TRAIN/CAL/TEST 5,114 / 1,705 / 1,705 patients",
-        "split_group": "per pasien",
-        "split_note": "Split per pasien; 16.266 gambar dari 8.524 pasien",
-        "reason": "Batas ICDR tidak disebut, dan metrics_exact tidak memuat AUROC"
+        "split_group": "split by patient",
+        "split_note": "Split per patient; 16,266 images of 8,524 patients",
+        "reason": "The ICDR threshold is not stated, and metrics_exact holds no AUROC"
       },
       {
         "study_id": "S043",
@@ -1218,9 +1218,9 @@
         "quote": "MobileNet AUC 0.93",
         "label_definition": "referable DR",
         "cohort": "\"UNIFESP dataset\" = BRSET diabetic patients: 2,579 images / 1,252 patients, 550 referable (21.3%)",
-        "split_group": "per pasien",
-        "split_note": "Split per pasien 70/30, terstratifikasi; hanya pasien diabetes (2.579 gambar, 1.252 pasien)",
-        "reason": "Batas ICDR tidak disebut di label_definition maupun metrics_exact (hanya \"referable DR\"), jadi kesamaan dengan ICDR >= 2 belum terkonfirmasi"
+        "split_group": "split by patient",
+        "split_note": "Split per patient 70/30, stratified; patients with diabetes only (2,579 images, 1,252 patients)",
+        "reason": "The ICDR threshold is not stated in label_definition or metrics_exact (only \"referable DR\"), so that it equals ICDR >= 2 is not confirmed"
       },
       {
         "study_id": "S070",
@@ -1232,9 +1232,9 @@
         "quote": "",
         "label_definition": "referable per three-ophthalmologist decision",
         "cohort": "15,816 images / 4,590 patients pooled; uninterpretable excluded; UNIFESP 2010-2020 data cited as BRSET",
-        "split_group": "per gambar atau tidak dikelompokkan",
-        "split_note": "Split 70/30 tanpa keterangan pengelompokan; gabungan 4 basis data (15.816 gambar, 4.590 pasien)",
-        "reason": "Label berasal dari keputusan tiga dokter mata pada gabungan 4 basis data, bukan DR_ICDR BRSET; AUC di metrics_exact adalah angka gabungan, bukan angka khusus BRSET"
+        "split_group": "split by image or not grouped",
+        "split_note": "Split 70/30 without a statement on grouping; 4 databases pooled (15,816 images, 4,590 patients)",
+        "reason": "The label comes from the decision of three ophthalmologists on 4 pooled databases, not from DR_ICDR of BRSET; the AUC in metrics_exact is a pooled number, not a number for BRSET alone"
       },
       {
         "study_id": "S072",
@@ -1246,17 +1246,17 @@
         "quote": "RDR: Google F1 0.963, AUC 0.994",
         "label_definition": "NRDR vs RDR (referable) [label column not stated in excerpt]",
         "cohort": "BRSET images of diabetic patients only (\"Only images from diabetic patients were included from BRSET\"): 2,693 images (1,883 NRDR / 810 RDR)",
-        "split_group": "tidak jelas",
-        "split_note": "Gambar diacak 80/10/10; pernyataan penulis tentang mata dari pasien yang sama ambigu, jadi pengelompokan per pasien tidak jelas; hanya pasien diabetes (2.693 gambar)",
-        "reason": "Kolom label tidak dinyatakan (\"label column not stated in excerpt\"), jadi kesamaan dengan ICDR >= 2 belum terkonfirmasi"
+        "split_group": "unclear",
+        "split_note": "Images randomised 80/10/10; the authors' statement on eyes of the same patient is ambiguous, so grouping per patient is unclear; patients with diabetes only (2,693 images)",
+        "reason": "The label column is not stated (\"label column not stated in excerpt\"), so that it equals ICDR >= 2 is not confirmed"
       }
     ],
     "min_comparable": 3,
     "notes": [
-      "Angka paper lain memakai split dan kelompok pasien yang berbeda dari penelitian ini, sehingga tidak bisa dibandingkan langsung.",
-      "Sebuah studi masuk himpunan sebanding hanya kalau (1) kutipan dari label_definition atau metrics_exact menyatakan batas ICDR >= 2 sendiri, dan (2) metrics_exact memuat AUROC pada BRSET. Istilah \"referable DR\" tanpa batas ICDR tidak dianggap sama dengan ICDR >= 2.",
-      "Kandidat yang tidak memenuhi kedua syarat tetap dicatat dengan alasannya. Itu berarti kesamaannya belum terkonfirmasi dari CSV literatur, bukan bahwa endpoint studi itu pasti berbeda.",
-      "Paper menulis \"AUC\" atau \"AUROC\"; keduanya dibaca sebagai luas di bawah kurva ROC. Angka disalin dari kolom metrics_exact CSV literatur, tidak dibaca ulang dari PDF."
+      "The values of other papers use splits and patient groups that differ from this study, so they cannot be compared directly.",
+      "A study is in the comparable set only if (1) a quote from label_definition or metrics_exact states the threshold ICDR >= 2 itself, and (2) metrics_exact holds an AUROC on BRSET. The term \"referable DR\" without an ICDR threshold is not taken as ICDR >= 2.",
+      "A candidate that does not meet both conditions is still listed, with the reason. That means the match is not confirmed from the literature CSV, not that the endpoint of that study is certainly different.",
+      "Papers write \"AUC\" or \"AUROC\"; both are read as the area under the ROC curve. The values are copied from the column metrics_exact of the literature CSV, not read again from the PDF."
     ]
   }
 }

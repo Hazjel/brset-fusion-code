@@ -20,8 +20,8 @@ from .data import _lower, _norm, read_labels
 from .run import _with_split
 
 QUALITY = ("focus", "illumination", "image_field", "artifacts")
-MEANING = {0: "Tidak ada retinopati diabetik", 1: "NPDR ringan (retinopati diabetik non-proliferatif ringan)",
-           2: "NPDR sedang", 3: "NPDR berat", 4: "PDR (retinopati diabetik proliferatif)"}
+MEANING = {0: "No diabetic retinopathy", 1: "Mild NPDR (mild non-proliferative diabetic retinopathy)",
+           2: "Moderate NPDR", 3: "Severe NPDR", 4: "PDR (proliferative diabetic retinopathy)"}
 
 
 def train_rows(cfg) -> pd.DataFrame:
@@ -105,12 +105,13 @@ def committable(out: Path) -> bool:
 def readme(files) -> str:
     """files: (file name, grade) pairs. Nothing else may reach this text: no ids, camera, age or sex."""
     rows = "".join(f'| <img src="{f}" width="240"> | `{f}` | {g} | {MEANING[g]} |\n' for f, g in files)
-    return ("# Contoh foto fundus BRSET per derajat ICDR\n\n"
-            "Dibuat oleh `python -m brset_fusion.samples`; jangan diedit manual. Foto dipilih acak (seed tetap) dari "
-            "data latih, diperkecil, dan disimpan ulang dari piksel tanpa metadata. Referable DR = ICDR 2 ke atas.\n\n"
-            "Sumber: BRSET v1.0.2 (PhysioNet Credentialed Health Data License 1.5.0). Hanya untuk dilihat pemilik "
-            "data di komputer ini: foto ini data berkredensial, tidak boleh di-commit atau dibagikan.\n\n"
-            "| Foto | File | Derajat ICDR | Arti |\n|---|---|---|---|\n" + rows)
+    return ("# Example BRSET fundus photos per ICDR grade\n\n"
+            "Written by `python -m brset_fusion.samples`; do not edit by hand. The photos are drawn at random (fixed "
+            "seed) from the training data, resized, and saved again from the pixels without metadata. Referable DR = "
+            "ICDR 2 or higher.\n\n"
+            "Source: BRSET v1.0.2 (PhysioNet Credentialed Health Data License 1.5.0). For the data owner to look at "
+            "on this computer only: these photos are credentialed data and must not be committed or shared.\n\n"
+            "| Photo | File | ICDR grade | Meaning |\n|---|---|---|---|\n" + rows)
 
 
 def main(argv=None):
